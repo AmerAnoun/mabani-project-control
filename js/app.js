@@ -809,15 +809,24 @@
       $('#dr').innerHTML = `<p class="muted">${t('Reading…')}</p>`;
       try {
         if (!window.XLSX) await new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'js/vendor/xlsx.mini.min.js'; sc.onload = ok; sc.onerror = () => no(new Error('Could not load the Excel reader.')); document.head.appendChild(sc); });
-        const wb = window.XLSX.read(await file.arrayBuffer(), { type: 'array' });
-        const { snapshots, curve } = window.DashLog.fromWorkbook(window.XLSX, wb);
+        const buf = await file.arrayBuffer();
+        const wb = window.XLSX.read(buf, { type: 'array' });
+        const { snapshots, curve, input } = window.DashLog.fromWorkbook(window.XLSX, wb);
+        const pics = await window.XlsxMedia.sitePhotos(buf).catch(() => []);
         if (!snapshots.length) throw new Error(t('No saved reports found in the Log sheet.'));
         const last = snapshots[snapshots.length - 1];
         $('#dr').innerHTML = `<div class="kv" style="margin:10px 0"><span>${t('Reports found')}</span><b>${snapshots.length}</b><span>${t('Latest')}</span><b>${esc(last.report_type)} ${esc(last.report_no)} · ${fmt(last.data_date)}</b>
-          <span>${t('Planned / actual')}</span><b>${pctTxt(last.data.planned)} / ${pctTxt(last.data.actual)}</b></div><button class="btn block" id="dsave">${t('Publish to Overview')}</button>`;
+          <span>${t('Planned / actual')}</span><b>${pctTxt(last.data.planned)} / ${pctTxt(last.data.actual)}</b>
+          <span>${t('Site photos')}</span><b>${pics.length ? t('{n} photos for {d}', { n: pics.length, d: fmt(input.data_date) }) : '–'}</b></div><button class="btn block" id="dsave">${t('Publish to Overview')}</button><p class="small muted" id="dstep"></p>`;
         $('#dsave').onclick = async () => {
           $('#dsave').disabled = true;
-          try { const n = await api.saveReports(S.project.id, snapshots); await api.saveCurve(S.project.id, curve); S.reports = null; S.curve = null; toast(t('{n} reports published', { n })); location.hash = '#/overview'; }
+          try { const n = await api.saveReports(S.project.id, snapshots); await api.saveCurve(S.project.id, curve); S.reports = null; S.curve = null;
+            const snap = snapshots.find(x => x.data_date === input.data_date && x.report_type === 'Weekly') || snapshots.find(x => x.data_date === input.data_date);
+            if (pics.length && snap) for (const [i, ph] of pics.entries()) {
+              $('#dstep').textContent = t('Uploading {a} of {b}…', { a: i + 1, b: pics.length });
+              const meta = (snap.data.photos || [])[ph.slot - 1] || {};
+              await api.saveReportPhoto(S.project.id, input.data_date, ph.slot, await shrink(ph.blob, 1600), { area: meta.area || null, caption: meta.caption || null, taken_on: meta.date || input.data_date });
+            } toast(t('{n} reports published', { n })); location.hash = '#/overview'; }
           catch (err) { $('#dsave').disabled = false; toast(err.message, true); }
         };
       } catch (err) { $('#dr').innerHTML = `<p class="err">${esc(err.message)}</p>`; }

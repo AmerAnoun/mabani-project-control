@@ -120,7 +120,7 @@
     // v1.3
     'Previous report': 'التقرير السابق', 'Next report': 'التقرير التالي', 'Data date': 'تاريخ البيانات', 'S-curve': 'منحنى S', 'To date': 'حتى الآن', 'Full': 'كامل المشروع',
     'Site photos': 'صور الموقع', 'All photos': 'كل الصور', 'Add report photos': 'إضافة صور التقرير', 'Replace report photos': 'استبدال صور التقرير',
-    'Uploading {a} of {b}…': 'جارٍ رفع {a} من {b}…', 'Report photos saved': 'تم حفظ صور التقرير', 'No site photos yet.': 'لا توجد صور للموقع بعد.', 'Issued reports': 'التقارير الصادرة', 'Current': 'الحالي',
+    'Uploading {a} of {b}…': 'جارٍ رفع {a} من {b}…', 'Report photos saved': 'تم حفظ صور التقرير', '{n} photos for {d}': '{n} صور لتاريخ {d}', 'No site photos yet.': 'لا توجد صور للموقع بعد.', 'Issued reports': 'التقارير الصادرة', 'Current': 'الحالي',
     // import
     'Programme (P6 import)': 'البرنامج الزمني (استيراد P6)', 'Choose XER file': 'اختر ملف XER', 'Load into {p}': 'تحميل إلى {p}', 'Programme loaded': 'تم تحميل البرنامج',
   };

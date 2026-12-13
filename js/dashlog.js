@@ -69,6 +69,7 @@
       input.commencement = iso(find('Commencement date'));
       input.completion = iso(find('Revised completion date')) || iso(find('Completion date (incl. approved EOT)'));
       input.contract_sum = num(find('Contract sum (AED, excl. VAT)'));
+      input.data_date = iso(find('Data date (cut-off)'));
     }
     // fixed planned curve (sheet Plan_Baseline: column "Date" + "Planned cum % (total, PW)")
     let curve = [];
