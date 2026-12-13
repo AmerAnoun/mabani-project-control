@@ -1,0 +1,536 @@
+/* MABANI Project Control – application screens (v0.2) */
+(function () {
+  const api = window.API, CFG = window.PC_CONFIG, t = window.I18N.t;
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmt = d => d ? '\u2066' + new Date(String(d).slice(0, 10) + 'T00:00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' }).replace(/ /g, '-') + '\u2069' : '–';
+  const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+  const today = () => window.todayISO();
+  const isAr = () => window.I18N.lang === 'ar';
+
+  const I = {
+    home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
+    prog: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
+    crew: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="7" r="3.5"/><path d="M2 21c0-4 3-6.5 7-6.5s7 2.5 7 6.5"/><path d="M16 4a3.5 3.5 0 0 1 0 7M18 14.5c2.4.8 4 2.9 4 6.5"/></svg>',
+    cam: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8h3l2-3h8l2 3h3v12H3z"/><circle cx="12" cy="13.5" r="4"/></svg>',
+    user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>',
+    doc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6M9 13h8M9 17h6"/></svg>',
+    truck: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 6h12v10H2zM14 10h4l3 3v3h-7"/><circle cx="6" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></svg>',
+    cart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 4h2l2.5 11h11L21 7H6.5"/><circle cx="9" cy="19.5" r="1.5"/><circle cx="17" cy="19.5" r="1.5"/></svg>',
+    money: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="3"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12l5 5L20 6"/></svg>',
+    upload: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></svg>',
+    users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="4"/><path d="M1 21c0-4 3.6-7 8-7s8 3 8 7M17 4a4 4 0 0 1 0 8M23 21c0-3-1.6-5.4-4-6.4"/></svg>',
+    chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 6-7"/></svg>',
+    swap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg>',
+    chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>',
+  };
+  const PERM_LABEL = { site_progress: 'Site progress', view_progress: 'View construction progress', daily: 'Daily manpower & equipment', photos: 'Site photos', delivery_notes: 'Delivery notes',
+    submittal_upload: 'Upload submittal log', po_dates: 'Enter PO dates', payments: 'Enter payments', view_reports: 'View dashboard & issued reports',
+    view_status: 'View submittal & procurement status', view_commercial: 'View commercial figures', review: 'Review & approve', manage_users: 'Manage users' };
+
+  const S = { me: null, projects: [], project: null, perms: [], access: null, acts: null, entries: null, res: null };
+
+  // ------------------------------------------------------------ helpers
+  function toast(msg, err) {
+    const el = document.createElement('div'); el.className = 'toast' + (err ? ' err' : ''); el.textContent = msg;
+    document.body.appendChild(el); setTimeout(() => el.remove(), err ? 4500 : 2600);
+  }
+  function sheet(html, onMount) {
+    const bg = document.createElement('div'); bg.className = 'sheet-bg';
+    bg.innerHTML = `<div class="sheet"><div class="grab"></div>${html}</div>`;
+    bg.addEventListener('click', e => { if (e.target === bg) bg.remove(); });
+    document.body.appendChild(bg); onMount?.(bg.firstElementChild, () => bg.remove()); return bg;
+  }
+  const isAdmin = () => !!S.me?.is_admin;
+  const can = p => isAdmin() || S.perms.includes(p);
+  const displayName = u => (isAr() && u.full_name_ar) ? u.full_name_ar : (u.known_as || u.full_name || u.email || '');
+  const accessFor = pid => (S.me.access || []).find(a => a.project_id === pid) || (S.me.access || []).find(a => a.project_id === null);
+  function selectProject(p) {
+    S.project = p; S.acts = null; S.entries = null; S.res = null;
+    const a = accessFor(p.id); S.access = a; S.perms = isAdmin() ? window.PERMS.slice() : (a?.perms || []);
+    try { localStorage.setItem('pc-project', p.id); } catch (e) {}
+  }
+  const logo = () => `<img class="logo" src="img/logo-dark.svg" alt="MABANI">`;
+
+  function shell(title, body, opts = {}) {
+    const tabs = [['#/home', 'Home', I.home]];
+    if (can('site_progress') || can('view_progress')) tabs.push(['#/progress', 'Progress', I.prog]);
+    if (can('daily')) tabs.push(['#/daily', 'Daily', I.crew]);
+    if (can('photos')) tabs.push(['#/photos', 'Photos', I.cam]);
+    tabs.push(['#/account', 'Account', I.user]);
+    const cur = location.hash.split('?')[0] || '#/home';
+    const multi = S.projects.length > 1;
+    $('#app').innerHTML = `
+      <header class="topbar">
+        <div class="brand">${logo()}<div class="co">${t('Rapid Building General Contracting (Mabani) L.L.C.')}</div></div>
+        ${api.mode === 'demo' ? '<span class="demo-flag">DEMO</span>' : ''}
+        ${S.project ? `<button class="proj ${multi ? 'multi' : ''}" ${multi ? 'id="projsw"' : 'disabled'}><b>${esc(S.project.code)}</b><span>${esc((S.project.name || '').split(' with ')[0])}</span>${multi ? I.swap : ''}</button>` : ''}
+      </header>
+      ${title ? `<div class="subbar"><div class="row">${opts.back ? `<button class="back" onclick="history.back()">${I.chev}</button>` : ''}<h1>${t(title)}</h1>${opts.right || ''}</div></div>` : ''}
+      <main>${body}</main>
+      <nav class="tabs">${tabs.map(([h, l, ic]) => `<button class="${cur.startsWith(h) ? 'on' : ''}" onclick="location.hash='${h}'">${ic}<span>${t(l)}</span></button>`).join('')}</nav>`;
+    if (multi) $('#projsw').onclick = projectSwitcher;
+  }
+  function projectSwitcher() {
+    sheet(`<h2>${t('My projects')}</h2><div class="list" style="margin-top:12px">${S.projects.map(p => `
+      <div class="item" data-p="${p.id}"><div class="main"><div class="nm">${esc(p.code)} – ${esc(p.name)}</div>
+      <div class="meta">${esc(t(accessFor(p.id)?.preset || (isAdmin() ? 'Administrator' : '')))}</div></div>${p.id === S.project.id ? `<span class="badge ok">${t('Current')}</span>` : ''}</div>`).join('')}</div>`,
+      (el, close) => $$('[data-p]', el).forEach(r => r.onclick = () => { selectProject(S.projects.find(p => p.id === r.dataset.p)); close(); location.hash = '#/home'; route(); }));
+  }
+
+  async function loadActs(force) {
+    if (!S.acts || force) {
+      const [acts, entries] = await Promise.all([api.activities(S.project.id, ['Construction']), can('site_progress') ? api.progressEntries(S.project.id) : []]);
+      S.acts = acts; S.entries = entries;
+    }
+    const last = {}; for (const e of S.entries) last[e.activity_id] = e;
+    const td = today();
+    return S.acts.map(a => {
+      const p6pct = a.status === 'Complete' ? 100 : a.status === 'In Progress' && a.orig_dur ? Math.max(0, Math.round((a.orig_dur - a.rem_dur) / a.orig_dur * 100)) : 0;
+      const e = last[a.activity_id];
+      const pct = e ? +e.pct : p6pct;
+      const started = e ? !!e.act_start : !!a.act_start;
+      const done = e ? +e.pct === 100 : a.status === 'Complete';
+      const lateStart = !started && a.bl_start && a.bl_start <= td;
+      const lateFinish = !done && a.bl_finish && a.bl_finish < td;
+      return { ...a, p6pct, pct, entry: e, started, done, late: lateStart || lateFinish, lateWhy: lateStart ? 'Late start' : lateFinish ? 'Late finish' : '' };
+    });
+  }
+
+  // ------------------------------------------------------------ SIGN IN
+  function langToggle() { return `<button class="lang-btn" id="lang">${isAr() ? 'English' : 'العربية'}</button>`; }
+  function bindLang(after) { const b = $('#lang'); if (b) b.onclick = async () => { window.I18N.setLang(isAr() ? 'en' : 'ar'); if (S.me) { try { await api.updateMe({ language: window.I18N.lang }); } catch (e) {} } after(); }; }
+
+  function renderLogin() {
+    const demo = api.mode === 'demo';
+    $('#app').innerHTML = `
+      <div class="login">
+        <div class="login-head">${logo()}<div class="co">${t('Rapid Building General Contracting (Mabani) L.L.C.')}</div>${langToggle()}</div>
+        <div class="login-body">
+          <h1>${t('Projects Monitoring and Control System')}</h1>
+          ${demo ? `<p class="muted small">${t('Review version with P241 data. Nothing is saved to the live system.')}</p>
+            <h3 style="margin:14px 0 8px">${t('Demo – sign in as')}</h3>
+            <div class="demo-users">${api.users_list.map(u => `<button class="btn ghost block" data-u="${u.id}">${esc(u.known_as)} <span class="muted small">· ${esc(u.designation)}</span></button>`).join('')}</div>`
+          : `<form id="lf" class="card">
+            <div class="field"><label>${t('Work email')}</label><input class="input" type="email" name="email" autocomplete="username" required dir="ltr"></div>
+            <div class="field"><label>${t('Password')}</label><input class="input" type="password" name="password" autocomplete="current-password" required dir="ltr"></div>
+            <button class="btn block">${t('Sign in')}</button>
+            <p class="small muted" style="margin:14px 0 0">${CFG.emailEnabled ? `<a href="#" id="fp">${t('Forgot password')}</a>` : t('Forgot your password? Contact the administrator.')}<br>${t('Accounts are created by the administrator.')}</p>
+          </form>`}
+        </div>
+      </div>`;
+    bindLang(renderLogin);
+    if (demo) $$('[data-u]').forEach(b => b.onclick = async () => { await api.signIn(b.dataset.u); boot(); });
+    else {
+      $('#lf').onsubmit = async e => {
+        e.preventDefault(); const f = new FormData(e.target);
+        try { await api.signIn(f.get('email').trim(), f.get('password')); boot(); } catch (err) { toast(err.message, true); }
+      };
+      const fp = $('#fp'); if (fp) fp.onclick = async e => {
+        e.preventDefault(); const em = $('[name=email]').value.trim(); if (!em) return toast(t('Work email'), true);
+        try { await api.resetPassword(em); toast(t('Password reset email sent')); } catch (err) { toast(err.message, true); }
+      };
+    }
+  }
+
+  function passwordForm(title, intro, onDone) {
+    return [`<h2>${t(title)}</h2>${intro ? `<p class="muted small">${t(intro)}</p>` : ''}
+      <form id="pwf"><div class="field"><label>${t('New password')}</label><input class="input" type="password" name="p1" minlength="8" required dir="ltr" autocomplete="new-password"><div class="hint">${t('At least 8 characters.')}</div></div>
+      <div class="field"><label>${t('Confirm password')}</label><input class="input" type="password" name="p2" required dir="ltr" autocomplete="new-password"></div>
+      <div class="err" id="pwe"></div><button class="btn block">${t('Save')}</button></form>`,
+      root => { $('#pwf', root).onsubmit = async e => {
+        e.preventDefault(); const f = new FormData(e.target);
+        if (f.get('p1').length < 8) return $('#pwe', root).textContent = t('At least 8 characters.');
+        if (f.get('p1') !== f.get('p2')) return $('#pwe', root).textContent = t('Passwords do not match.');
+        try { await api.setPassword(f.get('p1')); toast(t('Password changed')); onDone(); } catch (err) { $('#pwe', root).textContent = err.message; }
+      }; }];
+  }
+  function renderForcePassword() {
+    const [html, bind] = passwordForm('Set your password', 'Please choose your own password to continue.', () => { S.me.must_change_password = false; route(); });
+    $('#app').innerHTML = `<div class="login"><div class="login-head">${logo()}<div class="co">${t('Rapid Building General Contracting (Mabani) L.L.C.')}</div></div><div class="login-body"><div class="card">${html}</div></div></div>`;
+    bind($('#app'));
+  }
+
+  // ------------------------------------------------------------ HOME
+  async function renderHome() {
+    const d = new Date(), h = d.getHours();
+    const greet = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+    const dateTxt = d.toLocaleDateString(isAr() ? 'ar-AE-u-nu-latn' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    const tiles = [];
+    const ns = s => `<span class="s">${t(s)}</span>`;
+    const seeProg = can('site_progress') || can('view_progress');
+    if (can('daily') || seeProg) {
+      const [acts, days] = await Promise.all([seeProg ? loadActs() : [], can('daily') ? api.dailyDays(S.project.id) : []]);
+      if (can('daily')) tiles.push(['#/daily', I.crew, 'Daily manpower', days.includes(today()) ? `<span class="s done">${t('✓ Entered today')}</span>` : `<span class="s due">${t('Due today')}</span>`]);
+      if (seeProg) {
+        const late = acts.filter(a => a.late).length, inprog = acts.filter(a => a.started && !a.done).length;
+        tiles.push(['#/progress', I.prog, 'Construction progress', `<span class="s">${t('{n} in progress', { n: inprog })}${late ? ` · <b style="color:var(--late)">${t('{n} late', { n: late })}</b>` : ''}</span>`]);
+      }
+    }
+    if (can('photos')) tiles.push(['#/photos', I.cam, 'Site photos', ns('Upload today’s photos')]);
+    if (can('delivery_notes')) tiles.push([null, I.truck, 'Delivery notes', ns('Next stage')]);
+    if (can('submittal_upload')) tiles.push([null, I.doc, 'Submittal log', ns('Next stage')]);
+    if (can('po_dates')) tiles.push([null, I.cart, 'PO dates', ns('Next stage')]);
+    if (can('payments')) tiles.push([null, I.money, 'Payments', ns('Next stage')]);
+    if (can('review')) tiles.push([null, I.check, 'Review & approve', ns('Next stage')]);
+    if (can('view_reports')) tiles.push([null, I.chart, 'Dashboard & reports', ns('Next stage')]);
+    if (isAdmin()) tiles.push(['#/admin/import', I.upload, 'Programme (P6)', ns('Import XER')], ['#/admin/users', I.users, 'Users & permissions', ns('Give access')]);
+    shell(null, `
+      <div class="hello"><div class="date">${dateTxt}</div><h1>${t(greet)}، ${esc(displayName(S.me))}</h1>
+      <div class="muted small">${esc(S.me.designation || '')}${S.access?.preset && S.access.preset !== S.me.designation ? ' · ' + t(S.access.preset) : ''}</div></div>
+      ${!S.perms.length ? `<div class="card">${t('Your account is ready. The administrator will give you access to a project.')}</div>` : ''}
+      <div class="tiles">${tiles.map(([hh, ic, tt, s]) => `<button class="tile" ${hh ? `onclick="location.hash='${hh}'"` : 'disabled'}><div class="ic">${ic}</div><div class="t">${t(tt)}</div>${s}</button>`).join('')}</div>`);
+    if (!isAr()) { const h1 = $('.hello h1'); h1.textContent = h1.textContent.replace('،', ','); }
+  }
+
+  // ------------------------------------------------------------ PROGRESS
+  const P = { view: 'period', area: '', level: '', disc: '', q: '' };
+  async function renderProgress() {
+    if (!can('site_progress') && !can('view_progress')) return renderHome();
+    const ro = !can('site_progress');
+    shell('Construction progress', `<div class="empty">${t('Loading…')}</div>`);
+    const acts = await loadActs();
+    const names = S.project.code_names || {};
+    const td = today(), horizon = addDays(td, 7 * (S.project.lookahead_weeks || 3));
+    const inPeriod = a => !a.done && (a.started || a.late || (a.bl_start && a.bl_start <= horizon));
+    const inView = a => P.view === 'all' ? true : P.view === 'late' ? a.late : P.view === 'done' ? a.done : inPeriod(a);
+    const base = acts.filter(inView);
+    const cnt = (k, v) => base.filter(a => (a.codes || {})[k] === v).length;
+    const vals = k => [...new Set(acts.map(a => (a.codes || {})[k]).filter(Boolean))].sort();
+    const list = base.filter(a => (!P.area || a.codes?.Area === P.area) && (!P.level || a.codes?.['Location / Level'] === P.level)
+      && (!P.disc || a.codes?.Discipline === P.disc) && (!P.q || (a.name + ' ' + a.activity_id).toLowerCase().includes(P.q.toLowerCase())))
+      .sort((x, y) => (y.late - x.late) || (y.started - x.started) || String(x.bl_start).localeCompare(String(y.bl_start)));
+    const views = [['period', 'This period', acts.filter(inPeriod).length], ['late', 'Late', acts.filter(a => a.late).length],
+      ['done', 'Complete', acts.filter(a => a.done).length], ['all', 'All', acts.length]];
+    const chipRow = (key, k, label) => `<div class="chips"><button class="chip ${!P[key] ? 'on' : ''}" data-f="${key}" data-v="">${t(label)}</button>${vals(k).filter(v => cnt(k, v) || P[key] === v).map(v =>
+      `<button class="chip ${P[key] === v ? 'on' : ''}" data-f="${key}" data-v="${esc(v)}">${esc((names[k] || {})[v] || v)}<span class="n">${cnt(k, v)}</span></button>`).join('')}</div>`;
+    const filters = `<div class="filters" style="margin-bottom:12px">
+        <div class="seg" style="margin:0">${views.map(([k, l, n]) => `<button class="${P.view === k ? 'on' : ''}" data-view="${k}">${t(l)} ${n}</button>`).join('')}</div>
+        ${chipRow('area', 'Area', 'All areas')}${chipRow('level', 'Location / Level', 'All levels')}${chipRow('disc', 'Discipline', 'All disciplines')}
+        <input class="search" placeholder="${t('Search activity name or ID')}" value="${esc(P.q)}" id="q"></div>`;
+    const body = list.length ? `<div class="list">${list.map(a => `
+      <div class="item" data-id="${esc(a.activity_id)}">
+        <div class="main"><div class="nm" dir="ltr">${esc(a.name)}</div>
+          <div class="id" dir="ltr">${esc(a.activity_id)} · ${esc((names.Area || {})[a.codes?.Area] || a.codes?.Area || '')} · ${esc((names['Location / Level'] || {})[a.codes?.['Location / Level']] || '')}</div>
+          <div class="meta">${t('Plan')} ${fmt(a.bl_start)} ${isAr() ? '←' : '→'} ${fmt(a.bl_finish)} ${a.late ? `<span class="badge late">${t(a.lateWhy)}</span>` : ''} ${a.entry ? `<span class="badge draft">${t('Submitted – awaiting approval')}</span>` : ''}</div></div>
+        <div class="right"><div class="pct">${a.pct}%</div><div class="bar"><i style="width:${a.pct}%"></i></div>
+          <div class="small muted" style="margin-top:4px">${t(a.done ? 'Complete' : a.started ? 'In progress' : 'Not started')}</div></div>
+      </div>`).join('')}</div>` : `<div class="empty">${t('No activities match these filters.')}</div>`;
+    shell('Construction progress', `${ro ? `<p class="small" style="margin:0 0 8px"><span class="badge">${t('View only')}</span></p>` : ''}${filters}<p class="small muted" style="margin:0 0 10px">${t('{n} activities · data date {d}', { n: list.length, d: fmt(S.project.data_date) })}</p>${body}`);
+    $$('[data-view]').forEach(b => b.onclick = () => { P.view = b.dataset.view; renderProgress(); });
+    $$('[data-f]').forEach(b => b.onclick = () => { P[b.dataset.f] = b.dataset.v; renderProgress(); });
+    const q = $('#q'); q.oninput = () => { clearTimeout(q._t); q._t = setTimeout(() => { P.q = q.value; renderProgress().then(() => { const n = $('#q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }); }, 350); };
+    $$('.item[data-id]').forEach(el => el.onclick = () => (ro ? viewSheet : progressSheet)(acts.find(a => a.activity_id === el.dataset.id)));
+  }
+
+  function viewSheet(a) {
+    const row = (k, v) => `<div class="kvrow"><span>${t(k)}</span><b>${v}</b></div>`;
+    sheet(`<h2 dir="ltr" style="text-align:start">${esc(a.name)}</h2><div class="small muted" dir="ltr" style="text-align:start">${esc(a.activity_id)}</div>
+      <div class="card" style="margin-top:12px">${row('Progress', a.pct + '%')}${row('Plan start', fmt(a.bl_start))}${row('Plan finish', fmt(a.bl_finish))}
+      ${row('Actual start', fmt(a.act_start))}${row('Actual finish', fmt(a.act_finish))}${row('Duration', a.orig_dur + ' ' + t('d'))}</div>
+      ${a.late ? `<p><span class="badge late">${t(a.lateWhy)}</span></p>` : ''}<p class="small muted">${t('View only')}</p>`);
+  }
+  function progressSheet(a) {
+    const prevPct = a.pct, td = today(), e0 = a.entry || {};
+    sheet(`
+      <h2 dir="ltr" style="text-align:start">${esc(a.name)}</h2><div class="small muted" dir="ltr" style="text-align:start">${esc(a.activity_id)}</div>
+      <div class="facts"><div><span>${t('Plan start')}</span><b>${fmt(a.bl_start)}</b></div><div><span>${t('Plan finish')}</span><b>${fmt(a.bl_finish)}</b></div><div><span>${t('Duration')}</span><b>${a.orig_dur} ${t('d')}</b></div></div>
+      ${a.late ? `<p><span class="badge late">${t(a.lateWhy)}</span> <span class="small muted">${t('A remark is required.')}</span></p>` : ''}
+      <form id="pf">
+        <div class="field"><label>${t('Actual start')}</label><input class="input" type="date" name="as" max="${td}" value="${e0.act_start || a.act_start || ''}"></div>
+        <div class="field"><label>${t('Progress')}</label>
+          <div class="pct-row"><input type="range" min="0" max="100" step="5" name="pr" value="${a.pct}"><input class="input pct-box" type="number" min="0" max="100" name="pct" value="${a.pct}"></div>
+          <div class="steps">${[0, 10, 25, 50, 75, 90, 100].map(v => `<button type="button" data-p="${v}">${v}%</button>`).join('')}</div>
+          <div class="hint">${t('Last value: {p}%. Converted to remaining duration in P6 (Duration % type).', { p: prevPct })}</div></div>
+        <div class="field" id="aff"><label>${t('Actual finish')}</label><input class="input" type="date" name="af" max="${td}" value="${e0.act_finish || a.act_finish || ''}"></div>
+        <div class="field"><label>${t('Remark / constraint')}</label><textarea class="input" name="rm" placeholder="${t('e.g. waiting for steel delivery, consultant inspection pending…')}">${esc(e0.remark || '')}</textarea></div>
+        <div class="err" id="perr"></div>
+        <button class="btn block" style="margin-top:6px">${t('Submit for approval')}</button>
+      </form>`, (el, close) => {
+      const f = $('#pf', el), pr = f.pr, pct = f.pct, aff = $('#aff', el);
+      const sync = v => { pr.value = v; pct.value = v; aff.style.display = +v === 100 ? '' : 'none'; };
+      sync(a.pct);
+      pr.oninput = () => sync(pr.value); pct.oninput = () => sync(Math.max(0, Math.min(100, +pct.value || 0)));
+      $$('[data-p]', el).forEach(b => b.onclick = () => sync(b.dataset.p));
+      f.onsubmit = async ev => {
+        ev.preventDefault();
+        const v = +pct.value, as = f.as.value || null, af = v === 100 ? (f.af.value || null) : null, rm = f.rm.value.trim();
+        const errs = [];
+        if (v > 0 && !as) errs.push(t('Enter the actual start date (progress above 0%).'));
+        if (v === 100 && !af) errs.push(t('Enter the actual finish date (100%).'));
+        if (as && as > td) errs.push(t('Actual start cannot be in the future.'));
+        if (af && af > td) errs.push(t('Actual finish cannot be in the future.'));
+        if (as && af && af < as) errs.push(t('Actual finish is before actual start.'));
+        if (v < prevPct && !rm) errs.push(t('Progress went down from {p}% – add a remark.', { p: prevPct }));
+        if (a.late && !rm) errs.push(t('This activity is late – add a remark (reason / constraint).'));
+        if (v === prevPct && a.started && !a.done && !rm) errs.push(t('Progress has not moved since the last update – add a remark.'));
+        if (errs.length) { $('#perr', el).innerHTML = errs.map(esc).join('<br>'); return; }
+        try {
+          await api.saveProgress({ project_id: S.project.id, activity_id: a.activity_id, pct: v, act_start: as, act_finish: af, remark: rm || null });
+          S.acts = null; close(); toast(t('Submitted – the administrator will review it')); renderProgress();
+        } catch (err) { toast(err.message, true); }
+      };
+    });
+  }
+
+  // ------------------------------------------------------------ DAILY
+  const D = { day: null, tab: 'labour' };
+  async function renderDaily() {
+    if (!can('daily')) return renderHome();
+    D.day = D.day || today();
+    shell('Daily manpower & equipment', `<div class="empty">${t('Loading…')}</div>`);
+    S.res = S.res || await api.resources(S.project.id);
+    const cur = await api.daily(S.project.id, D.day);
+    const prev = (!cur.manpower.length && !cur.equipment.length) ? await api.lastDailyBefore(S.project.id, D.day) : null;
+    const src = prev || cur;
+    const val = (arr, code, k) => (arr.find(r => r.resource_code === code) || {})[k] || 0;
+    const lab = S.res.filter(r => r.kind === 'labour'), eq = S.res.filter(r => r.kind === 'equipment');
+    const isFri = new Date(D.day + 'T00:00:00').getDay() === 5;
+    const rowsL = lab.map(r => `<tr><td dir="ltr">${esc(r.name)}</td>
+      <td><input class="num" inputmode="numeric" data-c="${esc(r.code)}" data-k="mabani" value="${val(src.manpower, r.code, 'mabani')}"></td>
+      <td><input class="num" inputmode="numeric" data-c="${esc(r.code)}" data-k="subcontractor" value="${val(src.manpower, r.code, 'subcontractor')}"></td>
+      <td><span class="tot" data-t="${esc(r.code)}"></span></td></tr>`).join('');
+    const rowsE = eq.map(r => `<tr><td dir="ltr">${esc(r.name)}</td><td><input class="num" inputmode="numeric" data-c="${esc(r.code)}" data-k="qty" value="${val(src.equipment, r.code, 'qty')}"></td></tr>`).join('');
+    const note = isFri ? t('Friday – non-working day on the site calendar') : prev ? t('Pre-filled from {d} – check and save', { d: fmt(prev.day) }) : (cur.manpower.length ? `<span class="badge ok">${t('Saved')}</span>` : '');
+    shell('Daily manpower & equipment', `
+      <div class="two" style="margin-bottom:12px"><input class="input" type="date" id="day" value="${D.day}" max="${today()}"><div class="small muted" style="align-self:center">${note}</div></div>
+      <div class="seg"><button data-tab="labour" class="${D.tab === 'labour' ? 'on' : ''}">${t('Manpower')}</button><button data-tab="equip" class="${D.tab === 'equip' ? 'on' : ''}">${t('Equipment')}</button></div>
+      <div id="tl" class="${D.tab === 'labour' ? '' : 'hidden'}"><table class="grid-table"><thead><tr><th>${t('Trade')}</th><th>${t('Mabani')}</th><th>${t('Sub')}</th><th>${t('Total')}</th></tr></thead>
+        <tbody>${rowsL}<tr class="total"><td>${t('Total')}</td><td id="tm"></td><td id="ts"></td><td id="tt"></td></tr></tbody></table></div>
+      <div id="te" class="${D.tab === 'equip' ? '' : 'hidden'}"><table class="grid-table"><thead><tr><th>${t('Equipment')}</th><th>${t('Qty')}</th></tr></thead><tbody>${rowsE}</tbody></table></div>
+      <div class="savebar"><div class="inner"><div class="small" style="flex:1"><b id="sum"></b></div><button class="btn" id="save">${t('Save day')}</button></div></div>`);
+    const recalc = () => {
+      let m = 0, s = 0;
+      lab.forEach(r => {
+        const a = +($(`[data-c="${r.code}"][data-k=mabani]`).value || 0), b = +($(`[data-c="${r.code}"][data-k=subcontractor]`).value || 0);
+        m += a; s += b; $(`[data-t="${r.code}"]`).textContent = a + b || '–';
+      });
+      $('#tm').textContent = m; $('#ts').textContent = s; $('#tt').textContent = m + s;
+      $('#sum').textContent = t('{t} workers (Mabani {m} · Sub {s})', { t: m + s, m, s });
+      $$('.num').forEach(i => i.classList.toggle('zero', !+i.value));
+    };
+    $$('.num').forEach(i => { i.onfocus = () => i.select(); i.oninput = () => { i.value = i.value.replace(/\D/g, '').slice(0, 4); recalc(); }; });
+    recalc();
+    $('#day').onchange = e => { D.day = e.target.value; renderDaily(); };
+    $$('[data-tab]').forEach(b => b.onclick = () => { D.tab = b.dataset.tab; $('#tl').classList.toggle('hidden', D.tab !== 'labour'); $('#te').classList.toggle('hidden', D.tab !== 'equip'); $$('[data-tab]').forEach(x => x.classList.toggle('on', x === b)); });
+    $('#save').onclick = async () => {
+      const mp = lab.map(r => ({ resource_code: r.code, mabani: +$(`[data-c="${r.code}"][data-k=mabani]`).value || 0, subcontractor: +$(`[data-c="${r.code}"][data-k=subcontractor]`).value || 0 }));
+      const eqp = eq.map(r => ({ resource_code: r.code, qty: +$(`[data-c="${r.code}"][data-k=qty]`).value || 0 }));
+      try { await api.saveDaily(S.project.id, D.day, mp, eqp); toast(t('Saved for {d}', { d: fmt(D.day) })); renderDaily(); } catch (err) { toast(err.message, true); }
+    };
+  }
+
+  // ------------------------------------------------------------ PHOTOS
+  async function shrink(file, max = 1600) {
+    const img = await createImageBitmap(file);
+    const k = Math.min(1, max / Math.max(img.width, img.height));
+    const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return new Promise(r => c.toBlob(r, 'image/jpeg', 0.82));
+  }
+  async function renderPhotos() {
+    if (!can('photos')) return renderHome();
+    shell('Site photos', `<div class="empty">${t('Loading…')}</div>`);
+    const photos = await api.photos(S.project.id);
+    const areas = Object.entries((S.project.code_names || {}).Area || {});
+    shell('Site photos', `
+      <div class="card">
+        <div class="field"><label>${t('Area')}</label><select class="input" id="area">${areas.map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('')}</select></div>
+        <div class="field"><label>${t('Caption')}</label><input class="input" id="cap" placeholder="${t('e.g. Pile caps formwork – Mosque')}"></div>
+        <label class="drop" for="pf">${I.cam}<div><b>${t('Take or choose photos')}</b></div><div class="small muted">${t('Photos are resized before upload to save data')}</div></label>
+        <input type="file" id="pf" accept="image/*" multiple class="hidden">
+      </div>
+      <div class="section-h"><h2>${t('Recent')}</h2><span class="small muted">${t('{n} photos', { n: photos.length })}</span></div>
+      ${photos.length ? `<div class="photo-grid">${photos.map(p => `<div class="ph"><img src="${esc(p.url)}" loading="lazy" alt=""><span>${esc(p.caption || '')} · ${fmt(p.taken_on)}</span></div>`).join('')}</div>` : `<div class="empty">${t('No photos yet.')}</div>`}`);
+    $('#pf').onchange = async e => {
+      const files = [...e.target.files]; if (!files.length) return;
+      const area = $('#area').value, caption = $('#cap').value.trim(); let n = 0;
+      for (const f of files) { try { const blob = await shrink(f); await api.uploadPhoto(S.project.id, blob, { area, caption: caption || null, taken_on: today() }); n++; } catch (err) { toast(err.message, true); } }
+      if (n) toast(t('{n} photo(s) uploaded', { n })); renderPhotos();
+    };
+  }
+
+  // ------------------------------------------------------------ ACCOUNT & SETTINGS
+  function permSummary(a) { return a ? (a.perms || []).map(p => t(PERM_LABEL[p])).join(' · ') : ''; }
+  function renderAccount() {
+    const u = S.me;
+    const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+    const projRows = S.projects.map(p => { const a = accessFor(p.id); return `
+      <div class="item" data-p="${p.id}"><div class="main"><div class="nm">${esc(p.code)} – ${esc(p.name)}</div>
+        <div class="meta"><b>${esc(t(a?.preset || (isAdmin() ? 'Administrator' : '')))}</b>${a?.project_id === null ? ` · ${t('All projects')}` : ''}</div>
+        <div class="meta small">${isAdmin() ? '' : permSummary(a)}</div></div>
+        ${p.id === S.project?.id ? `<span class="badge ok">${t('Current')}</span>` : ''}</div>`; }).join('');
+    const row = (k, v, ltr) => `<div class="kvrow"><span>${t(k)}</span><b ${ltr ? 'dir="ltr"' : ''}>${esc(v || '–')}</b></div>`;
+    shell('Account', `
+      <div class="card"><h3 class="card-h">${t('My details')}</h3>
+        ${row('Employee ID', u.employee_id, true)}${row('Name', isAr() && u.full_name_ar ? u.full_name_ar : u.full_name)}${row('Designation', u.designation)}${row('Department', u.department)}${row('Work email', u.email, true)}</div>
+      <div class="section-h"><h2>${t('My projects')}</h2></div>
+      <div class="list" style="margin-bottom:14px">${projRows}</div>
+      <button class="btn ghost block mb" id="lang">${isAr() ? 'English' : 'العربية'}</button>
+      <button class="btn ghost block mb" id="cpw">${t('Change password')}</button>
+      <button class="btn ghost block mb" onclick="location.hash='#/settings'">${t('Settings')}</button>
+      <a class="btn ghost block mb" href="mailto:${esc(CFG.adminEmail || '')}?subject=${encodeURIComponent('MABANI Project Control')}">${t('Contact administrator')}</a>
+      ${!standalone ? `<div class="card flat"><h3>${t('Install on this phone')}</h3><p class="small muted" style="margin:6px 0 0">${t('iPhone: open in Safari → Share → Add to Home Screen.')}<br>${t('Android: open in Chrome → ⋮ menu → Install app.')}</p></div>` : ''}
+      <button class="btn dark block" id="so">${t('Sign out')}</button>
+      <p class="small muted" style="text-align:center;margin-top:14px">${t('Last sign-in')}: ${u.last_sign_in_at ? new Date(u.last_sign_in_at).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '–'} · ${t('Version')} ${CFG.version}</p>`);
+    $$('.item[data-p]').forEach(r => r.onclick = () => { selectProject(S.projects.find(p => p.id === r.dataset.p)); renderAccount(); });
+    bindLang(renderAccount);
+    $('#cpw').onclick = () => { const [html, bind] = passwordForm('Change password', null, () => document.querySelector('.sheet-bg')?.remove()); sheet(html, el => bind(el)); };
+    $('#so').onclick = async () => { await api.signOut(); S.me = null; location.hash = ''; boot(); };
+  }
+  function renderSettings() {
+    const st = S.me.settings || {};
+    shell('Settings', `
+      <div class="card">
+        <label class="switch-row"><div><b>${t('Notifications on this phone')}</b><div class="small muted">${t('Reminders for your entries and cut-off days.')}</div></div><input type="checkbox" id="s1" ${st.push !== false ? 'checked' : ''}></label>
+        ${can('daily') ? `<div class="field" style="margin-top:12px"><label>${t('Daily reminder time')}</label><input class="input" type="time" id="s2" value="${st.reminder_time || '17:00'}"></div>` : ''}
+        <label class="switch-row"><div><b>${t('Email notifications')}</b><div class="small muted">${t('Weekly summary and report issue notices.')}</div></div><input type="checkbox" id="s3" ${st.email ? 'checked' : ''}></label>
+      </div><button class="btn block" id="ss">${t('Save')}</button>`, { back: true });
+    $('#ss').onclick = async () => {
+      const settings = { ...st, push: $('#s1').checked, email: $('#s3').checked, ...($('#s2') ? { reminder_time: $('#s2').value } : {}) };
+      try { await api.updateMe({ settings }); S.me.settings = settings; toast(t('Settings saved')); } catch (err) { toast(err.message, true); }
+    };
+  }
+
+  // ------------------------------------------------------------ ADMIN: USERS & PERMISSIONS
+  async function renderUsers() {
+    if (!isAdmin()) return renderHome();
+    shell('Users & permissions', `<div class="empty">${t('Loading…')}</div>`, { back: true });
+    const users = await api.users();
+    const projName = id => id === null ? t('All projects') : (S.projects.find(p => p.id === id)?.code || '?');
+    shell('Users & permissions', `
+      <p class="small muted" style="margin-top:0">${t('Accounts are created here. Each person receives a temporary password and sets his own at first sign-in.')}</p>
+      <button class="btn block mb" id="add">+ ${t('Add user')}</button>
+      <div class="list">${users.map(u => `<div class="item" data-u="${u.id}"><div class="main">
+        <div class="nm">${esc(displayName(u))} ${u.status === 'inactive' ? `<span class="badge late">${t('Inactive')}</span>` : ''}</div>
+        <div class="id">${esc(u.designation || '')} · <span dir="ltr">${esc(u.email || '')}</span></div>
+        <div class="meta">${u.is_admin ? `<b>${t('Administrator')}</b>` : (u.access || []).length ? (u.access || []).map(a => `${esc(projName(a.project_id))}: ${esc(t(a.preset || 'Custom'))}`).join(' · ') : t('No access yet')}</div></div>${I.chev}</div>`).join('')}</div>`, { back: true });
+    $('#add').onclick = () => userSheet(null);
+    $$('.item[data-u]').forEach(r => r.onclick = () => userSheet(users.find(u => u.id === r.dataset.u)));
+  }
+
+  function userSheet(u) {
+    const isNew = !u; u = u || { language: 'en', status: 'active', access: [] };
+    let access = (u.access || []).map(a => ({ project_id: a.project_id, preset: a.preset || 'Custom', perms: [...(a.perms || [])] }));
+    if (!access.length) access.push({ project_id: S.project?.id || null, preset: 'Project Manager', perms: window.PRESETS['Project Manager'].slice() });
+    const f = (name, label, val, attrs = '') => `<div class="field"><label>${t(label)}</label><input class="input" name="${name}" value="${esc(val || '')}" ${attrs}></div>`;
+    const accHtml = () => access.map((a, i) => `<div class="acc card flat" data-i="${i}">
+        <div class="two"><div class="field"><label>${t('Project')}</label><select class="input" data-k="project_id">
+          <option value="" ${a.project_id === null ? 'selected' : ''}>${t('All projects')}</option>
+          ${S.projects.map(p => `<option value="${p.id}" ${a.project_id === p.id ? 'selected' : ''}>${esc(p.code)}</option>`).join('')}</select></div>
+        <div class="field"><label>${t('Preset')}</label><select class="input" data-k="preset">
+          ${[...Object.keys(window.PRESETS), 'Custom'].map(k => `<option value="${k}" ${a.preset === k ? 'selected' : ''}>${t(k)}</option>`).join('')}</select></div></div>
+        <div class="perm-grid">${window.PERMS.map(p => `<label class="perm"><input type="checkbox" data-p="${p}" ${a.perms.includes(p) ? 'checked' : ''}><span>${t(PERM_LABEL[p])}</span></label>`).join('')}</div>
+        ${access.length > 1 ? `<button type="button" class="btn ghost small" data-rm="${i}">${t('Remove')}</button>` : ''}</div>`).join('');
+    sheet(`<h2>${t(isNew ? 'Add user' : 'Edit user')}</h2>
+      <form id="uf" style="margin-top:12px">
+        ${f('employee_id', 'Employee ID', u.employee_id, 'dir="ltr"')}
+        ${f('full_name', 'Full name (English)', u.full_name, 'dir="ltr" required')}
+        ${f('full_name_ar', 'Full name (Arabic)', u.full_name_ar, 'dir="rtl"')}
+        <div class="two">${f('known_as', 'Known as', u.known_as)}${f('designation', 'Designation', u.designation)}</div>
+        <div class="two">${f('department', 'Department', u.department)}${f('mobile', 'Mobile', u.mobile, 'dir="ltr" inputmode="tel"')}</div>
+        ${f('email', 'Work email', u.email, `dir="ltr" type="email" required ${isNew ? '' : 'disabled'}`)}
+        <div class="two"><div class="field"><label>${t('Language')}</label><select class="input" name="language"><option value="en" ${u.language !== 'ar' ? 'selected' : ''}>English</option><option value="ar" ${u.language === 'ar' ? 'selected' : ''}>العربية</option></select></div>
+          <div class="field"><label>${t('Status')}</label><select class="input" name="status"><option value="active">${t('Active')}</option><option value="inactive" ${u.status === 'inactive' ? 'selected' : ''}>${t('Inactive')}</option></select></div></div>
+        <div class="section-h"><h2>${t('Project access')}</h2></div>
+        <div id="accs">${u.is_admin ? `<div class="card flat"><b>${t('Administrator')}</b> – ${t('All projects')}</div>` : accHtml()}</div>
+        ${u.is_admin ? '' : `<button type="button" class="btn ghost block small mb" id="addacc">+ ${t('Add another project')}</button>`}
+        <div class="err" id="ue"></div>
+        <button class="btn block">${t(isNew ? 'Create account' : 'Save changes')}</button>
+        ${isNew ? '' : `<button type="button" class="btn ghost block" id="rpw" style="margin-top:10px">${t('Reset password')}</button>`}
+      </form>`, (el, close) => {
+      const bindAcc = () => {
+        $$('.acc', el).forEach(box => {
+          const i = +box.dataset.i;
+          $('[data-k=project_id]', box).onchange = e => access[i].project_id = e.target.value || null;
+          $('[data-k=preset]', box).onchange = e => { access[i].preset = e.target.value; if (window.PRESETS[e.target.value]) access[i].perms = window.PRESETS[e.target.value].slice(); redraw(); };
+          $$('[data-p]', box).forEach(c => c.onchange = () => {
+            const set = new Set(access[i].perms); c.checked ? set.add(c.dataset.p) : set.delete(c.dataset.p);
+            access[i].perms = window.PERMS.filter(p => set.has(p));
+            const match = Object.entries(window.PRESETS).find(([, v]) => v.length === access[i].perms.length && v.every(p => set.has(p)));
+            access[i].preset = match ? match[0] : 'Custom'; $('[data-k=preset]', box).value = access[i].preset;
+          });
+          const rm = $('[data-rm]', box); if (rm) rm.onclick = () => { access.splice(i, 1); redraw(); };
+        });
+      };
+      const redraw = () => { if (!u.is_admin) { $('#accs', el).innerHTML = accHtml(); bindAcc(); } };
+      bindAcc();
+      const add = $('#addacc', el); if (add) add.onclick = () => { access.push({ project_id: null, preset: 'Management', perms: window.PRESETS.Management.slice() }); redraw(); };
+      const rpw = $('#rpw', el); if (rpw) rpw.onclick = async () => { try { const r = await api.resetUserPassword(u.id); close(); showTempPassword(u.known_as || u.full_name, r.tempPassword); } catch (err) { toast(err.message, true); } };
+      $('#uf', el).onsubmit = async ev => {
+        ev.preventDefault(); const fd = new FormData(ev.target);
+        const profile = Object.fromEntries(['employee_id', 'full_name', 'full_name_ar', 'known_as', 'designation', 'department', 'mobile', 'language', 'status'].map(k => [k, (fd.get(k) || '').trim() || null]));
+        const keys = access.map(a => a.project_id ?? 'ALL');
+        if (new Set(keys).size !== keys.length) return $('#ue', el).textContent = 'Each project only once.';
+        try {
+          if (isNew) { const r = await api.createUser(profile, fd.get('email').trim(), access); close(); if (r.tempPassword) showTempPassword(profile.known_as || profile.full_name, r.tempPassword); else toast(t('Account created')); }
+          else { await api.updateUser(u.id, profile, u.is_admin ? undefined : access); close(); toast(t('Saved')); }
+          renderUsers();
+        } catch (err) { $('#ue', el).textContent = err.message; }
+      };
+    });
+  }
+  function showTempPassword(name, pw) {
+    sheet(`<h2>${t('Temporary password')}</h2><p class="muted small">${t('Give this password to {n}. They will be asked to choose their own password at first sign-in.', { n: esc(name) })}</p>
+      <div class="pw-box" dir="ltr">${esc(pw)}</div><button class="btn block" id="cp">${t('Copy')}</button>`, (el) => {
+      $('#cp', el).onclick = async () => { try { await navigator.clipboard.writeText(pw); toast(t('Copied')); } catch (e) {} };
+    });
+  }
+
+  // ------------------------------------------------------------ ADMIN: IMPORT
+  async function renderImport() {
+    if (!isAdmin()) return renderHome();
+    shell('Programme (P6 import)', `
+      <div class="card"><p style="margin-top:0">Load the programme from a P6 XER export. Activities, calendars (with holidays), activity codes, resources and logic links are read. Actual dates already in the app are only replaced by an approved update.</p>
+      <label class="drop" for="xf">${I.upload}<div><b>${t('Choose XER file')}</b></div><div class="small muted">e.g. P241 - Al Sader Mosque - Baseline Programme Rev.01.xer</div></label>
+      <input type="file" id="xf" accept=".xer" class="hidden"></div><div id="xr"></div>`, { back: true });
+    $('#xf').onchange = async e => {
+      const file = e.target.files[0]; if (!file) return;
+      let prog; try { prog = window.XER.programmeFromXER(await file.text()); } catch (err) { return toast(err.message, true); }
+      const byKind = {}; prog.activities.forEach(a => byKind[a.kind] = (byKind[a.kind] || 0) + 1);
+      const warn = prog.projectCode && !prog.projectCode.startsWith(S.project.code) ? `<p class="err">P6 project code "${esc(prog.projectCode)}" does not start with ${esc(S.project.code)} – check you chose the right file.</p>` : '';
+      $('#xr').innerHTML = `<div class="card" dir="ltr"><h2>${esc(file.name)}</h2>${warn}
+        <div class="kv" style="margin-top:10px"><span>P6 project</span><b>${esc(prog.projectCode || '–')}</b><span>Data date</span><b>${fmt(prog.dataDate)}</b>
+        <span>Activities</span><b>${prog.activities.length}</b><span>Calendars</span><b>${prog.calendars.map(c => `${esc(c.name)} (${c.holidays.length} holidays)`).join('<br>')}</b>
+        <span>Resources</span><b>${prog.resources.filter(r => r.kind === 'labour').length} trades · ${prog.resources.filter(r => r.kind === 'equipment').length} equipment</b>
+        <span>Logic links</span><b>${prog.links.length}</b><span>Activity codes</span><b>${Object.keys(prog.codeNames).length} types</b></div>
+        <div class="section-h"><h2>By type</h2></div><div class="kv">${Object.entries(byKind).map(([k, v]) => `<span>${esc(k)}</span><b>${v}</b>`).join('')}</div>
+        <button class="btn block" id="load" style="margin-top:16px">${t('Load into {p}', { p: esc(S.project.code) })}</button><p class="small muted" id="step"></p></div>`;
+      $('#load').onclick = async () => {
+        $('#load').disabled = true;
+        try { await api.importProgramme(S.project.id, prog, s => $('#step').textContent = s + '…'); $('#step').textContent = 'Done.'; S.acts = null; S.res = null; toast(t('Programme loaded')); }
+        catch (err) { toast(err.message, true); $('#load').disabled = false; }
+      };
+    };
+  }
+
+  // ------------------------------------------------------------ ROUTER / BOOT
+  const routes = { '#/home': renderHome, '#/progress': renderProgress, '#/daily': renderDaily, '#/photos': renderPhotos, '#/account': renderAccount,
+    '#/settings': renderSettings, '#/admin/import': renderImport, '#/admin/users': renderUsers };
+  async function route() {
+    $$('.sheet-bg').forEach(x => x.remove());
+    if (!S.me) return;
+    if (S.me.must_change_password) return renderForcePassword();
+    if (!S.project && !isAdmin()) { shell(null, `<div class="card">${t('Your account is ready. The administrator will give you access to a project.')}</div>`); return; }
+    const h = location.hash.split('?')[0] || '#/home';
+    try { await (routes[h] || renderHome)(); } catch (err) { console.error(err); toast(err.message, true); }
+  }
+  async function boot() {
+    try {
+      S.me = await api.me();
+      if (!S.me) return renderLogin();
+      if (S.me.language && S.me.language !== window.I18N.lang) window.I18N.setLang(S.me.language);
+      if (/type=(invite|recovery)/.test(location.hash)) S.me.must_change_password = true;
+      S.projects = await api.projects();
+      let saved = null; try { saved = localStorage.getItem('pc-project'); } catch (e) {}
+      const p = S.projects.find(x => x.id === saved) || S.projects[0];
+      if (p) selectProject(p);
+      route();
+    } catch (err) { console.error(err); toast(err.message, true); renderLogin(); }
+  }
+  window.addEventListener('hashchange', route);
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  boot();
+})();

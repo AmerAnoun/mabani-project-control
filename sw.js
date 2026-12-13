@@ -1,0 +1,11 @@
+/* Offline shell: the app opens without signal; data needs a connection. */
+const CACHE = 'pc-shell-v1.0.0';
+const SHELL = ['./', 'index.html', 'css/app.css', 'js/config.js', 'js/vendor/supabase.js', 'js/i18n.js', 'js/xer.js', 'js/api.js', 'js/app.js',
+  'fonts/Cairo.ttf', 'img/logo-light.svg', 'img/logo-dark.svg', 'img/chevrons.svg', 'img/icon-192.png', 'img/icon-512.png'];
+self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
+self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
+self.addEventListener('fetch', e => {
+  const u = new URL(e.request.url);
+  if (e.request.method !== 'GET' || u.origin !== location.origin) return;   // never cache data calls
+  e.respondWith(fetch(e.request).then(r => { const c = r.clone(); caches.open(CACHE).then(x => x.put(e.request, c)); return r; }).catch(() => caches.match(e.request)));
+});

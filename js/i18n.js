@@ -1,0 +1,88 @@
+/* English / Arabic. Text is written in English in the code; Arabic is looked up here. */
+(function () {
+  const AR = {
+    // general
+    'Projects Monitoring and Control System': 'نظام المتابعة والتحكم بالمشاريع',
+    'Rapid Building General Contracting (Mabani) L.L.C.': 'المباني السريعة للمقاولات العامة',
+    'Loading…': 'جارٍ التحميل…', 'Save': 'حفظ', 'Cancel': 'إلغاء', 'Close': 'إغلاق', 'Back': 'رجوع', 'Next stage': 'المرحلة القادمة',
+    'Saved': 'تم الحفظ', 'All': 'الكل', 'Yes': 'نعم', 'No': 'لا', 'Copy': 'نسخ', 'Copied': 'تم النسخ', 'Edit': 'تعديل', 'Done': 'تم',
+    // sign in
+    'Sign in': 'تسجيل الدخول', 'Email': 'البريد الإلكتروني', 'Password': 'كلمة المرور', 'Work email': 'البريد الإلكتروني للعمل',
+    'Forgot your password? Contact the administrator.': 'نسيت كلمة المرور؟ تواصل مع مسؤول النظام.',
+    'Forgot password': 'نسيت كلمة المرور', 'Password reset email sent': 'تم إرسال رابط إعادة تعيين كلمة المرور',
+    'Accounts are created by the administrator.': 'يتم إنشاء الحسابات من قبل مسؤول النظام.',
+    'Set your password': 'تعيين كلمة المرور', 'New password': 'كلمة المرور الجديدة', 'Confirm password': 'تأكيد كلمة المرور',
+    'At least 8 characters.': '٨ أحرف على الأقل.', 'Passwords do not match.': 'كلمتا المرور غير متطابقتين.',
+    'Please choose your own password to continue.': 'يرجى اختيار كلمة مرور خاصة بك للمتابعة.', 'Password changed': 'تم تغيير كلمة المرور',
+    'Demo – sign in as': 'نسخة تجريبية – الدخول باسم', 'Review version with P241 data. Nothing is saved to the live system.': 'نسخة للمراجعة ببيانات P241. لا يتم حفظ أي شيء في النظام الفعلي.',
+    // nav
+    'Home': 'الرئيسية', 'Progress': 'الإنجاز', 'Daily': 'اليومي', 'Photos': 'الصور', 'Account': 'حسابي',
+    // home
+    'Good morning': 'صباح الخير', 'Good afternoon': 'مساء الخير', 'Good evening': 'مساء الخير',
+    'Daily manpower': 'العمالة اليومية', 'Construction progress': 'إنجاز الأعمال الإنشائية', 'Site photos': 'صور الموقع', 'Delivery notes': 'إشعارات التسليم',
+    'Due today': 'مطلوب اليوم', '✓ Entered today': '✓ تم الإدخال اليوم', '{n} in progress': '{n} قيد التنفيذ', '{n} late': '{n} متأخر',
+    'Upload today’s photos': 'ارفع صور اليوم', 'Submittal log': 'سجل الاعتمادات', 'PO dates': 'تواريخ أوامر الشراء', 'Payments': 'الدفعات',
+    'Programme (P6)': 'البرنامج الزمني (P6)', 'Import XER': 'استيراد ملف XER', 'Users & permissions': 'المستخدمون والصلاحيات', 'Give access': 'منح الصلاحيات',
+    'Review & approve': 'المراجعة والاعتماد', 'Dashboard & reports': 'لوحة المؤشرات والتقارير', 'Commercial': 'الشؤون التجارية', 'Dashboard': 'لوحة المؤشرات',
+    'Your account is ready. The administrator will give you access to a project.': 'حسابك جاهز. سيمنحك مسؤول النظام صلاحية الدخول إلى مشروع.',
+    // progress
+    'This period': 'هذه الفترة', 'Late': 'متأخر', 'Complete': 'مكتمل', 'In progress': 'قيد التنفيذ', 'Not started': 'لم يبدأ',
+    'All areas': 'كل المناطق', 'All levels': 'كل المستويات', 'All disciplines': 'كل التخصصات', 'Search activity name or ID': 'ابحث باسم النشاط أو رقمه',
+    '{n} activities · data date {d}': '{n} نشاط · تاريخ البيانات {d}', 'No activities match these filters.': 'لا توجد أنشطة مطابقة.',
+    'Plan': 'المخطط', 'Late start': 'تأخر في البدء', 'Late finish': 'تأخر في الإنهاء', 'Submitted – awaiting approval': 'مُرسل – بانتظار الاعتماد',
+    'Plan start': 'بداية مخططة', 'Plan finish': 'نهاية مخططة', 'Duration': 'المدة', 'd': 'يوم',
+    'A remark is required.': 'الملاحظة مطلوبة.', 'Actual start': 'البداية الفعلية', 'Actual finish': 'النهاية الفعلية',
+    'Last value: {p}%. Converted to remaining duration in P6 (Duration % type).': 'القيمة السابقة: {p}%. تُحوّل إلى المدة المتبقية في P6 (نوع نسبة المدة).',
+    'Remark / constraint': 'ملاحظة / معوّق', 'e.g. waiting for steel delivery, consultant inspection pending…': 'مثال: بانتظار توريد الحديد، بانتظار فحص الاستشاري…',
+    'Submit for approval': 'إرسال للاعتماد', 'Submitted – the administrator will review it': 'تم الإرسال – ستتم المراجعة من قبل المخطط',
+    'Enter the actual start date (progress above 0%).': 'أدخل تاريخ البداية الفعلية (الإنجاز أكبر من 0%).',
+    'Enter the actual finish date (100%).': 'أدخل تاريخ النهاية الفعلية (100%).', 'Actual start cannot be in the future.': 'لا يمكن أن تكون البداية الفعلية في المستقبل.',
+    'Actual finish cannot be in the future.': 'لا يمكن أن تكون النهاية الفعلية في المستقبل.', 'Actual finish is before actual start.': 'النهاية الفعلية قبل البداية الفعلية.',
+    'Progress went down from {p}% – add a remark.': 'انخفض الإنجاز من {p}% – أضف ملاحظة.', 'This activity is late – add a remark (reason / constraint).': 'هذا النشاط متأخر – أضف ملاحظة (السبب / المعوّق).',
+    'Progress has not moved since the last update – add a remark.': 'لم يتغير الإنجاز منذ آخر تحديث – أضف ملاحظة.',
+    // daily
+    'Daily manpower & equipment': 'العمالة والمعدات اليومية', 'Manpower': 'العمالة', 'Equipment': 'المعدات', 'Trade': 'المهنة', 'Mabani': 'مباني', 'Sub': 'مقاول باطن',
+    'Total': 'الإجمالي', 'Qty': 'العدد', 'Save day': 'حفظ اليوم', 'Saved for {d}': 'تم الحفظ ليوم {d}', 'Friday – non-working day on the site calendar': 'الجمعة – يوم عطلة في تقويم الموقع',
+    'Pre-filled from {d} – check and save': 'معبأ مسبقاً من {d} – راجع واحفظ', '{t} workers (Mabani {m} · Sub {s})': '{t} عامل (مباني {m} · باطن {s})',
+    // photos
+    'Area': 'المنطقة', 'Caption': 'الوصف', 'e.g. Pile caps formwork – Mosque': 'مثال: شدات القواعد – المسجد', 'Take or choose photos': 'التقط أو اختر صوراً',
+    'Photos are resized before upload to save data': 'يتم تصغير الصور قبل الرفع لتوفير البيانات', 'Recent': 'الأحدث', '{n} photos': '{n} صورة', 'No photos yet.': 'لا توجد صور بعد.',
+    '{n} photo(s) uploaded': 'تم رفع {n} صورة',
+    // account
+    'My details': 'بياناتي', 'Employee ID': 'الرقم الوظيفي', 'Name': 'الاسم', 'Designation': 'المسمى الوظيفي', 'Department': 'القسم',
+    'My projects': 'مشاريعي', 'All projects': 'جميع المشاريع', 'Current': 'الحالي', 'Change password': 'تغيير كلمة المرور', 'Settings': 'الإعدادات',
+    'Contact administrator': 'تواصل مع مسؤول النظام', 'Sign out': 'تسجيل الخروج', 'Install on this phone': 'التثبيت على الهاتف',
+    'iPhone: open in Safari → Share → Add to Home Screen.': 'آيفون: افتح في Safari ← مشاركة ← إضافة إلى الشاشة الرئيسية.',
+    'Android: open in Chrome → ⋮ menu → Install app.': 'أندرويد: افتح في Chrome ← القائمة ⋮ ← تثبيت التطبيق.',
+    'Last sign-in': 'آخر دخول', 'Version': 'الإصدار',
+    // settings
+    'Notifications on this phone': 'الإشعارات على هذا الهاتف', 'Daily reminder time': 'وقت التذكير اليومي', 'Email notifications': 'إشعارات البريد الإلكتروني',
+    'Reminders for your entries and cut-off days.': 'تذكيرات بإدخالاتك وأيام إغلاق الفترة.', 'Weekly summary and report issue notices.': 'ملخص أسبوعي وإشعار بإصدار التقارير.',
+    'Settings saved': 'تم حفظ الإعدادات',
+    // permissions & presets
+    'Site progress': 'إنجاز الموقع', 'Upload submittal log': 'رفع سجل الاعتمادات',
+    'Enter PO dates': 'إدخال تواريخ أوامر الشراء', 'Enter payments': 'إدخال الدفعات', 'View dashboard & issued reports': 'عرض لوحة المؤشرات والتقارير الصادرة', 'View construction progress': 'عرض إنجاز الأعمال الإنشائية', 'View only': 'عرض فقط',
+    'View submittal & procurement status': 'عرض حالة الاعتمادات والمشتريات', 'View commercial figures': 'عرض الأرقام التجارية', 'Manage users': 'إدارة المستخدمين',
+    'Administrator': 'مسؤول النظام', 'Project Manager': 'مدير المشروع', 'Document Control': 'مراقبة الوثائق', 'Procurement': 'المشتريات', 'Finance': 'المالية',
+    'Management': 'الإدارة العليا', 'Custom': 'مخصص',
+    // users admin
+    'Add user': 'إضافة مستخدم', 'Edit user': 'تعديل مستخدم', 'Full name (English)': 'الاسم الكامل (إنجليزي)', 'Full name (Arabic)': 'الاسم الكامل (عربي)',
+    'Known as': 'الاسم المختصر', 'Mobile': 'الجوال', 'Language': 'اللغة', 'Status': 'الحالة', 'Active': 'نشط', 'Inactive': 'غير نشط',
+    'Project access': 'الصلاحيات على المشاريع', 'Project': 'المشروع', 'Preset': 'نموذج الصلاحيات', 'Add another project': 'إضافة مشروع آخر', 'Remove': 'حذف',
+    'Create account': 'إنشاء الحساب', 'Save changes': 'حفظ التعديلات', 'Reset password': 'إعادة تعيين كلمة المرور', 'Account created': 'تم إنشاء الحساب',
+    'Temporary password': 'كلمة مرور مؤقتة', 'Give this password to {n}. They will be asked to choose their own password at first sign-in.': 'سلّم كلمة المرور هذه إلى {n}. سيُطلب منه اختيار كلمة مرور خاصة به عند أول دخول.',
+    'Accounts are created here. Each person receives a temporary password and sets his own at first sign-in.': 'يتم إنشاء الحسابات من هنا. يحصل كل شخص على كلمة مرور مؤقتة ويختار كلمته الخاصة عند أول دخول.',
+    '{n} projects': '{n} مشاريع', 'No access yet': 'لا توجد صلاحيات بعد',
+    // import
+    'Programme (P6 import)': 'البرنامج الزمني (استيراد P6)', 'Choose XER file': 'اختر ملف XER', 'Load into {p}': 'تحميل إلى {p}', 'Programme loaded': 'تم تحميل البرنامج',
+  };
+  let lang = 'en';
+  function t(s, v) { let out = (lang === 'ar' && AR[s]) || s; if (v) for (const k in v) out = out.split('{' + k + '}').join(v[k]); return out; }
+  function setLang(l) {
+    lang = l === 'ar' ? 'ar' : 'en';
+    document.documentElement.lang = lang; document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+    try { localStorage.setItem('pc-lang', lang); } catch (e) {}
+  }
+  try { setLang(localStorage.getItem('pc-lang') || 'en'); } catch (e) { setLang('en'); }
+  window.I18N = { t, setLang, get lang() { return lang; } };
+})();
