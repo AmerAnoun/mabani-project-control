@@ -84,6 +84,19 @@
       async reports(pid) {
         return chk(await sb.from('report_snapshots').select('id, data_date, report_type, report_no, data, updated_at').eq('project_id', pid).order('data_date', { ascending: false }));
       },
+      async planCurve(pid) { return chk(await sb.from('plan_curves').select('points').eq('project_id', pid).maybeSingle())?.points || []; },
+      async saveCurve(pid, points) { if (points?.length) chk(await sb.from('plan_curves').upsert({ project_id: pid, points, source: 'Progress Dashboard – Plan_Baseline', updated_at: new Date().toISOString() })); },
+      async reportPhotos(pid, dd) {
+        const rows = chk(await sb.from('report_photos').select('*').eq('project_id', pid).eq('data_date', dd).order('slot'));
+        if (!rows.length) return rows;
+        const urls = chk(await sb.storage.from('reports').createSignedUrls(rows.map(r => r.file_path), 3600));
+        return rows.map((r, i) => ({ ...r, url: urls[i]?.signedUrl }));
+      },
+      async saveReportPhoto(pid, dd, slot, blob, meta) {
+        const path = `${pid}/photos/${dd}/${slot}-${Date.now()}.jpg`;
+        const up = await sb.storage.from('reports').upload(path, blob, { contentType: 'image/jpeg' }); if (up.error) throw new Error(up.error.message);
+        return chk(await sb.from('report_photos').upsert({ project_id: pid, data_date: dd, slot, file_path: path, ...meta }, { onConflict: 'project_id,data_date,slot' }).select().single());
+      },
       async commercial(snapshotId) { return chk(await sb.from('report_commercial').select('data').eq('snapshot_id', snapshotId).maybeSingle())?.data || null; },
       async saveReports(pid, snaps) {
         let n = 0;

@@ -117,6 +117,10 @@
     'P6 programme': 'برنامج P6', 'P6 update': 'تحديث P6', 'e.g. {f}': 'مثال: {f}', 'The latest P6 update XER, e.g. {f}': 'آخر ملف تحديث XER من P6، مثال: {f}', 'Issued reports – separate from P6': 'التقارير الصادرة – منفصلة عن P6', 'P6 programme (XER)': 'برنامج P6 (XER)', 'P6 update: actual start/finish, remaining duration and status from the latest updated P6 programme. Baseline dates are never changed.': 'تحديث P6: تواريخ البدء والانتهاء الفعلية والمدة المتبقية والحالة من آخر برنامج P6 محدّث. لا تتغير تواريخ البرنامج الأساسي.', 'Baseline programme': 'البرنامج الأساسي',
     'Loaded: {n} activities · data date {d}': 'المحمّل: {n} نشاط · تاريخ البيانات {d}', 'No programme loaded yet – load the baseline first.': 'لم يتم تحميل البرنامج بعد – حمّل البرنامج الأساسي أولاً.',
     'Load the baseline programme first.': 'حمّل البرنامج الأساسي أولاً.', 'Load P6 update': 'تحميل تحديث P6', 'P6 update loaded': 'تم تحميل تحديث P6', '{n} activities updated.': 'تم تحديث {n} نشاط.',
+    // v1.3
+    'Previous report': 'التقرير السابق', 'Next report': 'التقرير التالي', 'Data date': 'تاريخ البيانات', 'S-curve': 'منحنى S', 'To date': 'حتى الآن', 'Full': 'كامل المشروع',
+    'Site photos': 'صور الموقع', 'All photos': 'كل الصور', 'Add report photos': 'إضافة صور التقرير', 'Replace report photos': 'استبدال صور التقرير',
+    'Uploading {a} of {b}…': 'جارٍ رفع {a} من {b}…', 'Report photos saved': 'تم حفظ صور التقرير', 'No site photos yet.': 'لا توجد صور للموقع بعد.', 'Issued reports': 'التقارير الصادرة', 'Current': 'الحالي',
     // import
     'Programme (P6 import)': 'البرنامج الزمني (استيراد P6)', 'Choose XER file': 'اختر ملف XER', 'Load into {p}': 'تحميل إلى {p}', 'Programme loaded': 'تم تحميل البرنامج',
   };

@@ -40,6 +40,8 @@
           manpower: { actual: num(g(r, 'Manpower actual')), planned: num(g(r, 'Manpower planned')) },
           packages: pkgNames.map(n => ({ name: n, planned: pct(g(r, 'Planned % – ' + n)), actual: pct(g(r, 'Actual % – ' + n)) })),
           milestones, issues: list('Key issue'), lookahead: list('Look-ahead'),
+          photos: header.map((h, i) => (typeof h === 'string' && h.startsWith('Photo caption – ')) ? h.slice('Photo caption – '.length) : null).filter(Boolean)
+            .map(area => ({ area, caption: txt(g(r, 'Photo caption – ' + area)), date: iso(g(r, 'Photo date – ' + area)), file: txt(g(r, 'Photo file – ' + area)) })),
         },
         commercial: {
           contract_sum: input.contract_sum || null,
@@ -68,7 +70,18 @@
       input.completion = iso(find('Revised completion date')) || iso(find('Completion date (incl. approved EOT)'));
       input.contract_sum = num(find('Contract sum (AED, excl. VAT)'));
     }
-    return { input, snapshots: fromRows(aoa[hi], aoa.slice(hi + 1), input) };
+    // fixed planned curve (sheet Plan_Baseline: column "Date" + "Planned cum % (total, PW)")
+    let curve = [];
+    const pb = wb.Sheets['Plan_Baseline'];
+    if (pb) {
+      const rows = XLSX.utils.sheet_to_json(pb, { header: 1, raw: true, defval: null, range: 0 });
+      const h = rows.findIndex(r => r && r.includes('Date') && r.some(c => typeof c === 'string' && c.startsWith('Planned cum %')));
+      if (h >= 0) {
+        const cd = rows[h].indexOf('Date'), cp = rows[h].findIndex(c => typeof c === 'string' && c.startsWith('Planned cum %'));
+        for (const r of rows.slice(h + 1)) { const d = iso(r && r[cd]); if (!d) continue; const v = pct(r[cp]); if (v !== null) curve.push([d, Math.round(v * 1e5) / 1e5]); }
+      }
+    }
+    return { input, curve, snapshots: fromRows(aoa[hi], aoa.slice(hi + 1), input) };
   }
 
   const api = { fromWorkbook, fromRows, iso };
