@@ -12,6 +12,7 @@
       files[dec.decode(u8.subarray(p + 46, p + 46 + nl))] = { method, csize, off }; p += 46 + nl + xl + cl;
     }
     return {
+      names: () => Object.keys(files),
       has: name => !!files[name],
       async bytes(name) {
         const f = files[name]; if (!f) return null;

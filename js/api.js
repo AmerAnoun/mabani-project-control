@@ -75,6 +75,26 @@
         const urls = chk(await sb.storage.from('site-photos').createSignedUrls(rows.map(r => r.file_path), 3600));
         return rows.map((r, i) => ({ ...r, url: urls[i]?.signedUrl }));
       },
+      async photosAll(pid) {
+        const rows = chk(await sb.from('photos').select('*').eq('project_id', pid).eq('archived', false).order('taken_on', { ascending: false }).order('entered_at', { ascending: false }));
+        for (let i = 0; i < rows.length; i += 100) {
+          const urls = chk(await sb.storage.from('site-photos').createSignedUrls(rows.slice(i, i + 100).map(r => r.file_path), 3600));
+          urls.forEach((u, k) => rows[i + k].url = u?.signedUrl);
+        }
+        return rows;
+      },
+      async photoBlob(path) { const r = await sb.storage.from('site-photos').download(path); if (r.error) throw new Error(r.error.message); return r.data; },
+      async archivePhotos(rows) {
+        for (let i = 0; i < rows.length; i += 100) {
+          const part = rows.slice(i, i + 100);
+          const rm = await sb.storage.from('site-photos').remove(part.map(r => r.file_path)); if (rm.error) throw new Error(rm.error.message);
+          chk(await sb.from('photos').update({ archived: true }).in('id', part.map(r => r.id)));
+        }
+      },
+      async saveFrames(pid, frames) {
+        const p = chk(await sb.from('projects').select('info').eq('id', pid).single());
+        chk(await sb.from('projects').update({ info: { ...(p.info || {}), photo_frames: frames } }).eq('id', pid));
+      },
       async uploadPhoto(pid, blob, meta) {
         const path = `${pid}/${meta.taken_on}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`;
         chk(await sb.storage.from('site-photos').upload(path, blob, { contentType: 'image/jpeg' }));

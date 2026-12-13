@@ -70,6 +70,9 @@
       input.completion = iso(find('Revised completion date')) || iso(find('Completion date (incl. approved EOT)'));
       input.contract_sum = num(find('Contract sum (AED, excl. VAT)'));
       input.data_date = iso(find('Data date (cut-off)'));
+      // photo frames of the dashboard (Input: 'Area (frame title)' table, 6 rows) – the dashboard macro matches photo files to these names
+      const fi = rows.findIndex(x => x && x.some(c => c === 'Area (frame title)'));
+      if (fi >= 0) { const c0 = rows[fi].indexOf('Area (frame title)'); input.frames = rows.slice(fi + 1, fi + 7).map(r => ({ area: txt(r && r[c0]), caption: txt(r && r[c0 + 1]) })).filter(f => f.area); }
     }
     // fixed planned curve (sheet Plan_Baseline: column "Date" + "Planned cum % (total, PW)")
     let curve = [];

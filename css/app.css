@@ -271,3 +271,27 @@ a.btn { text-decoration: none; box-sizing: border-box; }
 .rph figcaption b { display: block; color: var(--slate); font-size: 12px; } .rph figcaption span { display: block; color: var(--grey); font-size: 11px; }
 .gal { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 14px; }
 .gal button { border: 0; padding: 0; background: none; cursor: pointer; } .gal img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; display: block; }
+/* v1.4 – report photos picker */
+.frames { display: grid; gap: 8px; margin-bottom: 12px; }
+.fr { display: flex; gap: 10px; align-items: center; background: var(--white); border-radius: var(--radius); box-shadow: var(--shadow); padding: 8px; border: 2px solid transparent; cursor: pointer; }
+.fr.on { border-color: var(--teal); }
+.fr .im { width: 64px; height: 48px; border-radius: 7px; overflow: hidden; background: var(--lteal); display: grid; place-items: center; flex: none; color: var(--slate); font-weight: 800; }
+.fr .im img { width: 100%; height: 100%; object-fit: cover; }
+.fr .fa { flex: 1; min-width: 0; } .fr .fa b { display: block; font-size: 13px; color: var(--slate); }
+.input.sm { padding: 5px 9px; font-size: 13px; margin-top: 3px; }
+.gal button { position: relative; } .gal button.sel img { outline: 3px solid var(--teal); outline-offset: -3px; }
+.gal button i { position: absolute; top: 4px; inset-inline-start: 4px; background: var(--slate); color: #fff; font-style: normal; font-size: 11px; font-weight: 800; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; }
+.gal button em { position: absolute; bottom: 0; inset-inline: 0; font-style: normal; font-size: 9.5px; color: #fff; background: rgba(35,48,58,.6); padding: 1px 4px; border-radius: 0 0 8px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* v1.4 – photo purpose */
+.pp-tag { display: inline-block; font-size: 10.5px; font-weight: 800; padding: 1px 7px; border-radius: 999px; background: var(--lteal); color: var(--slate); }
+.pp-tag.closeout { background: #e3eefa; color: #1f4e79; } .pp-tag.safety { background: #fdecd8; color: #9a4b00; } .pp-tag.qaqc { background: #e6f2e6; color: #2e6b30; }
+.ph .pp-tag { position: absolute; top: 6px; inset-inline-start: 6px; }
+.ph { position: relative; }
+.chip:disabled { opacity: .45; }
+.card .chips { flex-wrap: wrap; overflow: visible; }
+/* v1.4 – HSE report */
+.linkrow { width: 100%; text-align: start; display: flex; align-items: center; gap: 10px; background: var(--white); border: 0; border-radius: var(--radius); box-shadow: var(--shadow); padding: 12px 14px; margin-bottom: 12px; cursor: pointer; font: inherit; color: inherit; }
+.linkrow .main { flex: 1; } .linkrow .nm { font-weight: 800; color: var(--slate); } .linkrow .meta { font-size: 12.5px; color: var(--muted, #6b7a86); } .linkrow .chev { font-size: 22px; color: var(--teal); }
+.warnline { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: #fdf3e1; color: #8a5a00; font-size: 13px; }
+.hse-row { display: grid; grid-template-columns: 64px 1fr 1fr; gap: 6px; align-items: center; margin-top: 8px; } .hse-row b { font-size: 12.5px; color: var(--slate); }
+@media (max-width: 420px) { .hse-row { grid-template-columns: 1fr; } }

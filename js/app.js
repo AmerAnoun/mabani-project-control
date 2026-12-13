@@ -199,6 +199,7 @@
     if (can('review')) tiles.push([null, I.check, 'Review & approve', ns('Next stage')]);
     tiles.push(['#/overview', I.donut, 'Project overview', ns('Latest issued update')]);
     if (can('view_reports')) tiles.push(['#/reports', I.rep, 'Issued reports', ns('Weekly and monthly')]);
+    if (isAdmin()) tiles.push(['#/reportphotos', I.cam, 'Report photos', ns('Pick 6 for the dashboard')], ['#/safety', I.check || I.cam, 'Weekly HSE report', ns('From last week’s file')]);
     if (isAdmin()) tiles.push(['#/admin/import', I.upload, 'Programme (P6)', ns('Import XER')], ['#/admin/users', I.users, 'Users & permissions', ns('Give access')]);
     shell(null, `
       <div class="hello"><div class="date">${dateTxt}</div><h1>${t(greet)}، ${esc(displayName(S.me))}</h1>
@@ -372,22 +373,169 @@
     };
   }
 
+
+  // ------------------------------------------------------------ REPORT PHOTOS (planner: pick 6 of Tareef's photos, save to the dashboard folder, archive the week)
+  const safeName = s => String(s || '').replace(/[\\/:*?"<>|#&]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+  async function writeFiles(id, items, sub) {
+    let dir = await window.showDirectoryPicker({ id, mode: 'readwrite' });
+    if (sub) dir = await dir.getDirectoryHandle(sub, { create: true });
+    for (const [i, it] of items.entries()) {
+      it.onStep?.(i);
+      let d = dir; for (const part of it.dir || []) d = await d.getDirectoryHandle(part, { create: true });
+      const fh = await d.getFileHandle(it.name, { create: true }); const w = await fh.createWritable(); await w.write(await it.blob()); await w.close();
+    }
+    return dir.name;
+  }
+  async function renderReportPhotos() {
+    if (!isAdmin()) return renderOverview();
+    shell('Report photos', `<div class="empty">${t('Loading…')}</div>`, { back: true });
+    const all = await api.photosAll(S.project.id);
+    const photos = all.filter(p => purposeOf(p) === 'progress');
+    const frames = S.project.info?.photo_frames || [];
+    const A = S.arch = S.arch || { progress: true, closeout: true, qaqc: true, safety: false };
+    const cnt = k => all.filter(p => purposeOf(p) === k).length;
+    const toArchive = all.filter(p => A[purposeOf(p)]);
+    const R = S.rp = (S.rp && S.rp.pid === S.project.id) ? S.rp : { pid: S.project.id, pick: {}, cap: {}, active: 1 };
+    const fsOK = !!window.showDirectoryPicker;
+    const areaName = c => ((S.project.code_names || {}).Area || {})[c] || c || t('No area');
+    const byDay = {}; photos.forEach(p => (byDay[p.taken_on] = byDay[p.taken_on] || []).push(p));
+    const days = Object.keys(byDay).sort().reverse();
+    shell('Report photos', `
+      <p class="small muted" style="margin-top:0">${t('Tap a frame, then tap a photo for it. The names match your dashboard frames, so "1. Update photos" places each photo in the right frame.')}</p>
+      <div class="frames">${(frames.length ? frames : [1, 2, 3, 4, 5, 6].map(i => ({ area: 'Photo ' + i }))).slice(0, 6).map((f, i) => { const n = i + 1, ph = photos.find(p => p.id === R.pick[n]);
+        return `<div class="fr ${R.active === n ? 'on' : ''}" data-f="${n}"><div class="im">${ph ? `<img src="${esc(ph.url)}" alt="">` : `<span>${n}</span>`}</div>
+          <div class="fa"><b>${esc(f.area)}</b><input class="input sm" data-c="${n}" placeholder="${t('Caption')}" value="${esc(R.cap[n] ?? (ph?.caption || f.caption || ''))}"></div></div>`; }).join('')}</div>
+      ${frames.length ? '' : `<div class="card small" style="border-inline-start:4px solid var(--amber,#d9a441)">${t('Publish the dashboard once (Programme (P6) › Issued reports) so the app learns your 6 frame names from the Input sheet.')}</div>`}
+      <button class="btn block" id="rpsave" ${fsOK && frames.length ? '' : 'disabled'}>${t('Save to dashboard folder')}</button>
+      <p class="small muted" id="rpst">${fsOK ? t('First time: choose "7- Progress Reports\\3- Site Photos". The app remembers it.') : t('Saving to a folder needs Chrome or Edge on the laptop.')}</p>
+      <div class="section-h"><h2>${t('Photos this period')}</h2><span class="muted small">${photos.length}</span></div>
+      ${days.length ? days.map(dd => `<div class="small muted" style="margin:8px 0 4px"><b>${fmt(dd)}</b> · ${byDay[dd].length}</div>
+        <div class="gal">${byDay[dd].map(p => { const slot = Object.keys(R.pick).find(k => R.pick[k] === p.id);
+          return `<button data-p="${p.id}" class="${slot ? 'sel' : ''}"><img src="${esc(p.url)}" alt="" loading="lazy">${slot ? `<i>${slot}</i>` : ''}<em>${esc(areaName(p.area))}</em></button>`; }).join('')}</div>`).join('')
+        : `<div class="empty">${t('No photos in the cloud. Tareef’s photos appear here as he uploads them.')}</div>`}
+      ${all.length ? `<div class="card" style="margin-top:16px"><div class="ov-h">${t('Archive this period')}</div>
+        <p class="small muted" style="margin-top:0">${t('Choose "04 Site Photos" once. Each purpose goes to its own folder: Progress, Safety and QA-QC by date, Closeout by item. Photos are removed from the cloud only after they are saved. Report photos are kept with each report.')}</p>
+        <div class="chips" style="margin-bottom:10px">${PURPOSES.map(([k, l]) => `<button class="chip ${A[k] && cnt(k) ? 'on' : ''}" data-ar="${k}" ${cnt(k) ? '' : 'disabled'}>${t(l)}<span class="n">${cnt(k)}</span></button>`).join('')}</div>
+        ${cnt('safety') && !A.safety ? `<p class="small muted" style="margin-top:0">${t('Safety photos stay until the safety report is issued.')}</p>` : ''}
+        <button class="btn ghost block" id="rparch" ${fsOK && toArchive.length ? '' : 'disabled'}>${t('Archive {n} photos', { n: toArchive.length })}</button><p class="small muted" id="arst"></p></div>` : ''}`, { back: true });
+    $$('[data-f]').forEach(el => el.onclick = e => { if (e.target.tagName === 'INPUT') return; R.active = +el.dataset.f; renderReportPhotos(); });
+    $$('[data-c]').forEach(el => el.oninput = () => { R.cap[el.dataset.c] = el.value; });
+    $$('[data-p]').forEach(b => b.onclick = () => { const id = +b.dataset.p;
+      for (const k of Object.keys(R.pick)) if (R.pick[k] === id) delete R.pick[k];
+      R.pick[R.active] = id; const ph = photos.find(p => p.id === id); if (R.cap[R.active] === undefined && ph?.caption) R.cap[R.active] = ph.caption;
+      R.active = Math.min(6, R.active + 1); renderReportPhotos(); });
+    if (fsOK && frames.length) $('#rpsave').onclick = async () => {
+      const slots = Object.keys(R.pick).map(Number).sort();
+      if (!slots.length) return toast(t('Choose at least one photo.'), true);
+      const items = slots.map(n => { const f = frames[n - 1] || { area: 'Photo ' + n }, ph = photos.find(p => p.id === R.pick[n]), cap = safeName(R.cap[n] ?? ph.caption ?? '');
+        return { name: `${safeName(f.area)}${cap ? ' - ' + cap : ''}.jpg`, blob: () => api.photoBlob(ph.file_path), onStep: i => $('#rpst').textContent = t('Saving {a} of {b}…', { a: i + 1, b: slots.length }) }; });
+      try { const where = await writeFiles('pmcs-sitephotos', items); $('#rpst').textContent = t('{n} photos saved in "{d}". Now click "1. Update photos" in the dashboard.', { n: items.length, d: where }); toast(t('Saved')); }
+      catch (err) { if (err.name !== 'AbortError') toast(err.message, true); }
+    };
+    $$('[data-ar]').forEach(b => b.onclick = () => { A[b.dataset.ar] = !A[b.dataset.ar]; renderReportPhotos(); });
+    if (fsOK && $('#rparch')) $('#rparch').onclick = async () => {
+      const list = toArchive;
+      if (!list.length || !confirm(t('Save {n} photos to the laptop and then remove them from the cloud?', { n: list.length }))) return;
+      const sub = fmt(today()).replace(/[⁦⁩]/g, '');
+      const items = list.map(p => { const pu = purposeOf(p);
+        return { dir: pu === 'closeout' ? [PURPOSE_DIR[pu], safeName(p.item || 'Other')] : [PURPOSE_DIR[pu], sub],
+          name: `${p.taken_on} ${safeName(areaName(p.area))}${pu === 'qaqc' && p.item ? ' ' + safeName(p.item) : ''}${p.caption ? ' - ' + safeName(p.caption) : ''} (${p.id}).jpg`,
+          blob: () => api.photoBlob(p.file_path), onStep: i => $('#arst').textContent = t('Saving {a} of {b}…', { a: i + 1, b: list.length }) }; });
+      try {
+        await writeFiles('pmcs-archive', items);
+        $('#arst').textContent = t('Saved on the laptop. Removing from the cloud…');
+        await api.archivePhotos(list); S.rp = null; toast(t('{n} photos archived', { n: list.length })); renderReportPhotos();
+      } catch (err) { if (err.name !== 'AbortError') toast(err.message, true); $('#arst').textContent = t('Nothing was removed from the cloud.'); }
+    };
+  }
+
+
+  // ------------------------------------------------------------ WEEKLY HSE REPORT (Tareef: next week's file from last week's, with safety photos)
+  async function renderSafety() {
+    if (!can('photos') && !isAdmin()) return renderHome();
+    shell('Weekly HSE report', `<div class="empty">${t('Loading…')}</div>`, { back: true });
+    const H = S.hse = (S.hse && S.hse.pid === S.project.id) ? S.hse : { pid: S.project.id, pick: [], txt: {} };
+    const all = (await api.photosAll(S.project.id)).filter(p => purposeOf(p) === 'safety');
+    const areaName = c => ((S.project.code_names || {}).Area || {})[c] || c || '';
+    H.pick = H.pick.filter(id => all.some(p => p.id === id));
+    const prev = H.prev;
+    const gap = prev && H.cutoff ? Math.round((new Date(H.cutoff) - new Date(prev.cutoff)) / 864e5) : null;
+    shell('Weekly HSE report', `
+      <p class="small muted" style="margin-top:0">${t('Makes next week’s report from last week’s file: same format, report and week numbers moved on, previous cumulative figures carried over, this week’s counts cleared, and your safety photos placed in the Site Photos sheet.')}</p>
+      <div class="card"><div class="ov-h">1 · ${t('Last week’s report')}</div>
+        <label class="drop" for="hf">${I.upload}<div><b>${prev ? esc(H.fileName) : t('Choose last week’s HSE report (.xlsx)')}</b></div><div class="small muted">9- Safety Report</div></label>
+        <input type="file" id="hf" accept=".xlsx" class="hidden">
+        ${prev ? `<div class="kvrow"><span>${t('Last report')}</span><b dir="ltr">${esc(prev.report_no)} · ${t('week')} ${esc(prev.week)} · ${fmt(prev.cutoff)}</b></div>
+          <div class="kvrow"><span>${t('New report')}</span><b dir="ltr">${esc(HseReport.nextNo(prev.report_no))} · ${t('week')} ${(+prev.week || 0) + 1}</b></div>
+          <div class="field" style="margin-top:8px"><label>${t('Cut-off date (Sunday)')}</label><input class="input" type="date" id="hc" value="${H.cutoff}"></div>
+          ${gap !== null && gap !== 7 ? `<div class="warnline">${t('Cut-off is {n} days after last week’s report (normally 7).', { n: gap })}</div>` : ''}
+          ${prev.open_obs.length ? `<div class="warnline">${t('{n} observation(s) were still open last week – add them again if not closed:', { n: prev.open_obs.length })}<br>${prev.open_obs.map(esc).join('<br>')}</div>` : ''}` : ''}
+      </div>
+      <div class="card"><div class="ov-h">2 · ${t('Safety photos')} <span class="muted small">${H.pick.length}/6</span></div>
+        ${all.length ? `<p class="small muted" style="margin-top:0">${t('Tap up to 6 photos in the order you want them.')}</p><div class="gal">${all.map(p => { const i = H.pick.indexOf(p.id);
+          return `<button data-p="${p.id}" class="${i >= 0 ? 'sel' : ''}"><img src="${esc(p.url)}" alt="" loading="lazy">${i >= 0 ? `<i>${i + 1}</i>` : ''}<em>${fmt(p.taken_on)}</em></button>`; }).join('')}</div>`
+          : `<div class="empty">${t('No safety photos yet. Upload them in Photos with purpose “Safety (HSE)”.')}</div>`}
+        ${H.pick.map((id, i) => { const p = all.find(x => x.id === id), d = H.txt[id] || {};
+          return `<div class="hse-row"><b>${t('Photo')} ${i + 1}</b><input class="input sm" data-d="${id}" placeholder="${t('Description')}" value="${esc(d.d ?? p.caption ?? '')}"><input class="input sm" data-l="${id}" placeholder="${t('Location')}" value="${esc(d.l ?? areaName(p.area))}"></div>`; }).join('')}
+      </div>
+      <button class="btn block" id="hgo" ${prev ? '' : 'disabled'}>${t('Create report')}</button>
+      <p class="small muted" id="hst">${t('Then open it in Excel, update manpower, statistics, observations, toolbox talks and next week’s plan, and send it as usual.')}</p>`, { back: true });
+    $('#hf').onchange = async e => {
+      const f = e.target.files[0]; if (!f) return;
+      try { H.buf = await f.arrayBuffer(); H.prev = await HseReport.read(H.buf); H.fileName = f.name; H.cutoff = HseReport.addDays(H.prev.cutoff, 7);
+        if (!H.prev.layoutOK) throw new Error(t('The Site Photos sheet is not in the usual format.')); renderSafety(); }
+      catch (err) { H.prev = null; toast(err.message, true); }
+    };
+    if ($('#hc')) $('#hc').onchange = () => { H.cutoff = $('#hc').value; renderSafety(); };
+    $$('[data-p]').forEach(b => b.onclick = () => { const id = +b.dataset.p, i = H.pick.indexOf(id);
+      if (i >= 0) H.pick.splice(i, 1); else if (H.pick.length < 6) H.pick.push(id); else return toast(t('6 photos maximum.'), true); renderSafety(); });
+    $$('[data-d]').forEach(el => el.oninput = () => { (H.txt[el.dataset.d] = H.txt[el.dataset.d] || {}).d = el.value; });
+    $$('[data-l]').forEach(el => el.oninput = () => { (H.txt[el.dataset.l] = H.txt[el.dataset.l] || {}).l = el.value; });
+    $('#hgo').onclick = async () => {
+      if (!H.cutoff) return toast(t('Enter the cut-off date.'), true);
+      if (H.cutoff <= H.prev.cutoff) return toast(t('The cut-off date must be after last week’s ({d}).', { d: fmt(H.prev.cutoff) }), true);
+      const btn = $('#hgo'); btn.disabled = true; $('#hst').textContent = t('Preparing…');
+      try {
+        const photos = [];
+        for (const id of H.pick) { const p = all.find(x => x.id === id), d = H.txt[id] || {};
+          let blob; try { blob = await api.photoBlob(p.file_path); } catch { blob = await (await fetch(p.url)).blob(); }
+          photos.push({ bytes: new Uint8Array(await (await shrink(blob, 1400)).arrayBuffer()), description: d.d ?? p.caption ?? '', location: d.l ?? areaName(p.area), date: p.taken_on }); }
+        const r = await HseReport.build(H.buf, { cutoff: H.cutoff, photos });
+        const name = r.name.replace(/^P241/, S.project.code);
+        if (window.showSaveFilePicker) {
+          try { const fh = await window.showSaveFilePicker({ id: 'pmcs-hse', suggestedName: name, types: [{ description: 'Excel', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }] });
+            const w = await fh.createWritable(); await w.write(r.blob); await w.close(); }
+          catch (err) { if (err.name === 'AbortError') { btn.disabled = false; $('#hst').textContent = ''; return; } throw err; }
+        } else { const a = document.createElement('a'); a.href = URL.createObjectURL(r.blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+        $('#hst').textContent = t('{n} created. Open it in Excel, update the figures and send it as usual.', { n: name }); toast(t('Saved'));
+      } catch (err) { toast(err.message, true); $('#hst').textContent = ''; }
+      btn.disabled = false;
+    };
+  }
+
   // ------------------------------------------------------------ GALLERY (site photos, view only)
+  const PURPOSES = [['progress', 'Progress'], ['closeout', 'Closeout evidence'], ['safety', 'Safety (HSE)'], ['qaqc', 'QA/QC inspection']];
+  const PURPOSE_DIR = { progress: 'Progress', closeout: 'Closeout', safety: 'Safety', qaqc: 'QA-QC' };
+  const purposeOf = p => p.purpose || 'progress';
+  const purposeTag = p => purposeOf(p) === 'progress' ? '' : `<b class="pp-tag ${purposeOf(p)}">${t((PURPOSES.find(x => x[0] === purposeOf(p)) || [])[1] || '')}</b>`;
   async function renderGallery() {
     if (!can('view_progress') && !can('photos') && !isAdmin()) return renderOverview();
     shell('Site photos', `<div class="empty">${t('Loading…')}</div>`, { back: true });
     const photos = await api.photos(S.project.id);
     const areas = [...new Set(photos.map(p => p.area).filter(Boolean))];
-    const G = S.gal = S.gal || { area: '' };
-    const list = photos.filter(p => !G.area || p.area === G.area);
+    const G = S.gal = S.gal || { area: '', purpose: '' };
+    const list = photos.filter(p => (!G.area || p.area === G.area) && (!G.purpose || purposeOf(p) === G.purpose));
+    const used = PURPOSES.filter(([k]) => photos.some(p => purposeOf(p) === k));
     const byDay = {}; list.forEach(p => (byDay[p.taken_on] = byDay[p.taken_on] || []).push(p));
     shell('Site photos', `
+      ${used.length > 1 ? `<div class="chips" style="margin-bottom:6px"><button class="chip ${!G.purpose ? 'on' : ''}" data-u="">${t('All purposes')}</button>${used.map(([k, l]) => `<button class="chip ${G.purpose === k ? 'on' : ''}" data-u="${k}">${t(l)}</button>`).join('')}</div>` : ''}
       ${areas.length ? `<div class="chips" style="margin-bottom:10px"><button class="chip ${!G.area ? 'on' : ''}" data-a="">${t('All')}</button>${areas.map(a => `<button class="chip ${G.area === a ? 'on' : ''}" data-a="${esc(a)}">${esc(a)}</button>`).join('')}</div>` : ''}
       ${list.length ? Object.keys(byDay).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd)}</h2><span class="muted small">${byDay[dd].length}</span></div>
         <div class="gal">${byDay[dd].map(p => `<button data-p="${p.id}"><img src="${esc(p.url)}" alt="" loading="lazy"></button>`).join('')}</div>`).join('')
       : `<div class="empty">${t('No site photos yet.')}</div>`}`, { back: true });
     $$('[data-a]').forEach(b => b.onclick = () => { G.area = b.dataset.a; renderGallery(); });
-    $$('[data-p]').forEach(b => b.onclick = () => { const p = photos.find(x => String(x.id) === b.dataset.p); sheet(`<img src="${esc(p.url)}" style="width:100%;border-radius:10px" alt=""><p>${p.area ? `<b>${esc(p.area)}</b> · ` : ''}${esc(p.caption || '')} · ${fmt(p.taken_on)}</p>`); });
+    $$('[data-u]').forEach(b => b.onclick = () => { G.purpose = b.dataset.u; renderGallery(); });
+    $$('[data-p]').forEach(b => b.onclick = () => { const p = photos.find(x => String(x.id) === b.dataset.p); sheet(`<img src="${esc(p.url)}" style="width:100%;border-radius:10px" alt=""><p>${purposeTag(p)} ${p.item ? `<b>${esc(p.item)}</b> · ` : ''}${p.area ? `<b>${esc(p.area)}</b> · ` : ''}${esc(p.caption || '')} · ${fmt(p.taken_on)}</p>`); });
   }
 
   // ------------------------------------------------------------ REPORTS (issued list)
@@ -646,19 +794,29 @@
     shell('Site photos', `<div class="empty">${t('Loading…')}</div>`);
     const photos = await api.photos(S.project.id);
     const areas = Object.entries((S.project.code_names || {}).Area || {});
+    const items = S.project.info?.closeout_items || ['Other'];
+    const U = S.up = S.up || { purpose: 'progress' };
+    const capHint = { progress: 'e.g. Pile caps formwork – Mosque', closeout: 'e.g. Membrane on pile caps PC-12 to PC-18 before PCC', safety: 'e.g. Barricade around pile cap pits', qaqc: 'e.g. Rebar inspection approved' }[U.purpose];
     shell('Site photos', `
+      <button class="item linkrow" onclick="location.hash='#/safety'"><div class="main"><div class="nm">${t('Weekly HSE report')}</div><div class="meta">${t('Make next week’s report with your safety photos')}</div></div><span class="chev">›</span></button>
       <div class="card">
+        <div class="field"><label>${t('Purpose')}</label><div class="chips">${PURPOSES.map(([k, l]) => `<button class="chip ${U.purpose === k ? 'on' : ''}" data-pu="${k}">${t(l)}</button>`).join('')}</div></div>
+        ${U.purpose === 'closeout' ? `<div class="field"><label>${t('Closeout item')}</label><select class="input" id="item">${items.map(i => `<option ${U.item === i ? 'selected' : ''}>${esc(i)}</option>`).join('')}</select></div>` : ''}
+        ${U.purpose === 'qaqc' ? `<div class="field"><label>${t('Inspection ref. (WIR no.)')}</label><input class="input" id="item" dir="ltr" placeholder="P241-WIR-STR-012" value="${esc(U.ref || '')}"></div>` : ''}
         <div class="field"><label>${t('Area')}</label><select class="input" id="area">${areas.map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('')}</select></div>
-        <div class="field"><label>${t('Caption')}</label><input class="input" id="cap" placeholder="${t('e.g. Pile caps formwork – Mosque')}"></div>
+        <div class="field"><label>${t('Caption')}</label><input class="input" id="cap" placeholder="${t(capHint)}"></div>
         <label class="drop" for="pf">${I.cam}<div><b>${t('Take or choose photos')}</b></div><div class="small muted">${t('Photos are resized before upload to save data')}</div></label>
         <input type="file" id="pf" accept="image/*" multiple class="hidden">
       </div>
       <div class="section-h"><h2>${t('Recent')}</h2><span class="small muted">${t('{n} photos', { n: photos.length })}</span></div>
-      ${photos.length ? `<div class="photo-grid">${photos.map(p => `<div class="ph"><img src="${esc(p.url)}" loading="lazy" alt=""><span>${esc(p.caption || '')} · ${fmt(p.taken_on)}</span></div>`).join('')}</div>` : `<div class="empty">${t('No photos yet.')}</div>`}`);
+      ${photos.length ? `<div class="photo-grid">${photos.map(p => `<div class="ph"><img src="${esc(p.url)}" loading="lazy" alt="">${purposeTag(p)}<span>${esc(p.item ? p.item + ' – ' : '')}${esc(p.caption || '')} · ${fmt(p.taken_on)}</span></div>`).join('')}</div>` : `<div class="empty">${t('No photos yet.')}</div>`}`);
+    $$('[data-pu]').forEach(b => b.onclick = () => { U.purpose = b.dataset.pu; renderPhotos(); });
+    if ($('#item')) $('#item').onchange = $('#item').oninput = () => { if (U.purpose === 'closeout') U.item = $('#item').value; else U.ref = $('#item').value; };
     $('#pf').onchange = async e => {
       const files = [...e.target.files]; if (!files.length) return;
-      const area = $('#area').value, caption = $('#cap').value.trim(); let n = 0;
-      for (const f of files) { try { const blob = await shrink(f); await api.uploadPhoto(S.project.id, blob, { area, caption: caption || null, taken_on: today() }); n++; } catch (err) { toast(err.message, true); } }
+      const area = $('#area').value, caption = $('#cap').value.trim(), item = $('#item')?.value.trim() || null; let n = 0;
+      if (U.purpose === 'closeout' && !item) return toast(t('Choose the closeout item.'), true);
+      for (const f of files) { try { const blob = await shrink(f); await api.uploadPhoto(S.project.id, blob, { area, caption: caption || null, taken_on: today(), purpose: U.purpose, item }); n++; } catch (err) { toast(err.message, true); } }
       if (n) toast(t('{n} photo(s) uploaded', { n })); renderPhotos();
     };
   }
@@ -820,7 +978,8 @@
           <span>${t('Site photos')}</span><b>${pics.length ? t('{n} photos for {d}', { n: pics.length, d: fmt(input.data_date) }) : '–'}</b></div><button class="btn block" id="dsave">${t('Publish to Overview')}</button><p class="small muted" id="dstep"></p>`;
         $('#dsave').onclick = async () => {
           $('#dsave').disabled = true;
-          try { const n = await api.saveReports(S.project.id, snapshots); await api.saveCurve(S.project.id, curve); S.reports = null; S.curve = null;
+          try { const n = await api.saveReports(S.project.id, snapshots); await api.saveCurve(S.project.id, curve);
+            if (input.frames?.length) { await api.saveFrames(S.project.id, input.frames); S.project.info = { ...(S.project.info || {}), photo_frames: input.frames }; } S.reports = null; S.curve = null;
             const snap = snapshots.find(x => x.data_date === input.data_date && x.report_type === 'Weekly') || snapshots.find(x => x.data_date === input.data_date);
             if (pics.length && snap) for (const [i, ph] of pics.entries()) {
               $('#dstep').textContent = t('Uploading {a} of {b}…', { a: i + 1, b: pics.length });
@@ -886,7 +1045,7 @@
 
   // ------------------------------------------------------------ ROUTER / BOOT
   const routes = { '#/home': renderHome, '#/progress': renderProgress, '#/daily': renderDaily, '#/photos': renderPhotos, '#/account': renderAccount,
-    '#/settings': renderSettings, '#/overview': renderOverview, '#/reports': renderReports, '#/project': renderProject, '#/payments': renderPayments, '#/gallery': renderGallery, '#/admin/import': renderImport, '#/admin/users': renderUsers };
+    '#/settings': renderSettings, '#/overview': renderOverview, '#/reports': renderReports, '#/project': renderProject, '#/payments': renderPayments, '#/gallery': renderGallery, '#/reportphotos': renderReportPhotos, '#/safety': renderSafety, '#/admin/import': renderImport, '#/admin/users': renderUsers };
   async function route() {
     $$('.sheet-bg').forEach(x => x.remove());
     if (!S.me) return;
