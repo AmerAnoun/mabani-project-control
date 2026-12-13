@@ -11,7 +11,7 @@
     'Document Control': ['submittal_upload'],
     'Procurement': ['po_dates'],
     'Finance': ['payments'],
-    'Management': ['view_progress', 'view_reports'],
+    'Management': ['view_progress', 'view_reports', 'view_commercial'],
   };
 
   // ---------------------------------------------------------------- LIVE
@@ -81,6 +81,20 @@
         return chk(await sb.from('photos').insert({ project_id: pid, file_path: path, ...meta }).select().single());
       },
       // ---- administrator
+      async reports(pid) {
+        return chk(await sb.from('report_snapshots').select('id, data_date, report_type, report_no, data, updated_at').eq('project_id', pid).order('data_date', { ascending: false }));
+      },
+      async commercial(snapshotId) { return chk(await sb.from('report_commercial').select('data').eq('snapshot_id', snapshotId).maybeSingle())?.data || null; },
+      async saveReports(pid, snaps) {
+        let n = 0;
+        for (const x of snaps) {
+          const row = chk(await sb.from('report_snapshots').upsert({ project_id: pid, data_date: x.data_date, report_type: x.report_type, report_no: x.report_no, data: x.data, updated_at: new Date().toISOString() },
+            { onConflict: 'project_id,data_date,report_type' }).select('id').single());
+          chk(await sb.from('report_commercial').upsert({ snapshot_id: row.id, project_id: pid, data: x.commercial }, { onConflict: 'snapshot_id' }));
+          n++;
+        }
+        return n;
+      },
       async users() {
         const profiles = chk(await sb.from('profiles').select('*').order('full_name'));
         const access = chk(await sb.from('project_access').select('*'));

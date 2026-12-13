@@ -20,9 +20,9 @@ h3 { font-size: 15px; font-weight: 700; }
 
 /* ---------- top bar (light, dark logo as in the HR app) ---------- */
 .topbar { position: sticky; top: 0; z-index: 20; background: var(--white); border-bottom: 1px solid var(--line); padding: 10px 16px; display: flex; align-items: center; gap: 10px; padding-top: calc(10px + env(safe-area-inset-top, 0px)); }
-.brand { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.brand { display: flex; flex-direction: column; gap: 2px; min-width: 0; cursor: pointer; }
 .logo { height: 24px; width: auto; align-self: flex-start; }
-.co { font-size: 10.5px; color: var(--grey); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 62vw; }
+.co { font-size: 10px; color: var(--grey); line-height: 1.25; max-width: 52vw; }
 .proj { margin-inline-start: auto; display: flex; flex-direction: column; align-items: flex-end; text-align: end; background: var(--lteal); border: 0; border-radius: 10px; padding: 5px 10px; font-size: 11px; line-height: 1.2; color: var(--slate); position: relative; max-width: 42vw; }
 .proj b { font-size: 13px; }
 .proj span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
@@ -180,3 +180,38 @@ a.btn { text-decoration: none; box-sizing: border-box; }
 .kv span { color: var(--grey); }
 .empty { text-align: center; color: var(--grey); padding: 28px 10px; }
 .demo-flag { background: var(--warn); color: #fff; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 6px; letter-spacing: .04em; }
+
+/* Overview (v1.1) */
+.ov-sub { font-size: 12px; color: var(--grey); margin: -2px 0 10px; }
+.ov-main { display: flex; gap: 14px; align-items: center; }
+.ring { width: 112px; height: 112px; flex: none; }
+.ring circle { fill: none; } .ring .trk { stroke: var(--lteal); } .ring .pl { stroke: var(--teal); } .ring .ac { stroke: var(--slate); }
+.ring .big { font: 800 15px 'Cairo', sans-serif; fill: var(--slate); } .ring .lbl { font: 600 10px 'Cairo', sans-serif; fill: var(--grey); }
+.kv2 { flex: 1; display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; font-size: 13.5px; align-items: center; }
+.kv2 b { text-align: end; }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-inline-end: 6px; vertical-align: 0; }
+.dot.pl { background: var(--teal); } .dot.ac { background: var(--slate); }
+.good { color: var(--ok); } .bad { color: var(--late); }
+.ov-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.ov-grid .card { margin: 0; }
+.kpi .l { font-size: 12px; color: var(--grey); } .kpi .v { font-size: 17px; font-weight: 800; color: var(--slate); margin: 2px 0; } .kpi .s { font-size: 11.5px; color: var(--grey); }
+.kpi.bad { background: #FBEDEA; } .kpi.bad .v, .kpi.bad .l, .kpi.bad .s { color: var(--late); }
+.kpi.good .v { color: var(--ok); }
+.kpi .bar { height: 6px; border-radius: 3px; background: var(--lteal); overflow: hidden; margin-top: 6px; }
+.ov-h { font-weight: 700; color: var(--slate); margin-bottom: 8px; }
+.pkg { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.pkg:first-of-type { border-top: 0; }
+.pkg .pb { grid-column: 1 / -1; } .pkg .nums { grid-row: 1; grid-column: 2; font-size: 12px; color: var(--grey); }
+.pkg.cur .n { font-weight: 700; }
+.pb { position: relative; height: 8px; border-radius: 4px; background: var(--lteal); overflow: hidden; }
+.pb i { position: absolute; inset-inline-start: 0; top: 0; height: 100%; border-radius: 4px; }
+.pb i.p { background: var(--teal); opacity: .55; } .pb i.a { background: var(--slate); height: 50%; top: 25%; }
+.next { font-size: 13px; margin-bottom: 8px; }
+.mslist { display: grid; gap: 4px; }
+.msr { display: grid; grid-template-columns: 12px 1fr auto 44px; gap: 8px; align-items: center; font-size: 12.5px; }
+.msr .d { color: var(--slate); } .msr .sl { font-size: 11.5px; color: var(--grey); text-align: end; }
+.ms { display: inline-block; min-width: 10px; height: 10px; border-radius: 50%; font-size: 11px; }
+.next .ms { border-radius: 10px; padding: 0 8px; height: auto; color: #fff; }
+.ms-green { background: var(--ok); } .ms-amber { background: var(--warn); } .ms-red { background: var(--late); } .ms-blue { background: #3B6FA8; }
+.ov-ul { margin: 0; padding-inline-start: 18px; font-size: 13px; } .ov-ul li { margin: 3px 0; }
+.rnums { text-align: end; font-weight: 700; color: var(--slate); font-size: 13px; margin-inline-start: auto; }
