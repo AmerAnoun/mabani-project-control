@@ -582,7 +582,7 @@
     if (S.comHist && S.comHistKey === key) return S.comHist;
     const list = reps.filter(r => r.report_type === 'Weekly').slice().sort((a, b) => a.data_date.localeCompare(b.data_date));
     const out = [];
-    for (const r of list) { const c = await api.commercial(r.id); if (c) out.push({ dd: r.data_date, c, actual: r.data.actual }); }
+    for (const r of list) { const c = await api.commercial(r.id); if (c) out.push({ dd: r.data_date, c, actual: r.data.actual, ev: r.data.earned_value }); }
     S.comHist = out; S.comHistKey = key; return out;
   }
   function gauge(frac, big, small, color) {
@@ -594,7 +594,7 @@
     if (hist.length < 2) return '';
     const W = 320, H = 150, L = 38, Rr = 8, T = 10, B = 22;
     const xs = hist.map(h => new Date(h.dd).getTime()), x0 = xs[0], x1 = xs[xs.length - 1] || x0 + 1;
-    const ser = [['wd', h => (h.actual || 0) * contract, 'var(--slate)', '4 3'], ['ce', h => h.c.certified || 0, 'var(--teal)', ''], ['pa', h => h.c.paid || 0, '#C9A227', '']];
+    const ser = [['wd', h => h.ev ?? ((h.actual || 0) * contract), 'var(--slate)', '4 3'], ['ce', h => h.c.certified || 0, 'var(--teal)', ''], ['pa', h => h.c.paid || 0, '#C9A227', '']];
     const max = Math.max(1, ...hist.flatMap(h => ser.map(s => s[1](h)))) * 1.12;
     const X = t => L + (t - x0) / (x1 - x0 || 1) * (W - L - Rr), Y = v => T + (1 - v / max) * (H - T - B);
     const ticks = [0, max / 2, max].map(v => `<line x1="${L}" x2="${W - Rr}" y1="${Y(v)}" y2="${Y(v)}" class="gl"/><text x="${L - 4}" y="${Y(v) + 3}" text-anchor="end" class="ax">${mAED(v).replace(/[⁦⁩]/g, '')}</text>`).join('');
@@ -606,7 +606,7 @@
   }
   function commercialCard(com, d, hist) {
     const cs = com.contract_sum || 0, rev = cs + (com.vo_approved_value || 0);
-    const cert = com.certified || 0, paid = Math.min(com.paid || 0, cert || com.paid || 0), wd = (d.actual || 0) * cs;
+    const cert = com.certified || 0, paid = Math.min(com.paid || 0, cert || com.paid || 0), wd = d.earned_value ?? ((d.actual || 0) * cs);
     const adv = cs * (com.advance_pct || 0), rec = com.advance_recovered || 0, ret = com.retention_held || 0;
     const w = v => rev ? Math.max(0, Math.min(100, v / rev * 100)) : 0;
     const gap = wd - cert;
@@ -619,7 +619,7 @@
       <div class="com-sub">${t('Contract value')}</div>
       <div class="stack"><i class="pa" style="width:${w(paid)}%"></i><i class="ce" style="width:${w(cert - paid)}%"></i></div>
       <div class="lg"><span><i style="background:#C9A227"></i>${t('Paid')} ${mAED(paid)}</span><span><i style="background:var(--teal)"></i>${t('Certified, not paid')} ${mAED(Math.max(0, cert - paid))}</span><span><i style="background:var(--lteal)"></i>${t('Remaining')} ${mAED(Math.max(0, rev - cert))}</span></div>
-      <div class="com-sub">${t('Work done vs certified')}</div>
+      <div class="com-sub">${t('Work done vs certified')}</div><div class="small muted" style="margin:-4px 0 4px">${t('Work done = earned value at BOQ rates (P6 % complete × baseline BOQ cost), from the Progress Dashboard. Progress % itself is by physical weightage.')}</div>
       <div class="hb"><span>${t('Work done (by progress)')}</span><div><i style="width:${w(wd)}%;background:var(--slate)"></i></div><b>${mAED(wd)}</b></div>
       <div class="hb"><span>${t('Certified')}</span><div><i style="width:${w(cert)}%;background:var(--teal)"></i></div><b>${mAED(cert)}</b></div>
       ${wd > 0 ? `<div class="small ${gap > 0.02 * cs ? 'down' : 'muted'}" style="margin-top:4px">${gap > 0 ? t('Work done not yet certified: {v}', { v: mAED(gap) }) : t('Certified is ahead of work done by {v}', { v: mAED(-gap) })}</div>` : ''}
@@ -708,7 +708,7 @@
           return `<tr><td>${esc(m.name)}</td><td>${fmt(o.forecast)}<br><span class="st ${stCls(o.status || '')}">${esc(t(o.status || '–'))}</span></td><td>${fmt(m.forecast)}<br><span class="st ${stCls(m.status || '')}">${esc(t(m.status || '–'))}</span></td><td class="chg ${cls(d, -1)}">${d == null ? '–' : d ? sg(d, 0, ' ' + t('d')) : '0'}</td></tr>`; }).join('')}
       </tbody></table></div>` : ''}
       ${seeCom && ca && cb ? `<div class="section-h"><h2>${t('Commercial (AED)')}</h2></div><div class="card">
-        ${(() => { const ms = [['Work done (by progress)', (a.actual || 0) * (cb.contract_sum || 0), (b.actual || 0) * (cb.contract_sum || 0)], ['Certified to date', ca.certified || 0, cb.certified || 0], ['Paid to date', ca.paid || 0, cb.paid || 0], ['Advance recovered', ca.advance_recovered || 0, cb.advance_recovered || 0], ['Retention held', ca.retention_held || 0, cb.retention_held || 0]];
+        ${(() => { const ms = [['Work done (by progress)', a.earned_value ?? ((a.actual || 0) * (cb.contract_sum || 0)), b.earned_value ?? ((b.actual || 0) * (cb.contract_sum || 0))], ['Certified to date', ca.certified || 0, cb.certified || 0], ['Paid to date', ca.paid || 0, cb.paid || 0], ['Advance recovered', ca.advance_recovered || 0, cb.advance_recovered || 0], ['Retention held', ca.retention_held || 0, cb.retention_held || 0]];
           const mx = Math.max(1, ...ms.flatMap(m => [m[1], m[2]]));
           return ms.map(([l, x, y]) => `<div class="pair"><div class="nm">${t(l)}<span class="chg ${y - x > 0 ? 'up' : ''}">${y - x ? sg(Math.round(y - x)) : '0'}</span></div>
             <div class="pb2"><i class="a" style="width:${x / mx * 100}%"></i><b>${mAED(x)}</b></div><div class="pb2"><i class="b" style="width:${y / mx * 100}%"></i><b>${mAED(y)}</b></div></div>`).join('') + `<div class="cmp-key small muted"><i class="a"></i>${esc(nm(A))} <i class="b"></i>${esc(nm(B))}</div>`; })()}

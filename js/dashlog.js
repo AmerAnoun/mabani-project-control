@@ -34,7 +34,7 @@
         data: {
           planned: pct(g(r, 'Planned cum %')), actual: pct(g(r, 'Actual cum %')),
           planned_period: pct(g(r, 'Planned this period')), actual_period: pct(g(r, 'Actual this period')),
-          spi: num(g(r, 'SPI')), slippage: num(g(r, 'Slippage (days)')),
+          spi: num(g(r, 'SPI')), slippage: num(g(r, 'Slippage (days)')), earned_value: num(g(r, 'Earned value (AED)')),
           forecast: iso(g(r, 'Forecast completion')),
           commencement: input.commencement || null, completion: input.completion || null,
           manpower: { actual: num(g(r, 'Manpower actual')), planned: num(g(r, 'Manpower planned')) },

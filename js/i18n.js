@@ -146,6 +146,7 @@
     'Approved': 'معتمدة',
     'Pending': 'معلقة',
     'No payment certified or received yet in this report.': 'لا توجد دفعات معتمدة أو مستلمة في هذا التقرير.',
+    'Work done = earned value at BOQ rates (P6 % complete × baseline BOQ cost), from the Progress Dashboard. Progress % itself is by physical weightage.': 'الأعمال المنجزة = القيمة المكتسبة بأسعار جدول الكميات (نسبة الإنجاز في P6 × تكلفة الأساس)، من لوحة التقدّم. نسبة الإنجاز نفسها حسب الوزن الفعلي (PW).',
     // v1.4.1 – compare reports
     'Compare reports': 'مقارنة التقارير', 'Two periods side by side': 'فترتان جنباً إلى جنب', 'At least two issued reports are needed.': 'يلزم تقريران صادران على الأقل.',
     'From': 'من', 'To': 'إلى', '4 weeks earlier': 'قبل 4 أسابيع', 'First report': 'أول تقرير',
