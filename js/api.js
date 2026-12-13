@@ -11,7 +11,7 @@
     'Document Control': ['submittal_upload'],
     'Procurement': ['po_dates'],
     'Finance': ['payments'],
-    'Management': ['view_progress', 'view_reports', 'view_commercial'],
+    'Management': ['view_progress', 'view_reports', 'view_commercial', 'view_status'],
   };
 
   // ---------------------------------------------------------------- LIVE
@@ -96,6 +96,37 @@
         const p = chk(await sb.from('projects').select('info').eq('id', pid).single());
         chk(await sb.from('projects').update({ info: { ...(p.info || {}), photo_frames: frames } }).eq('id', pid));
       },
+      // ---- engineering (submittal log), LPOs, delivery notes
+      async docLinks(pid) { return chk(await sb.from('doc_links').select('*').eq('project_id', pid)); },
+      async subLatest(pid) { const r = chk(await sb.from('submittal_uploads').select('*').eq('project_id', pid).order('uploaded_at', { ascending: false }).limit(1)); return r[0] || null; },
+      async subItems(pid) { let out = [], from = 0; for (;;) { const r = chk(await sb.from('submittal_items').select('*').eq('project_id', pid).order('id').range(from, from + 999)); out = out.concat(r); if (r.length < 1000) break; from += 1000; } return out; },
+      async saveSubLog(pid, file, parsed, data) {
+        const path = `${pid}/submittal-log/${parsed.as_at || 'undated'}-${Date.now()}.xlsx`;
+        chk(await sb.storage.from('logs').upload(path, file, { contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+        const up = chk(await sb.from('submittal_uploads').insert({ project_id: pid, file_path: path, log_date: parsed.as_at, data }).select().single());
+        chk(await sb.from('submittal_items').delete().eq('project_id', pid));
+        const rows = parsed.items.map(i => ({ project_id: pid, upload_id: up.id, log_name: i.log_name, sn: i.sn, ref: i.ref, description: i.description, sub_activity_id: i.sub_activity_id || null, app_activity_id: i.app_activity_id || null, revisions: i.revisions, status: i.status, extra: { ...i.extra, kind: i.kind, status_text: i.status_text, no_p6: !!i.no_p6 } }));
+        for (let k = 0; k < rows.length; k += 400) chk(await sb.from('submittal_items').insert(rows.slice(k, k + 400)));
+        return up;
+      },
+      async procItems(pid) { return chk(await sb.from('procurement_items').select('*').eq('project_id', pid).order('sn')); },
+      async poApprovals(pid, poIds) { let out = []; for (let k = 0; k < poIds.length; k += 100) out = out.concat(chk(await sb.from('activity_links').select('activity_id, pred_id').eq('project_id', pid).in('activity_id', poIds.slice(k, k + 100)).like('pred_id', '%-APP-%'))); return out; },
+      async lpos(pid) { return chk(await sb.from('lpos').select('*').eq('project_id', pid).order('po_date', { ascending: false })); },
+      async saveLpo(pid, blob, ext, meta, itemIds) {
+        const { by, ...rec } = meta;
+        const path = `${pid}/${String(rec.po_number).replace(/[^\w.-]+/g, '_')}-${Date.now()}.${ext}`;
+        chk(await sb.storage.from('lpos').upload(path, blob, { contentType: blob.type || 'application/pdf' }));
+        const l = chk(await sb.from('lpos').insert({ project_id: pid, file_path: path, ...rec }).select().single());
+        if (itemIds.length) chk(await sb.from('procurement_items').update({ lpo_id: l.id, po_number: rec.po_number, po_date: rec.po_date, po_entered_by: by, po_entered_at: new Date().toISOString() }).in('id', itemIds));
+        return l;
+      },
+      async dns(pid) { return chk(await sb.from('delivery_notes').select('*').eq('project_id', pid).order('received_date', { ascending: false }).order('id', { ascending: false })); },
+      async saveDn(pid, blob, meta) {
+        const path = `${pid}/${meta.received_date}-${Date.now()}.pdf`;
+        chk(await sb.storage.from('delivery-notes').upload(path, blob, { contentType: 'application/pdf' }));
+        return chk(await sb.from('delivery_notes').insert({ project_id: pid, file_path: path, ...meta }).select().single());
+      },
+      async fileUrl(bucket, path) { const r = await sb.storage.from(bucket).createSignedUrl(path, 900); if (r.error) throw new Error(r.error.message); return r.data.signedUrl; },
       async uploadPhoto(pid, blob, meta) {
         const path = `${pid}/${meta.taken_on}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`;
         chk(await sb.storage.from('site-photos').upload(path, blob, { contentType: 'image/jpeg' }));
