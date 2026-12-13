@@ -148,9 +148,12 @@
           onStep?.(`Activities ${Math.min(i + 400, rows.length)} / ${rows.length}`);
           chk(await sb.from('activities').upsert(rows.slice(i, i + 400), { onConflict: 'project_id,activity_id' }));
         }
-        for (let i = 0; i < prog.links.length; i += 800) {
-          onStep?.(`Logic links ${Math.min(i + 800, prog.links.length)} / ${prog.links.length}`);
-          chk(await sb.from('activity_links').upsert(prog.links.slice(i, i + 800).map(l => ({ project_id: pid, ...l })), { onConflict: 'project_id,activity_id,pred_id' }));
+        // P6 can link the same two activities more than once (e.g. SS + FF): keep one row per pair, link types joined ("PR_SS+PR_FF")
+        const lk = new Map(); for (const l of prog.links) { const k = l.activity_id + '|' + l.pred_id, o = lk.get(k); if (!o) lk.set(k, { ...l }); else if (!String(o.link_type).split('+').includes(l.link_type)) o.link_type += '+' + l.link_type; }
+        const links = [...lk.values()];
+        for (let i = 0; i < links.length; i += 800) {
+          onStep?.(`Logic links ${Math.min(i + 800, links.length)} / ${links.length}`);
+          chk(await sb.from('activity_links').upsert(links.slice(i, i + 800).map(l => ({ project_id: pid, ...l })), { onConflict: 'project_id,activity_id,pred_id' }));
         }
         return { loaded: rows.length };
       },
