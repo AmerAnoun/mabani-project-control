@@ -84,7 +84,7 @@
   const SLOTS = [['A5', 'B19', 'B20', 'B21'], ['F5', 'G19', 'G20', 'G21'], ['A24', 'B38', 'B39', 'B40'], ['F24', 'G38', 'G39', 'G40'], ['A43', 'B57', 'B58', 'B59'], ['F43', 'G57', 'G58', 'G59']];
 
   // photos: [{ bytes: Uint8Array (jpeg), description, location, date: 'yyyy-mm-dd' }] up to 6
-  async function build(buf, { cutoff, photos = [] }) {
+  async function build(buf, { cutoff, photos = [], manpower = null }) {
     const R = await open(buf), prev = await read(buf);
     if (!prev.layoutOK) throw new Error('The Site Photos sheet layout has changed (PHOTO 1…6 labels not found).');
     const w = R.sh['Weekly Report'];
@@ -97,6 +97,13 @@
       w.set('C' + r, d.value);
       const b = w.get('B' + r); if (b && !b.formula) w.set('B' + r, 0);   // this-week counts typed by hand → 0
     }
+    // manpower table (rows 12–15) from the app's daily manpower
+    if (manpower) {
+      if (!/company/i.test(String(w.get('A11')?.value || '')) || !/total/i.test(String(w.get('A16')?.value || ''))) throw new Error('The manpower table in the Weekly Report sheet is not in the usual place (rows 12–15).');
+      const put = (r, m) => { w.set('A' + r, m.label); w.set('C' + r, m.labour); w.set('F' + r, m.days); w.set('H' + r, m.remarks || null); if (m.staff !== undefined) w.set('B' + r, m.staff); };
+      put(12, manpower.mabani); put(14, manpower.sub);
+      ['A', 'B', 'C', 'F', 'H'].forEach(c => w.set(c + '15', c === 'A' ? null : c === 'H' ? null : 0));
+    }
     // incident log: one NIL line for the new period
     const il = R.sh['Incident Log']; il.clearRows(4, 33, 'ABCDEFGHIJKL'.split(''));
     const from = addDays(cutoff, -6);
@@ -108,15 +115,18 @@
     const ps = R.sh['Site Photos'];
     const a1 = String(ps.get('A1')?.value || '');
     ps.set('A1', /\(WEEK ENDING [^)]*\)/i.test(a1) ? a1.replace(/\(WEEK ENDING [^)]*\)/i, `(WEEK ENDING ${dmy(cutoff).toUpperCase()})`) : a1);
-    const media = await mediaForVm(R);
-    const used = new Set();
+    // photos: pictures placed over each frame (works in every Excel version; in-cell pictures are removed)
     SLOTS.forEach(([pic, dsc, loc, dt], i) => {
-      const p = photos[i], cell = ps.get(pic);
-      if (p && cell?.vm && media[+cell.vm]) { R.files[media[+cell.vm]] = p.bytes; used.add(media[+cell.vm]); }
-      else if (p) throw new Error(`Photo ${i + 1} frame in last week's file has no picture to replace. Put any picture in it with Excel (Insert › Pictures › Place in Cell) and save.`);
-      else if (cell) ps.set(pic, null);
+      const p = photos[i];
+      if (ps.get(pic)) ps.set(pic, null);
       ps.set(dsc, p ? p.description || '' : null); ps.set(loc, p ? p.location || '' : null); ps.set(dt, p ? toSerial(p.date) : null);
     });
+    // label columns (A and F: "Description:", "Location:", "Date:") wide enough for the bold labels
+    ps.xml = ps.xml.replace(/<col\b[^>]*>/g, c => { const mn = +(/min="(\d+)"/.exec(c) || [])[1], mx = +(/max="(\d+)"/.exec(c) || [])[1], wd = +(/width="([\d.]+)"/.exec(c) || [])[1];
+      return mn === mx && (mn === 1 || mn === 6) && wd < 15 ? c.replace(/width="[\d.]+"/, 'width="15"') : c; });
+    placePictures(R, 'Site Photos', ps, photos);
+    // drop stale cached results of formulas, so next week's run knows whether Excel has recalculated and saved this file
+    for (const n of Object.keys(R.sh)) R.sh[n].xml = R.sh[n].xml.replace(/(<f\b[^>]*>[^<]*<\/f>|<f\b[^>]*\/>)<v>[^<]*<\/v>/g, '$1');
     for (const n of Object.keys(R.sheets)) if (R.sh[n]) R.files[R.sheets[n]] = new TextEncoder().encode(R.sh[n].xml);
     // force recalculation in Excel; drop the stale calculation chain
     delete R.files['xl/calcChain.xml'];
@@ -141,6 +151,89 @@
     const tgt = {}; for (const r of rrr.matchAll(/<Relationship\b[^>]*>/g)) tgt[/Id="([^"]+)"/.exec(r[0])[1]] = 'xl/' + /Target="([^"]+)"/.exec(r[0])[1].replace(/^\.\.\//, '');
     const out = {}; val.forEach((fi, i) => { const rvi = fut[fi]; const rel = rvs[rvi]; const id = relIds[rel]; if (id && tgt[id]) out[i + 1] = tgt[id]; });
     return out;
+  }
+
+  // ---------- floating pictures
+  function jpegSize(b) {
+    if (b[0] !== 0xFF || b[1] !== 0xD8) return null;
+    let i = 2;
+    while (i < b.length) {
+      if (b[i] !== 0xFF) { i++; continue; }
+      const m = b[i + 1], len = (b[i + 2] << 8) | b[i + 3];
+      if (m >= 0xC0 && m <= 0xCF && ![0xC4, 0xC8, 0xCC].includes(m)) return { h: (b[i + 5] << 8) | b[i + 6], w: (b[i + 7] << 8) | b[i + 8] };
+      i += 2 + len;
+    }
+    return null;
+  }
+  function geometry(xml) {
+    const fmt = /<sheetFormatPr\b[^>]*>/.exec(xml)?.[0] || '';
+    const defH = +(/defaultRowHeight="([\d.]+)"/.exec(fmt) || [])[1] || 15, defW = +(/defaultColWidth="([\d.]+)"/.exec(fmt) || [])[1] || 8.43;
+    const cw = {}; for (const c of xml.matchAll(/<col\b[^>]*>/g)) { const a = +/min="(\d+)"/.exec(c[0])[1], b = +/max="(\d+)"/.exec(c[0])[1], wd = +(/width="([\d.]+)"/.exec(c[0]) || [])[1]; for (let k = a; k <= Math.min(b, 200); k++) cw[k] = wd; }
+    const rh = {}; for (const r of xml.matchAll(/<row\b[^>]*>/g)) { const n = +/\br="(\d+)"/.exec(r[0])[1], h = /\bht="([\d.]+)"/.exec(r[0]); if (h) rh[n] = +h[1]; }
+    const colPx = c => { const wd = cw[c] ?? defW; return Math.floor(((256 * wd + Math.floor(128 / 7)) / 256) * 7); };
+    const rowPx = r => Math.round((rh[r] ?? defH) * 96 / 72);
+    return { colPx, rowPx };
+  }
+  const EMU = 9525;
+  function placePictures(R, sheetName, sheet, photos) {
+    const part = R.sheets[sheetName], g = geometry(sheet.xml);
+    const merges = [...sheet.xml.matchAll(/<mergeCell ref="([A-Z]+)(\d+):([A-Z]+)(\d+)"/g)].map(m => ({ c1: colNum(m[1]), r1: +m[2], c2: colNum(m[3]), r2: +m[4] }));
+    const frames = SLOTS.map(([pic]) => { const [c, r] = splitRef(pic); return merges.find(m => m.c1 === colNum(c) && m.r1 === r) || { c1: colNum(c), r1: r, c2: colNum(c), r2: r }; });
+    // sheet rels and drawing part (reuse one made last week, dropping its pictures inside the frames)
+    const relsPath = part.replace(/([^/]+)$/, '_rels/$1.rels');
+    let rels = R.txt(relsPath) || '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>';
+    const enc = x => new TextEncoder().encode(x);
+    let drawPath, drawXml, drawRels;
+    const dm = /<drawing\b[^>]*r:id="([^"]+)"/.exec(sheet.xml);
+    if (dm) {
+      const t = new RegExp(`<Relationship\\b[^>]*Id="${dm[1]}"[^>]*>`).exec(rels)[0];
+      drawPath = 'xl/' + /Target="([^"]+)"/.exec(t)[1].replace(/^\.\.\//, '').replace(/^\/xl\//, '');
+      drawXml = R.txt(drawPath);
+      drawRels = R.txt(drawPath.replace(/([^/]+)$/, '_rels/$1.rels')) || '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>';
+      drawXml = drawXml.replace(/<xdr:(oneCellAnchor|twoCellAnchor|absoluteAnchor)\b[\s\S]*?<\/xdr:\1>/g, a => {
+        const col = +(/<xdr:col>(\d+)<\/xdr:col>/.exec(a) || [])[1] + 1, row = +(/<xdr:row>(\d+)<\/xdr:row>/.exec(a) || [])[1] + 1;
+        const inFrame = frames.some(f => col >= f.c1 && col <= f.c2 && row >= f.r1 && row <= f.r2) || /name="HSEPhoto\d/.test(a);
+        if (!inFrame || !/<xdr:pic>/.test(a)) return a;
+        const emb = (/r:embed="([^"]+)"/.exec(a) || [])[1];
+        if (emb && (drawXml.match(new RegExp(`r:embed="${emb}"`, 'g')) || []).length === 1) {
+          const rel = new RegExp(`<Relationship\\b[^>]*Id="${emb}"[^>]*/>`).exec(drawRels);
+          if (rel) { const tg = 'xl/' + /Target="([^"]+)"/.exec(rel[0])[1].replace(/^\.\.\//, ''); if (/\/hse-photo-/.test(tg)) delete R.files[tg]; drawRels = drawRels.replace(rel[0], ''); }
+        }
+        return '';
+      });
+    } else {
+      let n = 1; while (R.files[`xl/drawings/drawing${n}.xml`]) n++;
+      drawPath = `xl/drawings/drawing${n}.xml`;
+      drawXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"></xdr:wsDr>';
+      drawRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>';
+      let rid = 1; while (new RegExp(`Id="rId${rid}"`).test(rels)) rid++;
+      rels = rels.replace('</Relationships>', `<Relationship Id="rId${rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing${n}.xml"/></Relationships>`);
+      const tag = `<drawing r:id="rId${rid}"/>`;
+      const before = /<(legacyDrawing|legacyDrawingHF|drawingHF|picture|oleObjects|controls|webPublishItems|tableParts|extLst)\b/.exec(sheet.xml);
+      sheet.xml = before ? sheet.xml.slice(0, before.index) + tag + sheet.xml.slice(before.index) : sheet.xml.replace('</worksheet>', tag + '</worksheet>');
+      if (!/xmlns:r=/.test(sheet.xml.slice(0, 600))) sheet.xml = sheet.xml.replace('<worksheet ', '<worksheet xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ');
+      let ct = R.txt('[Content_Types].xml');
+      if (!ct.includes(`/${drawPath}"`)) ct = ct.replace('</Types>', `<Override PartName="/${drawPath}" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/></Types>`);
+      if (!/Extension="jpe?g"/i.test(ct)) ct = ct.replace('</Types>', '<Default Extension="jpeg" ContentType="image/jpeg"/></Types>');
+      R.files['[Content_Types].xml'] = enc(ct);
+    }
+    let ct = R.txt('[Content_Types].xml'); if (!/Extension="jpeg"/i.test(ct)) { ct = ct.replace('</Types>', '<Default Extension="jpeg" ContentType="image/jpeg"/></Types>'); R.files['[Content_Types].xml'] = enc(ct); }
+    let maxId = Math.max(1, ...[...drawXml.matchAll(/<xdr:cNvPr id="(\d+)"/g)].map(m => +m[1]));
+    const stamp = Date.now().toString(36);
+    photos.slice(0, 6).forEach((p, i) => {
+      const f = frames[i], size = jpegSize(p.bytes) || { w: 4, h: 3 };
+      let fw = 0, fh = 0; for (let c = f.c1; c <= f.c2; c++) fw += g.colPx(c); for (let r = f.r1; r <= f.r2; r++) fh += g.rowPx(r);
+      const pad = 4, k = Math.min((fw - 2 * pad) / size.w, (fh - 2 * pad) / size.h), w = Math.round(size.w * k), h = Math.round(size.h * k);
+      let x = Math.round((fw - w) / 2), y = Math.round((fh - h) / 2), col = f.c1, row = f.r1;
+      while (x >= g.colPx(col) && col < f.c2) { x -= g.colPx(col); col++; }
+      while (y >= g.rowPx(row) && row < f.r2) { y -= g.rowPx(row); row++; }
+      const media = `xl/media/hse-photo-${i + 1}-${stamp}.jpeg`; R.files[media] = p.bytes;
+      let rid = 1; while (new RegExp(`Id="rId${rid}"`).test(drawRels)) rid++;
+      drawRels = drawRels.replace('</Relationships>', `<Relationship Id="rId${rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/${media.slice(9)}"/></Relationships>`);
+      const id = ++maxId, cx = w * EMU, cy = h * EMU;
+      drawXml = drawXml.replace('</xdr:wsDr>', `<xdr:oneCellAnchor><xdr:from><xdr:col>${col - 1}</xdr:col><xdr:colOff>${x * EMU}</xdr:colOff><xdr:row>${row - 1}</xdr:row><xdr:rowOff>${y * EMU}</xdr:rowOff></xdr:from><xdr:ext cx="${cx}" cy="${cy}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${id}" name="HSEPhoto${i + 1}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId${rid}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>`);
+    });
+    R.files[relsPath] = enc(rels); R.files[drawPath] = enc(drawXml); R.files[drawPath.replace(/([^/]+)$/, '_rels/$1.rels')] = enc(drawRels);
   }
 
   // ---------- zip writer (deflate for XML, stored for pictures)

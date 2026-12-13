@@ -64,6 +64,7 @@
         const r = chk(await sb.from('daily_manpower').select('day').eq('project_id', pid).lt('day', day).order('day', { ascending: false }).limit(1));
         return r[0] ? this.daily(pid, r[0].day).then(d => ({ day: r[0].day, ...d })) : null;
       },
+      async dailyRange(pid, from, to) { return chk(await sb.from('daily_manpower').select('day, resource_code, mabani, subcontractor').eq('project_id', pid).gte('day', from).lte('day', to)); },
       async dailyDays(pid) { return chk(await sb.from('daily_manpower').select('day').eq('project_id', pid).gte('day', todayISO())).map(r => r.day); },
       async saveDaily(pid, day, manpower, equipment) {
         if (manpower.length) chk(await sb.from('daily_manpower').upsert(manpower.map(r => ({ project_id: pid, day, ...r })), { onConflict: 'project_id,day,resource_code' }));

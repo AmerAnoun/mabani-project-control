@@ -198,8 +198,7 @@
     if (can('payments') || isAdmin()) tiles.push(['#/payments', I.money, 'Payments', ns(can('payments') && !isAdmin() ? 'Upload finance file' : 'Finance updates')]);
     if (can('review')) tiles.push([null, I.check, 'Review & approve', ns('Next stage')]);
     tiles.push(['#/overview', I.donut, 'Project overview', ns('Latest issued update')]);
-    if (can('view_reports')) tiles.push(['#/reports', I.rep, 'Issued reports', ns('Weekly and monthly')]);
-    if (isAdmin()) tiles.push(['#/reportphotos', I.cam, 'Report photos', ns('Pick 6 for the dashboard')], ['#/safety', I.check || I.cam, 'Weekly HSE report', ns('From last week’s file')]);
+    if (can('view_reports')) tiles.push(['#/reports', I.rep, 'Issued reports', ns('Weekly and monthly')], ['#/compare', I.chart, 'Compare reports', ns('Two periods side by side')]);
     if (isAdmin()) tiles.push(['#/admin/import', I.upload, 'Programme (P6)', ns('Import XER')], ['#/admin/users', I.users, 'Users & permissions', ns('Give access')]);
     shell(null, `
       <div class="hello"><div class="date">${dateTxt}</div><h1>${t(greet)}، ${esc(displayName(S.me))}</h1>
@@ -226,7 +225,7 @@
   }
 
   function sCurve(plan, act, dd, mode) {
-    const W = 340, H = 210, L = 30, R = 10, T = 22, B = 24;
+    const W = 340, H = 220, L = 32, R = 34, T = 22, B = 24;
     const ms = d => new Date(d + 'T00:00:00').getTime();
     const t0 = ms(plan[0][0]), tEnd = ms(plan[plan.length - 1][0]), tDD = ms(dd);
     const t1 = mode === 'full' ? tEnd : Math.min(tEnd, tDD + 42 * 86400000);
@@ -237,8 +236,28 @@
     const X = d => L + (ms(d) - t0) / (t1 - t0) * (W - L - R), Y = v => T + (1 - v / ymax) * (H - T - B);
     const line = pts => pts.map((p, i) => (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1)).join('');
     const area = pts => pts.length ? line(pts) + `L${X(pts[pts.length - 1][0]).toFixed(1)} ${Y(0)}L${X(pts[0][0]).toFixed(1)} ${Y(0)}Z` : '';
+    // period bars (left axis): weekly in 'to date', monthly in 'full'
+    const actAt = d => { if (!act.length || d < act[0][0]) return 0; let p = act[0]; for (const a of act) { if (a[0] > d) { const f = (ms(d) - ms(p[0])) / (ms(a[0]) - ms(p[0]) || 1); return p[1] + f * (a[1] - p[1]); } p = a; } return p[1]; };
+    const isoD = tt => new Date(tt).toISOString().slice(0, 10);
+    const periods = [];
+    if (mode === 'full') { let m0 = new Date(t0); m0 = Date.UTC(m0.getUTCFullYear(), m0.getUTCMonth(), 1);
+      for (let m1 = m0; m1 <= t1; ) { const n = new Date(m1); const m2 = Date.UTC(n.getUTCFullYear(), n.getUTCMonth() + 1, 1); periods.push([Math.max(m1, t0), Math.min(m2 - 864e5, t1)]); m1 = m2; } }
+    else { let e = tDD; while (e - 6 * 864e5 > t0) e -= 7 * 864e5; for (; e <= t1 + 1; e += 7 * 864e5) periods.push([Math.max(t0, e - 6 * 864e5), e]); }
+    const bars = periods.map(([a, b]) => { const s0 = isoD(a - 864e5), s1 = isoD(b); return { a, b, p: Math.max(0, plAt(s1) - plAt(s0)), ac: b <= tDD + 864e5 ? Math.max(0, actAt(s1) - actAt(s0)) : null }; });
+    const bmaxRaw = Math.max(0.001, ...bars.map(x => Math.max(x.p, x.ac || 0))) * 1.15;
+    const bstep = [0.0005, 0.001, 0.0025, 0.005, 0.01, 0.02, 0.025, 0.05, 0.1].find(v => bmaxRaw / v <= 4) || 0.1;
+    const bmax = Math.ceil(bmaxRaw / bstep) * bstep;
+    const YB = v => T + (1 - v / bmax) * (H - T - B);
+    const bdec = bstep < 0.001 ? 2 : bstep < 0.01 ? 1 : 0;
     let grid = '';
-    for (let v = step; v <= ymax + 1e-9; v += step) grid += `<line x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" class="g"/><text x="${L - 5}" y="${(Y(v) + 3).toFixed(1)}" text-anchor="end" class="ax">${Math.round(v * 100)}%</text>`;
+    for (let v = step; v <= ymax + 1e-9; v += step) grid += `<line x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" class="g"/><text x="${W - R + 5}" y="${(Y(v) + 3).toFixed(1)}" text-anchor="start" class="ax">${Math.round(v * 100)}%</text>`;
+    for (let v = bstep; v <= bmax + 1e-9; v += bstep) grid += `<text x="${L - 5}" y="${(YB(v) + 3).toFixed(1)}" text-anchor="end" class="ax axb">${(v * 100).toFixed(bdec)}%</text>`;
+    grid += `<text x="${L - 5}" y="${T - 10}" text-anchor="end" class="axt">${mode === 'full' ? 'Month' : 'Week'}</text><text x="${W - R + 5}" y="${T - 10}" text-anchor="start" class="axt">Cum.</text>`;
+    const pw = (X(isoD(periods[0] ? periods[0][1] : t1)) - X(isoD(periods[0] ? periods[0][0] : t0))) || 6;
+    const bw = Math.max(1.5, Math.min(9, (W - L - R) / Math.max(1, periods.length) * 0.36));
+    const barsSvg = bars.map(x => { const cx = (X(isoD(x.a)) + X(isoD(x.b))) / 2;
+      return `<rect x="${(cx - bw - 0.5).toFixed(1)}" y="${YB(x.p).toFixed(1)}" width="${bw.toFixed(1)}" height="${(YB(0) - YB(x.p)).toFixed(1)}" class="bp"/>` +
+        (x.ac !== null ? `<rect x="${(cx + 0.5).toFixed(1)}" y="${YB(x.ac).toFixed(1)}" width="${bw.toFixed(1)}" height="${(YB(0) - YB(x.ac)).toFixed(1)}" class="ba"/>` : ''); }).join('');
     grid += `<line x1="${L}" x2="${W - R}" y1="${Y(0)}" y2="${Y(0)}" class="base"/>`;
     const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const months = []; let m = new Date(new Date(t0).getFullYear(), new Date(t0).getMonth() + 1, 1);
@@ -258,6 +277,7 @@
     return `<svg viewBox="0 0 ${W} ${H}" class="sc" role="img" aria-label="S-curve" direction="ltr">
       <defs><linearGradient id="scg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#90B6BD" stop-opacity=".35"/><stop offset="1" stop-color="#90B6BD" stop-opacity="0"/></linearGradient></defs>
       ${grid}${xl}
+      ${barsSvg}
       <path d="${area(pl)}" fill="url(#scg)"/>
       <path d="${line(pl)}" class="pl"/>
       <line x1="${xd.toFixed(1)}" x2="${xd.toFixed(1)}" y1="${T - 6}" y2="${Y(0)}" class="dd"/>
@@ -276,7 +296,7 @@
     if (!pick) { shell('Overview', `<div class="empty">${t('No issued report yet. The overview appears after the planner issues the first update.')}</div>`); return; }
     const d = pick.data || {}, sameDay = !!q.get('id');
     const seeCom = can('view_commercial') || can('payments');
-    const [com, curve, rph] = await Promise.all([seeCom ? api.commercial(pick.id) : null, S.curve && S.curveFor === S.project.id ? S.curve : api.planCurve(S.project.id).catch(() => []), api.reportPhotos(S.project.id, pick.data_date).catch(() => [])]);
+    const [com, comHist, curve, rph] = await Promise.all([seeCom ? api.commercial(pick.id) : null, seeCom ? commercialHistory(reps).catch(() => []) : [], S.curve && S.curveFor === S.project.id ? S.curve : api.planCurve(S.project.id).catch(() => []), api.reportPhotos(S.project.id, pick.data_date).catch(() => [])]);
     S.curve = curve; S.curveFor = S.project.id;
     const repLabel = r => r.report_type === 'Monthly' ? t('Monthly report {n}', { n: String(r.report_no ?? '').padStart(2, '0') }) : t('Weekly report {n}', { n: String(r.report_no ?? '').padStart(2, '0') });
     const order = reps.slice().sort((a, b) => a.data_date.localeCompare(b.data_date) || (a.report_type === 'Weekly' ? -1 : 1));
@@ -311,7 +331,8 @@
         </div></div>
       ${curve.length ? `<div class="card"><div class="ov-h" style="display:flex;align-items:center">${t('S-curve')} <span class="muted small" style="margin-inline-start:6px">${t('planned / actual')}</span>
         <span class="seg2" style="margin-inline-start:auto"><button data-sc="todate" class="on">${t('To date')}</button><button data-sc="full">${t('Full')}</button></span></div>
-        <div id="scurve"></div><div class="lg"><span><i class="dot pl"></i>${t('Planned')}</span><span><i class="dot ac"></i>${t('Actual')}</span></div></div>` : ''}
+        <div id="scurve"></div><div class="lg"><span><i class="dot pl"></i>${t('Planned (cum.)')}</span><span><i class="dot ac"></i>${t('Actual (cum.)')}</span><span><i class="sq bp"></i>${t('Planned per period')}</span><span><i class="sq ba"></i>${t('Actual per period')}</span></div>
+        <div class="small muted" style="margin-top:2px">${t('Bars: progress in each week (To date) or month (Full) – left axis. Curves: cumulative progress – right axis.')}</div></div>` : ''}
       <div class="ov-grid">
         <div class="card kpi"><div class="l">${t('Forecast completion')}</div><div class="v">${fmt(d.forecast)}</div><div class="s">${t('Contract')} ${fmt(d.completion)}</div></div>
         <div class="card kpi ${slipCls}"><div class="l">${t('Slippage')}</div><div class="v">${slipTxt}</div><div class="s">${t('vs contract completion')}</div></div>
@@ -325,20 +346,7 @@
       ${ms.length ? `<div class="card"><div class="ov-h">${t('Key milestones')}</div>
         ${next ? `<div class="next">${t('Next')}: <b>${esc(next.name)}</b> · ${fmt(next.forecast)} <span class="ms ${msCls(next.status)}">${esc(t(next.status || ''))}</span></div>` : ''}
         <div class="mslist">${ms.map(m => `<div class="msr"><span class="ms ${msCls(m.status)}"></span><span class="n">${esc(m.name)}</span><span class="d">${fmt(m.forecast)}</span><span class="sl">${m.slip ? ltr((m.slip > 0 ? '+' : '−') + Math.abs(m.slip) + 'd') : ''}</span></div>`).join('')}</div></div>` : ''}
-      ${com ? `<div class="card"><div class="ov-h">${t('Commercial')}</div><div class="kv">
-        <span>${t('Contract value')}</span><b>${aed(com.contract_sum)}</b>
-        <span>${t('Latest IPC')}</span><b>${com.ipc_no ? ltr('IPC-' + String(com.ipc_no).padStart(2, '0')) : t('None yet')}</b>
-        <span>${t('Certified to date')}</span><b>${aed(com.certified)}</b>
-        <span>${t('Paid to date')}</span><b>${aed(com.paid)}</b>
-        <span>${t('Approved variations')}</span><b><span dir="ltr">${(com.vo_approved_no || 0)} · ${aed(com.vo_approved_value)}</span></b>
-        <span>${t('Pending variations')}</span><b><span dir="ltr">${(com.vo_pending_no || 0)} · ${aed(com.vo_pending_value)}</span></b>
-        ${com.contract_sum && com.advance_pct ? `<span>${t('Advance payment')} ${pctTxt(com.advance_pct, 0)}</span><b>${aed(com.contract_sum * com.advance_pct)}</b>
-        <span>${t('Advance recovered')}</span><b>${aed(com.advance_recovered || 0)}</b>
-        <span>${t('Advance outstanding')}</span><b>${aed(Math.max(com.contract_sum * com.advance_pct - (com.advance_recovered || 0), 0))}</b>` : ''}
-        ${com.retention_pct ? `<span>${t('Retention held')} ${pctTxt(com.retention_pct, 0)}</span><b>${aed(com.retention_held || 0)}</b>` : ''}</div>
-        ${com.contract_sum && com.advance_pct ? `<div class="small muted" style="margin-top:8px">${t('Advance recovered')} ${pctTxt((com.advance_recovered || 0) / (com.contract_sum * com.advance_pct), 0)}</div><div class="pb"><i class="a" style="width:${Math.round(Math.min(1, (com.advance_recovered || 0) / (com.contract_sum * com.advance_pct)) * 100)}%;height:100%;top:0"></i></div>` : ''}
-        ${com.contract_sum ? `<div class="pb" style="margin-top:10px"><i class="p" style="width:${Math.round((com.certified || 0) / com.contract_sum * 100)}%"></i><i class="a" style="width:${Math.round((com.paid || 0) / com.contract_sum * 100)}%"></i></div>
-        <div class="small muted" style="margin-top:4px">${t('Certified')} ${pctTxt((com.certified || 0) / com.contract_sum, 0)} · ${t('Paid')} ${pctTxt((com.paid || 0) / com.contract_sum, 0)}</div>` : ''}</div>` : ''}
+      ${com ? commercialCard(com, d, comHist) : ''}
       ${(d.photos || []).length || rph.length ? `<div class="card"><div class="ov-h" style="display:flex;align-items:center">${t('Site photos')}
           ${(can('view_progress') || can('photos') || isAdmin()) ? `<a class="more" href="#/gallery">${t('All photos')} ›</a>` : ''}</div>
         <div class="rph">${(d.photos && d.photos.length ? d.photos : rph).map((ph, i) => { const im = rph.find(x => x.slot === i + 1);
@@ -360,6 +368,8 @@
     $$('[data-img]').forEach(f => f.onclick = () => { const im = rph.find(x => x.slot === +f.dataset.img + 1); if (im) sheet(`<img src="${esc(im.url)}" style="width:100%;border-radius:10px" alt=""><p><b>${esc(im.area || '')}</b> · ${esc(im.caption || '')} · ${fmt(im.taken_on)}</p>`); });
     if ($('#rpf')) $('#rpf').onchange = async e => {
       const files = [...e.target.files]; if (!files.length) return;
+      if (!isAdmin()) return;
+      if (rph.length && !confirm(t('Replace the photos of the issued report dated {d}? The current photos will be overwritten.', { d: fmt(pick.data_date).replace(/[\u2066\u2069]/g, '') }))) { e.target.value = ''; return; }
       const slots = d.photos && d.photos.length ? d.photos : [];
       const base = n => String(n || '').toLowerCase().replace(/\.[a-z0-9]+$/, '').trim();
       const used = new Set(); const plan = [];
@@ -387,8 +397,8 @@
     return dir.name;
   }
   async function renderReportPhotos() {
-    if (!isAdmin()) return renderOverview();
-    shell('Report photos', `<div class="empty">${t('Loading…')}</div>`, { back: true });
+    if (!isAdmin()) return renderPhotos();
+    shell('Site photos', `<div class="empty">${t('Loading…')}</div>`);
     const all = await api.photosAll(S.project.id);
     const photos = all.filter(p => purposeOf(p) === 'progress');
     const frames = S.project.info?.photo_frames || [];
@@ -400,7 +410,8 @@
     const areaName = c => ((S.project.code_names || {}).Area || {})[c] || c || t('No area');
     const byDay = {}; photos.forEach(p => (byDay[p.taken_on] = byDay[p.taken_on] || []).push(p));
     const days = Object.keys(byDay).sort().reverse();
-    shell('Report photos', `
+    shell('Site photos', `
+      ${photoSeg('report')}
       <p class="small muted" style="margin-top:0">${t('Tap a frame, then tap a photo for it. The names match your dashboard frames, so "1. Update photos" places each photo in the right frame.')}</p>
       <div class="frames">${(frames.length ? frames : [1, 2, 3, 4, 5, 6].map(i => ({ area: 'Photo ' + i }))).slice(0, 6).map((f, i) => { const n = i + 1, ph = photos.find(p => p.id === R.pick[n]);
         return `<div class="fr ${R.active === n ? 'on' : ''}" data-f="${n}"><div class="im">${ph ? `<img src="${esc(ph.url)}" alt="">` : `<span>${n}</span>`}</div>
@@ -417,7 +428,7 @@
         <p class="small muted" style="margin-top:0">${t('Choose "04 Site Photos" once. Each purpose goes to its own folder: Progress, Safety and QA-QC by date, Closeout by item. Photos are removed from the cloud only after they are saved. Report photos are kept with each report.')}</p>
         <div class="chips" style="margin-bottom:10px">${PURPOSES.map(([k, l]) => `<button class="chip ${A[k] && cnt(k) ? 'on' : ''}" data-ar="${k}" ${cnt(k) ? '' : 'disabled'}>${t(l)}<span class="n">${cnt(k)}</span></button>`).join('')}</div>
         ${cnt('safety') && !A.safety ? `<p class="small muted" style="margin-top:0">${t('Safety photos stay until the safety report is issued.')}</p>` : ''}
-        <button class="btn ghost block" id="rparch" ${fsOK && toArchive.length ? '' : 'disabled'}>${t('Archive {n} photos', { n: toArchive.length })}</button><p class="small muted" id="arst"></p></div>` : ''}`, { back: true });
+        <button class="btn ghost block" id="rparch" ${fsOK && toArchive.length ? '' : 'disabled'}>${t('Archive {n} photos', { n: toArchive.length })}</button><p class="small muted" id="arst"></p></div>` : ''}`);
     $$('[data-f]').forEach(el => el.onclick = e => { if (e.target.tagName === 'INPUT') return; R.active = +el.dataset.f; renderReportPhotos(); });
     $$('[data-c]').forEach(el => el.oninput = () => { R.cap[el.dataset.c] = el.value; });
     $$('[data-p]').forEach(b => b.onclick = () => { const id = +b.dataset.p;
@@ -452,13 +463,30 @@
 
   // ------------------------------------------------------------ WEEKLY HSE REPORT (Tareef: next week's file from last week's, with safety photos)
   async function renderSafety() {
-    if (!can('photos') && !isAdmin()) return renderHome();
+    if (!can('daily') && !isAdmin()) return renderHome();
     shell('Weekly HSE report', `<div class="empty">${t('Loading…')}</div>`, { back: true });
     const H = S.hse = (S.hse && S.hse.pid === S.project.id) ? S.hse : { pid: S.project.id, pick: [], txt: {} };
     const all = (await api.photosAll(S.project.id)).filter(p => purposeOf(p) === 'safety');
     const areaName = c => ((S.project.code_names || {}).Area || {})[c] || c || '';
     H.pick = H.pick.filter(id => all.some(p => p.id === id));
     const prev = H.prev;
+    let MP = null;
+    if (prev && H.cutoff) {
+      S.res = S.res || await api.resources(S.project.id);
+      const from = HseReport.addDays(H.cutoff, -6), rows = await api.dailyRange(S.project.id, from, H.cutoff);
+      const days = []; for (let i = 0; i < 7; i++) { const d = HseReport.addDays(from, i); if (new Date(d + 'T00:00:00').getDay() !== 5) days.push(d); }
+      const saved = new Set(rows.map(r => r.day)), missing = days.filter(d => !saved.has(d));
+      const wd = d => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short' });
+      const per = k => { const by = {}; rows.forEach(r => by[r.day] = (by[r.day] || 0) + (r[k] || 0)); const ds = Object.keys(by).filter(d => by[d] > 0).sort(); const md = ds.reduce((a, d) => a + by[d], 0);
+        return { days: ds.length, manDays: md, labour: ds.length ? Math.round(md / ds.length * 10) / 10 : 0, daily: ds.map(d => `${wd(d)} ${by[d]}`).join(', ') }; };
+      const m = per('mabani'), sb = per('subcontractor');
+      const trades = {}; rows.forEach(r => { if (r.subcontractor) trades[r.resource_code] = (trades[r.resource_code] || 0) + r.subcontractor; });
+      const tn = c => (S.res.find(x => x.code === c) || {}).name || c;
+      const tl = Object.entries(trades).sort((a, b) => b[1] - a[1]).map(([c, n]) => `${tn(c)} (${Math.round(n / Math.max(1, sb.days))})`).join(', ');
+      MP = { missing, m, sb, rows: rows.length,
+        fill: { mabani: { label: 'Main Contractor – Labour (own crew)', labour: m.labour, days: m.days, remarks: m.days ? `Man-days ${m.manDays} (${m.daily})` : 'No own labour this week' },
+                sub: { label: 'Subcontractors' + (tl ? ' – ' + tl : ''), labour: sb.labour, days: sb.days, remarks: sb.days ? `Man-days ${sb.manDays} (${sb.daily})` : 'No subcontractor labour this week' } } };
+    }
     const gap = prev && H.cutoff ? Math.round((new Date(H.cutoff) - new Date(prev.cutoff)) / 864e5) : null;
     shell('Weekly HSE report', `
       <p class="small muted" style="margin-top:0">${t('Makes next week’s report from last week’s file: same format, report and week numbers moved on, previous cumulative figures carried over, this week’s counts cleared, and your safety photos placed in the Site Photos sheet.')}</p>
@@ -471,15 +499,21 @@
           ${gap !== null && gap !== 7 ? `<div class="warnline">${t('Cut-off is {n} days after last week’s report (normally 7).', { n: gap })}</div>` : ''}
           ${prev.open_obs.length ? `<div class="warnline">${t('{n} observation(s) were still open last week – add them again if not closed:', { n: prev.open_obs.length })}<br>${prev.open_obs.map(esc).join('<br>')}</div>` : ''}` : ''}
       </div>
-      <div class="card"><div class="ov-h">2 · ${t('Safety photos')} <span class="muted small">${H.pick.length}/6</span></div>
+      ${prev ? `<div class="card"><div class="ov-h">2 · ${t('Manpower (from Daily)')}</div>
+        ${MP.missing.length ? `<div class="warnline">${t('Enter manpower for these days in Daily first (save a day with zeros if the site was closed):')}<br><b dir="ltr">${MP.missing.map(d => fmt(d)).join(' · ')}</b></div><button class="btn ghost block" style="margin-top:10px" onclick="location.hash='#/daily'">${t('Go to Daily')}</button>`
+        : `<div class="kvrow"><span>${t('Mabani labour')}</span><b dir="ltr">${MP.m.labour} × ${MP.m.days} ${t('days')} = ${MP.m.manDays} ${t('man-days')}</b></div>
+           <div class="kvrow"><span>${t('Subcontractors')}</span><b dir="ltr">${MP.sb.labour} × ${MP.sb.days} ${t('days')} = ${MP.sb.manDays} ${t('man-days')}</b></div>
+           <p class="small muted" style="margin-bottom:0">${t('These figures go into the report’s manpower table. To change them, correct the day in Daily – not in Excel – so the app and the report match. Staff row is kept from last week.')}</p>`}
+      </div>` : ''}
+      <div class="card"><div class="ov-h">3 · ${t('Safety photos')} <span class="muted small">${H.pick.length}/6</span></div>
         ${all.length ? `<p class="small muted" style="margin-top:0">${t('Tap up to 6 photos in the order you want them.')}</p><div class="gal">${all.map(p => { const i = H.pick.indexOf(p.id);
           return `<button data-p="${p.id}" class="${i >= 0 ? 'sel' : ''}"><img src="${esc(p.url)}" alt="" loading="lazy">${i >= 0 ? `<i>${i + 1}</i>` : ''}<em>${fmt(p.taken_on)}</em></button>`; }).join('')}</div>`
           : `<div class="empty">${t('No safety photos yet. Upload them in Photos with purpose “Safety (HSE)”.')}</div>`}
         ${H.pick.map((id, i) => { const p = all.find(x => x.id === id), d = H.txt[id] || {};
           return `<div class="hse-row"><b>${t('Photo')} ${i + 1}</b><input class="input sm" data-d="${id}" placeholder="${t('Description')}" value="${esc(d.d ?? p.caption ?? '')}"><input class="input sm" data-l="${id}" placeholder="${t('Location')}" value="${esc(d.l ?? areaName(p.area))}"></div>`; }).join('')}
       </div>
-      <button class="btn block" id="hgo" ${prev ? '' : 'disabled'}>${t('Create report')}</button>
-      <p class="small muted" id="hst">${t('Then open it in Excel, update manpower, statistics, observations, toolbox talks and next week’s plan, and send it as usual.')}</p>`, { back: true });
+      <button class="btn block" id="hgo" ${prev && MP && !MP.missing.length ? '' : 'disabled'}>${t('Create report')}</button>
+      <p class="small muted" id="hst">${t('Then open it in Excel, update statistics, observations, toolbox talks and next week’s plan, save it, and send it as usual.')}</p>`, { back: true });
     $('#hf').onchange = async e => {
       const f = e.target.files[0]; if (!f) return;
       try { H.buf = await f.arrayBuffer(); H.prev = await HseReport.read(H.buf); H.fileName = f.name; H.cutoff = HseReport.addDays(H.prev.cutoff, 7);
@@ -493,6 +527,7 @@
     $$('[data-l]').forEach(el => el.oninput = () => { (H.txt[el.dataset.l] = H.txt[el.dataset.l] || {}).l = el.value; });
     $('#hgo').onclick = async () => {
       if (!H.cutoff) return toast(t('Enter the cut-off date.'), true);
+      if (!MP || MP.missing.length) return toast(t('Enter this week’s manpower in Daily first.'), true);
       if (H.cutoff <= H.prev.cutoff) return toast(t('The cut-off date must be after last week’s ({d}).', { d: fmt(H.prev.cutoff) }), true);
       const btn = $('#hgo'); btn.disabled = true; $('#hst').textContent = t('Preparing…');
       try {
@@ -500,7 +535,7 @@
         for (const id of H.pick) { const p = all.find(x => x.id === id), d = H.txt[id] || {};
           let blob; try { blob = await api.photoBlob(p.file_path); } catch { blob = await (await fetch(p.url)).blob(); }
           photos.push({ bytes: new Uint8Array(await (await shrink(blob, 1400)).arrayBuffer()), description: d.d ?? p.caption ?? '', location: d.l ?? areaName(p.area), date: p.taken_on }); }
-        const r = await HseReport.build(H.buf, { cutoff: H.cutoff, photos });
+        const r = await HseReport.build(H.buf, { cutoff: H.cutoff, photos, manpower: MP.fill });
         const name = r.name.replace(/^P241/, S.project.code);
         if (window.showSaveFilePicker) {
           try { const fh = await window.showSaveFilePicker({ id: 'pmcs-hse', suggestedName: name, types: [{ description: 'Excel', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }] });
@@ -536,6 +571,162 @@
     $$('[data-a]').forEach(b => b.onclick = () => { G.area = b.dataset.a; renderGallery(); });
     $$('[data-u]').forEach(b => b.onclick = () => { G.purpose = b.dataset.u; renderGallery(); });
     $$('[data-p]').forEach(b => b.onclick = () => { const p = photos.find(x => String(x.id) === b.dataset.p); sheet(`<img src="${esc(p.url)}" style="width:100%;border-radius:10px" alt=""><p>${purposeTag(p)} ${p.item ? `<b>${esc(p.item)}</b> · ` : ''}${p.area ? `<b>${esc(p.area)}</b> · ` : ''}${esc(p.caption || '')} · ${fmt(p.taken_on)}</p>`); });
+  }
+
+
+
+  // ------------------------------------------------------------ COMMERCIAL charts (Overview + Compare)
+  const mAED = v => '⁦' + (Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(2) + 'M' : Math.abs(v) >= 1e3 ? Math.round(v / 1e3) + 'k' : Math.round(v)) + '⁩';
+  async function commercialHistory(reps) {
+    const key = S.project.id + ':' + reps.map(r => r.id + '@' + (r.updated_at || '')).join(',');
+    if (S.comHist && S.comHistKey === key) return S.comHist;
+    const list = reps.filter(r => r.report_type === 'Weekly').slice().sort((a, b) => a.data_date.localeCompare(b.data_date));
+    const out = [];
+    for (const r of list) { const c = await api.commercial(r.id); if (c) out.push({ dd: r.data_date, c, actual: r.data.actual }); }
+    S.comHist = out; S.comHistKey = key; return out;
+  }
+  function gauge(frac, big, small, color) {
+    const R = 34, C = 2 * Math.PI * R, f = Math.max(0, Math.min(1, frac || 0));
+    return `<svg viewBox="0 0 84 84" class="gauge"><circle cx="42" cy="42" r="${R}" class="trk" stroke-width="9" fill="none"/><circle cx="42" cy="42" r="${R}" stroke="${color}" stroke-width="9" fill="none" stroke-linecap="round" stroke-dasharray="${(f * C).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 42 42)"/>
+      <text x="42" y="41" text-anchor="middle" class="g1">${big}</text><text x="42" y="55" text-anchor="middle" class="g2">${small}</text></svg>`;
+  }
+  function comTrend(hist, contract) {
+    if (hist.length < 2) return '';
+    const W = 320, H = 150, L = 38, Rr = 8, T = 10, B = 22;
+    const xs = hist.map(h => new Date(h.dd).getTime()), x0 = xs[0], x1 = xs[xs.length - 1] || x0 + 1;
+    const ser = [['wd', h => (h.actual || 0) * contract, 'var(--slate)', '4 3'], ['ce', h => h.c.certified || 0, 'var(--teal)', ''], ['pa', h => h.c.paid || 0, '#C9A227', '']];
+    const max = Math.max(1, ...hist.flatMap(h => ser.map(s => s[1](h)))) * 1.12;
+    const X = t => L + (t - x0) / (x1 - x0 || 1) * (W - L - Rr), Y = v => T + (1 - v / max) * (H - T - B);
+    const ticks = [0, max / 2, max].map(v => `<line x1="${L}" x2="${W - Rr}" y1="${Y(v)}" y2="${Y(v)}" class="gl"/><text x="${L - 4}" y="${Y(v) + 3}" text-anchor="end" class="ax">${mAED(v).replace(/[⁦⁩]/g, '')}</text>`).join('');
+    const xl = [hist[0], hist[Math.floor(hist.length / 2)], hist[hist.length - 1]].map((h, i) => `<text x="${X(new Date(h.dd).getTime())}" y="${H - 6}" text-anchor="${['start', 'middle', 'end'][i]}" class="ax">${fmt(h.dd).replace(/[⁦⁩]/g, '').slice(0, 6)}</text>`).join('');
+    const lines = ser.map(([k, f, c, dash]) => { const pts = hist.map((h, i) => `${X(xs[i]).toFixed(1)},${Y(f(h)).toFixed(1)}`); const last = hist[hist.length - 1];
+      return `${k === 'ce' ? `<path d="M${pts[0]} L${pts.join(' L')} L${X(x1)},${Y(0)} L${X(x0)},${Y(0)} Z" fill="var(--teal)" opacity=".1"/>` : ''}<polyline points="${pts.join(' ')}" fill="none" stroke="${c}" stroke-width="2.2" ${dash ? `stroke-dasharray="${dash}"` : ''}/><circle cx="${X(x1)}" cy="${Y(f(last))}" r="3.2" fill="${c}"/>`; }).join('');
+    return `<div class="com-sub">${t('Trend across weekly reports')}</div><svg viewBox="0 0 ${W} ${H}" class="com-trend" dir="ltr">${ticks}${xl}${lines}</svg>
+      <div class="lg"><span><i style="height:0;border-top:2px dashed var(--slate);border-radius:0;vertical-align:3px"></i>${t('Work done (by progress)')}</span><span><i style="background:var(--teal)"></i>${t('Certified')}</span><span><i style="background:#C9A227"></i>${t('Paid')}</span></div>`;
+  }
+  function commercialCard(com, d, hist) {
+    const cs = com.contract_sum || 0, rev = cs + (com.vo_approved_value || 0);
+    const cert = com.certified || 0, paid = Math.min(com.paid || 0, cert || com.paid || 0), wd = (d.actual || 0) * cs;
+    const adv = cs * (com.advance_pct || 0), rec = com.advance_recovered || 0, ret = com.retention_held || 0;
+    const w = v => rev ? Math.max(0, Math.min(100, v / rev * 100)) : 0;
+    const gap = wd - cert;
+    return `<div class="card com"><div class="ov-h">${t('Commercial')}</div>
+      <div class="com-kpi">
+        <div><span>${t('Contract value')}</span><b>${mAED(rev)}</b>${com.vo_approved_value ? `<em>${t('incl. variations')} ${mAED(com.vo_approved_value)}</em>` : `<em>${aed(cs)}</em>`}</div>
+        <div><span>${t('Certified to date')}</span><b>${mAED(cert)}</b><em>${pctTxt(rev ? cert / rev : 0, 1)} ${t('of contract')}</em></div>
+        <div><span>${t('Paid to date')}</span><b>${mAED(com.paid || 0)}</b><em>${cert ? pctTxt((com.paid || 0) / cert, 0) + ' ' + t('of certified') : (com.ipc_no ? '' : t('No IPC yet'))}</em></div>
+      </div>
+      <div class="com-sub">${t('Contract value')}</div>
+      <div class="stack"><i class="pa" style="width:${w(paid)}%"></i><i class="ce" style="width:${w(cert - paid)}%"></i></div>
+      <div class="lg"><span><i style="background:#C9A227"></i>${t('Paid')} ${mAED(paid)}</span><span><i style="background:var(--teal)"></i>${t('Certified, not paid')} ${mAED(Math.max(0, cert - paid))}</span><span><i style="background:var(--lteal)"></i>${t('Remaining')} ${mAED(Math.max(0, rev - cert))}</span></div>
+      <div class="com-sub">${t('Work done vs certified')}</div>
+      <div class="hb"><span>${t('Work done (by progress)')}</span><div><i style="width:${w(wd)}%;background:var(--slate)"></i></div><b>${mAED(wd)}</b></div>
+      <div class="hb"><span>${t('Certified')}</span><div><i style="width:${w(cert)}%;background:var(--teal)"></i></div><b>${mAED(cert)}</b></div>
+      ${wd > 0 ? `<div class="small ${gap > 0.02 * cs ? 'down' : 'muted'}" style="margin-top:4px">${gap > 0 ? t('Work done not yet certified: {v}', { v: mAED(gap) }) : t('Certified is ahead of work done by {v}', { v: mAED(-gap) })}</div>` : ''}
+      ${comTrend(hist, cs)}
+      <div class="com-g">
+        ${adv ? `<div>${gauge(rec / adv, pctTxt(rec / adv, 0).replace(/[⁦⁩]/g, ''), t('recovered'), 'var(--teal)')}<b>${t('Advance payment')}</b><span>${mAED(rec)} / ${mAED(adv)}</span><span>${t('Outstanding')} ${mAED(Math.max(0, adv - rec))}</span></div>` : ''}
+        <div>${gauge(rev && com.retention_pct ? ret / (rev * com.retention_pct) : 0, mAED(ret).replace(/[⁦⁩]/g, ''), t('held'), '#C9A227')}<b>${t('Retention')} ${pctTxt(com.retention_pct || 0, 0)}</b><span>${t('of {v} at completion', { v: mAED(rev * (com.retention_pct || 0)) })}</span></div>
+        <div class="vo"><b>${t('Variations')}</b>
+          <div class="hb sm"><span>${t('Approved')} (${com.vo_approved_no || 0})</span><div><i style="width:${rev ? Math.min(100, (com.vo_approved_value || 0) / cs * 400) : 0}%;background:var(--ok)"></i></div><b>${mAED(com.vo_approved_value || 0)}</b></div>
+          <div class="hb sm"><span>${t('Pending')} (${com.vo_pending_no || 0})</span><div><i style="width:${rev ? Math.min(100, (com.vo_pending_value || 0) / cs * 400) : 0}%;background:var(--warn)"></i></div><b>${mAED(com.vo_pending_value || 0)}</b></div></div>
+      </div>
+      ${!cert && !com.paid ? `<div class="small muted" style="margin-top:8px">${t('No payment certified or received yet in this report.')}</div>` : ''}
+    </div>`;
+  }
+
+  // ------------------------------------------------------------ COMPARE two issued reports (management)
+  async function renderCompare() {
+    if (!can('view_reports')) return renderOverview();
+    shell('Compare reports', `<div class="empty">${t('Loading…')}</div>`, { back: true });
+    const reps = await loadReports();
+    if (reps.length < 2) return shell('Compare reports', `<div class="empty">${t('At least two issued reports are needed.')}</div>`, { back: true });
+    const nm = r => (r.report_type === 'Monthly' ? t('Monthly report {n}', { n: String(r.report_no ?? '').padStart(2, '0') }) : t('Weekly report {n}', { n: String(r.report_no ?? '').padStart(2, '0') }));
+    const C = S.cmp = S.cmp || {};
+    if (!reps.some(r => r.id === C.b)) C.b = reps[0].id;
+    const B = reps.find(r => r.id === C.b);
+    const sameType = reps.filter(r => r.report_type === B.report_type && r.data_date < B.data_date);
+    if (!reps.some(r => r.id === C.a) || C.a === C.b) C.a = (sameType[0] || reps.find(r => r.id !== B.id)).id;
+    let A = reps.find(r => r.id === C.a);
+    if (A.data_date > B.data_date) { [C.a, C.b] = [C.b, C.a]; return renderCompare(); }
+    const a = A.data, b = B.data, seeCom = can('view_commercial') || can('payments');
+    const [ca, cb] = seeCom ? await Promise.all([api.commercial(A.id), api.commercial(B.id)]) : [null, null];
+    const dd = (x, y) => Math.round((new Date(y) - new Date(x)) / 864e5);
+    const days = dd(A.data_date, B.data_date);
+    const el = (r, d) => { if (!d.commencement || !d.completion) return null; const tot = dd(d.commencement, d.completion) + 1; return [Math.max(0, Math.min(tot, dd(d.commencement, r.data_date) + 1)), tot]; };
+    const pc = v => v == null ? '–' : '⁦' + (v * 100).toFixed(1) + '%⁩';
+    const pp = v => v == null ? '–' : '⁦' + (v >= 0 ? '+' : '') + (v * 100).toFixed(1) + '%⁩';
+    const num = (v, d = 0) => v == null ? '–' : '⁦' + (+v).toLocaleString('en-US', { maximumFractionDigits: d, minimumFractionDigits: d }) + '⁩';
+    const sg = (v, d = 0, unit = '') => v == null || isNaN(v) ? '–' : '⁦' + (v > 0 ? '+' : '') + (+v).toLocaleString('en-US', { maximumFractionDigits: d, minimumFractionDigits: d }) + unit + '⁩';
+    // good: +1 when an increase is good, -1 when an increase is bad, 0 neutral
+    const cls = (delta, good) => !good || !delta ? '' : (delta * good > 0 ? 'up' : 'down');
+    const row = (label, va, vb, delta, dtxt, good) => `<tr><td>${t(label)}</td><td>${va}</td><td>${vb}</td><td class="chg ${cls(delta, good)}">${dtxt}</td></tr>`;
+    const var_ = d => d.actual != null && d.planned != null ? d.actual - d.planned : null;
+    const ela = el(A, a), elb = el(B, b);
+    const gainA = b.actual - a.actual, gainP = b.planned - a.planned;
+    const opts = sel => reps.map(r => `<option value="${r.id}" ${r.id === sel ? 'selected' : ''}>${esc(nm(r))} · ${fmt(r.data_date).replace(/[⁦⁩]/g, '')}</option>`).join('');
+    const pkB = b.packages || [], pkA = a.packages || [];
+    const msB = b.milestones || [], msA = a.milestones || [];
+    const issA = new Set(a.issues || []), issB = new Set(b.issues || []);
+    const newIss = (b.issues || []).filter(x => !issA.has(x)), closedIss = (a.issues || []).filter(x => !issB.has(x));
+    const stCls = st => /late/i.test(st) ? 'late' : /achieved/i.test(st) ? 'ok' : /risk/i.test(st) ? 'risk' : 'track';
+    const aed = v => v == null ? '–' : '⁦' + Math.round(v).toLocaleString('en-US') + '⁩';
+    shell('Compare reports', `
+      <div class="cmp-pick">
+        <div><label>${t('From')}</label><select class="input" id="ca">${opts(A.id)}</select></div>
+        <div><label>${t('To')}</label><select class="input" id="cb">${opts(B.id)}</select></div>
+      </div>
+      <div class="chips" style="margin:8px 0 12px">
+        <button class="chip" data-q="prev">${t('Previous report')}</button><button class="chip" data-q="4w">${t('4 weeks earlier')}</button><button class="chip" data-q="first">${t('First report')}</button>
+      </div>
+      <div class="card cmp-hero">
+        <div class="small muted">${t('{n} days between the two data dates', { n: days })}</div>
+        <div class="cmp-gain">
+          <div><b>${pp(gainA)}</b><span>${t('actual progress gained')}</span></div>
+          <div><b>${pp(gainP)}</b><span>${t('planned for the same period')}</span></div>
+          <div><b class="${gainP > 0 ? (gainA >= gainP ? 'up' : 'down') : ''}">${gainP > 0 ? '⁦' + Math.round(gainA / gainP * 100) + '%⁩' : '–'}</b><span>${t('of planned achieved')}</span></div>
+        </div>
+      </div>
+      <div class="card"><table class="cmp-t"><thead><tr><th></th><th>${esc(nm(A))}<br><span>${fmt(A.data_date)}</span></th><th>${esc(nm(B))}<br><span>${fmt(B.data_date)}</span></th><th>${t('Change')}</th></tr></thead><tbody>
+        ${row('Planned', pc(a.planned), pc(b.planned), null, pp(gainP))}
+        ${row('Actual', pc(a.actual), pc(b.actual), gainA, pp(gainA), 1)}
+        ${row('Variance', pp(var_(a)), pp(var_(b)), var_(b) - var_(a), pp(var_(b) - var_(a)), 1)}
+        ${row('SPI', num(a.spi, 2), num(b.spi, 2), b.spi - a.spi, sg(b.spi - a.spi, 2), 1)}
+        ${row('Forecast completion', fmt(a.forecast), fmt(b.forecast), a.forecast && b.forecast ? dd(a.forecast, b.forecast) : null, a.forecast && b.forecast ? sg(dd(a.forecast, b.forecast), 0, ' ' + t('d')) : '–', -1)}
+        ${row('Slippage (days)', sg(a.slippage), sg(b.slippage), b.slippage - a.slippage, sg(b.slippage - a.slippage), -1)}
+        ${row('Time elapsed', ela ? `${num(ela[0])} / ${num(ela[1])}` : '–', elb ? `${num(elb[0])} / ${num(elb[1])}` : '–', null, sg(days, 0, ' ' + t('d')))}
+        ${row('Manpower (avg/day)', num(a.manpower?.actual), num(b.manpower?.actual), (b.manpower?.actual ?? 0) - (a.manpower?.actual ?? 0), sg((b.manpower?.actual ?? 0) - (a.manpower?.actual ?? 0)))}
+        ${row('Manpower planned', num(a.manpower?.planned), num(b.manpower?.planned), null, sg((b.manpower?.planned ?? 0) - (a.manpower?.planned ?? 0)))}
+      </tbody></table></div>
+      ${pkB.length ? `<div class="section-h"><h2>${t('Work packages – actual')}</h2></div><div class="card">${pkB.map(p => { const o = pkA.find(x => x.name === p.name) || {}; const d = (p.actual ?? 0) - (o.actual ?? 0);
+        return `<div class="cmp-pk"><div class="nm">${esc(p.name)}<span class="chg ${cls(d, 1)}">${pp(d)}</span></div>
+          <div class="bars"><i class="a" style="width:${Math.min(100, (o.actual || 0) * 100)}%"></i><i class="b" style="width:${Math.min(100, (p.actual || 0) * 100)}%"></i><em style="inset-inline-start:${Math.min(100, (p.planned || 0) * 100)}%"></em></div>
+          <div class="small muted">${pc(o.actual)} → <b>${pc(p.actual)}</b> · ${t('planned')} ${pc(p.planned)}</div></div>`; }).join('')}
+        <div class="cmp-key small muted"><i class="a"></i>${esc(nm(A))} <i class="b"></i>${esc(nm(B))} <em></em>${t('planned')} (${esc(nm(B))})</div></div>` : ''}
+      ${msB.length ? `<div class="section-h"><h2>${t('Key milestones – forecast')}</h2></div><div class="card"><table class="cmp-t cmpms"><thead><tr><th></th><th>${esc(nm(A))}</th><th>${esc(nm(B))}</th><th>${t('Change')}</th></tr></thead><tbody>
+        ${msB.map(m => { const o = msA.find(x => x.name === m.name) || {}; const d = o.forecast && m.forecast ? dd(o.forecast, m.forecast) : null;
+          return `<tr><td>${esc(m.name)}</td><td>${fmt(o.forecast)}<br><span class="st ${stCls(o.status || '')}">${esc(t(o.status || '–'))}</span></td><td>${fmt(m.forecast)}<br><span class="st ${stCls(m.status || '')}">${esc(t(m.status || '–'))}</span></td><td class="chg ${cls(d, -1)}">${d == null ? '–' : d ? sg(d, 0, ' ' + t('d')) : '0'}</td></tr>`; }).join('')}
+      </tbody></table></div>` : ''}
+      ${seeCom && ca && cb ? `<div class="section-h"><h2>${t('Commercial (AED)')}</h2></div><div class="card">
+        ${(() => { const ms = [['Work done (by progress)', (a.actual || 0) * (cb.contract_sum || 0), (b.actual || 0) * (cb.contract_sum || 0)], ['Certified to date', ca.certified || 0, cb.certified || 0], ['Paid to date', ca.paid || 0, cb.paid || 0], ['Advance recovered', ca.advance_recovered || 0, cb.advance_recovered || 0], ['Retention held', ca.retention_held || 0, cb.retention_held || 0]];
+          const mx = Math.max(1, ...ms.flatMap(m => [m[1], m[2]]));
+          return ms.map(([l, x, y]) => `<div class="pair"><div class="nm">${t(l)}<span class="chg ${y - x > 0 ? 'up' : ''}">${y - x ? sg(Math.round(y - x)) : '0'}</span></div>
+            <div class="pb2"><i class="a" style="width:${x / mx * 100}%"></i><b>${mAED(x)}</b></div><div class="pb2"><i class="b" style="width:${y / mx * 100}%"></i><b>${mAED(y)}</b></div></div>`).join('') + `<div class="cmp-key small muted"><i class="a"></i>${esc(nm(A))} <i class="b"></i>${esc(nm(B))}</div>`; })()}
+        <table class="cmp-t" style="margin-top:12px"><thead><tr><th></th><th>${esc(nm(A))}</th><th>${esc(nm(B))}</th><th>${t('Change')}</th></tr></thead><tbody>
+        ${[['Certified to date', 'certified', 1], ['Paid to date', 'paid', 1], ['Advance recovered', 'advance_recovered', 0], ['Retention held', 'retention_held', 0], ['Approved variations', 'vo_approved_value', 0], ['Pending variations', 'vo_pending_value', 0]].map(([l, k, g]) =>
+          row(l, aed(ca[k]), aed(cb[k]), (cb[k] || 0) - (ca[k] || 0), (cb[k] || 0) - (ca[k] || 0) ? sg((cb[k] || 0) - (ca[k] || 0)) : '0', g)).join('')}
+      </tbody></table></div>` : ''}
+      ${newIss.length || closedIss.length ? `<div class="section-h"><h2>${t('Key issues')}</h2></div><div class="card">
+        ${newIss.length ? `<div class="small"><b class="down">${t('New since {r}', { r: esc(nm(A)) })}</b></div><ul class="cmp-ul">${newIss.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+        ${closedIss.length ? `<div class="small"><b class="up">${t('No longer reported')}</b></div><ul class="cmp-ul">${closedIss.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</div>` : ''}`, { back: true });
+    $('#ca').onchange = e => { C.a = +e.target.value; renderCompare(); };
+    $('#cb').onchange = e => { C.b = +e.target.value; renderCompare(); };
+    $$('[data-q]').forEach(btn => btn.onclick = () => {
+      const q = btn.dataset.q, older = reps.filter(r => r.report_type === B.report_type && r.data_date < B.data_date);
+      const pick = q === 'prev' ? older[0] : q === 'first' ? older[older.length - 1] : older.find(r => dd(r.data_date, B.data_date) >= 28) || older[older.length - 1];
+      if (!pick) return toast(t('No earlier {t} report.', { t: t(B.report_type).toLowerCase() }), true);
+      C.a = pick.id; renderCompare();
+    });
   }
 
   // ------------------------------------------------------------ REPORTS (issued list)
@@ -754,6 +945,7 @@
     const rowsE = eq.map(r => `<tr><td dir="ltr">${esc(r.name)}</td><td><input class="num" inputmode="numeric" data-c="${esc(r.code)}" data-k="qty" value="${val(src.equipment, r.code, 'qty')}"></td></tr>`).join('');
     const note = isFri ? t('Friday – non-working day on the site calendar') : prev ? t('Pre-filled from {d} – check and save', { d: fmt(prev.day) }) : (cur.manpower.length ? `<span class="badge ok">${t('Saved')}</span>` : '');
     shell('Daily manpower & equipment', `
+      <button class="item linkrow" onclick="location.hash='#/safety'"><div class="main"><div class="nm">${t('Weekly HSE report')}</div><div class="meta">${t('Uses this week’s manpower and safety photos')}</div></div><span class="chev">›</span></button>
       <div class="two" style="margin-bottom:12px"><input class="input" type="date" id="day" value="${D.day}" max="${today()}"><div class="small muted" style="align-self:center">${note}</div></div>
       <div class="seg"><button data-tab="labour" class="${D.tab === 'labour' ? 'on' : ''}">${t('Manpower')}</button><button data-tab="equip" class="${D.tab === 'equip' ? 'on' : ''}">${t('Equipment')}</button></div>
       <div id="tl" class="${D.tab === 'labour' ? '' : 'hidden'}"><table class="grid-table"><thead><tr><th>${t('Trade')}</th><th>${t('Mabani')}</th><th>${t('Sub')}</th><th>${t('Total')}</th></tr></thead>
@@ -789,6 +981,7 @@
     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
     return new Promise(r => c.toBlob(r, 'image/jpeg', 0.82));
   }
+  const photoSeg = on => isAdmin() ? `<div class="seg" style="margin-bottom:12px"><button class="${on === 'take' ? 'on' : ''}" onclick="location.hash='#/photos'">${t('Take photos')}</button><button class="${on === 'report' ? 'on' : ''}" onclick="location.hash='#/reportphotos'">${t('Report photos')}</button></div>` : '';
   async function renderPhotos() {
     if (!can('photos')) return renderHome();
     shell('Site photos', `<div class="empty">${t('Loading…')}</div>`);
@@ -798,7 +991,7 @@
     const U = S.up = S.up || { purpose: 'progress' };
     const capHint = { progress: 'e.g. Pile caps formwork – Mosque', closeout: 'e.g. Membrane on pile caps PC-12 to PC-18 before PCC', safety: 'e.g. Barricade around pile cap pits', qaqc: 'e.g. Rebar inspection approved' }[U.purpose];
     shell('Site photos', `
-      <button class="item linkrow" onclick="location.hash='#/safety'"><div class="main"><div class="nm">${t('Weekly HSE report')}</div><div class="meta">${t('Make next week’s report with your safety photos')}</div></div><span class="chev">›</span></button>
+      ${photoSeg('take')}
       <div class="card">
         <div class="field"><label>${t('Purpose')}</label><div class="chips">${PURPOSES.map(([k, l]) => `<button class="chip ${U.purpose === k ? 'on' : ''}" data-pu="${k}">${t(l)}</button>`).join('')}</div></div>
         ${U.purpose === 'closeout' ? `<div class="field"><label>${t('Closeout item')}</label><select class="input" id="item">${items.map(i => `<option ${U.item === i ? 'selected' : ''}>${esc(i)}</option>`).join('')}</select></div>` : ''}
@@ -958,10 +1151,10 @@
       <p class="small muted" id="mdesc"></p>
       <label class="drop" for="xf">${I.upload}<div><b>${t('Choose XER file')}</b></div><div class="small muted" id="xhint"></div></label>
       <input type="file" id="xf" accept=".xer" class="hidden"></div><div id="xr"></div>
-      <div class="section-h" style="margin-top:22px"><h2>${t('Issued reports – separate from P6')}</h2></div>
+      <div id="dashbox"><div class="section-h" style="margin-top:22px"><h2>${t('Issued reports – separate from P6')}</h2></div>
       <div class="card"><h2 style="margin-top:0">${t('Overview – issued reports')}</h2><p class="small muted" style="margin-top:0">${t('Upload the Progress Dashboard workbook after "Save to log". Every row of its Log sheet becomes an issued report in the app (existing dates are updated).')}</p>
       <label class="drop" for="df">${I.upload}<div><b>${t('Choose Progress Dashboard (.xlsm)')}</b></div><div class="small muted">P241 - Al Sader Mosque - Progress Dashboard.xlsm</div></label>
-      <input type="file" id="df" accept=".xlsm,.xlsx" class="hidden"><div id="dr"></div></div>`, { back: true });
+      <input type="file" id="df" accept=".xlsm,.xlsx" class="hidden"><div id="dr"></div></div></div>`, { back: true });
     $('#df').onchange = async e => {
       const file = e.target.files[0]; if (!file) return;
       $('#dr').innerHTML = `<p class="muted">${t('Reading…')}</p>`;
@@ -995,7 +1188,7 @@
     $('#pst').innerHTML = st.activities ? t('Loaded: {n} activities · data date {d}', { n: st.activities, d: fmt(st.dataDate) }) : `<b class="err">${t('No programme loaded yet – load the baseline first.')}</b>`;
     const setMode = m => { mode = m; $$('[data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === m));
       $('#mdesc').textContent = m === 'baseline' ? t('Baseline: activity list, baseline dates, calendars, trades and equipment, logic. Use once per project, or for a new approved baseline revision.') : t('P6 update: actual start/finish, remaining duration and status from the latest updated P6 programme. Baseline dates are never changed.');
-      $('#xhint').textContent = m === 'baseline' ? t('e.g. {f}', { f: 'P241 - Al Sader Mosque - Baseline Programme Rev.01.xer' }) : t('The latest P6 update XER, e.g. {f}', { f: 'Al Sader Mosque - Updated Programme - <cut-off date>.xer' }); $('#xr').innerHTML = ''; $('#xf').value = ''; };
+      $('#xhint').textContent = m === 'baseline' ? t('e.g. {f}', { f: 'P241 - Al Sader Mosque - Baseline Programme Rev.01.xer' }) : t('The latest P6 update XER, e.g. {f}', { f: 'Al Sader Mosque - Updated Programme - <cut-off date>.xer' }); $('#xr').innerHTML = ''; $('#xf').value = ''; $('#dashbox').classList.toggle('hidden', m === 'baseline'); };
     $$('[data-m]').forEach(b => b.onclick = () => setMode(b.dataset.m)); setMode(mode);
     $('#xf').onchange = async e => {
       const file = e.target.files[0]; if (!file) return;
@@ -1045,7 +1238,7 @@
 
   // ------------------------------------------------------------ ROUTER / BOOT
   const routes = { '#/home': renderHome, '#/progress': renderProgress, '#/daily': renderDaily, '#/photos': renderPhotos, '#/account': renderAccount,
-    '#/settings': renderSettings, '#/overview': renderOverview, '#/reports': renderReports, '#/project': renderProject, '#/payments': renderPayments, '#/gallery': renderGallery, '#/reportphotos': renderReportPhotos, '#/safety': renderSafety, '#/admin/import': renderImport, '#/admin/users': renderUsers };
+    '#/settings': renderSettings, '#/overview': renderOverview, '#/reports': renderReports, '#/compare': renderCompare, '#/project': renderProject, '#/payments': renderPayments, '#/gallery': renderGallery, '#/reportphotos': renderReportPhotos, '#/safety': renderSafety, '#/admin/import': renderImport, '#/admin/users': renderUsers };
   async function route() {
     $$('.sheet-bg').forEach(x => x.remove());
     if (!S.me) return;
