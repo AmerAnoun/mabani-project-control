@@ -360,12 +360,19 @@
         <input type="file" id="ff" accept=".xlsx,.xlsm" class="hidden"><div id="fr"></div></div>` : ''}
       <div class="card"><div class="ov-h">${t('Latest finance update')}</div>
         ${last ? `<div class="small muted" style="margin-bottom:8px">${t('As of')} ${fmt(last.as_of)} · ${t('uploaded')} ${fmt(String(last.uploaded_at).slice(0, 10))} · <span dir="ltr">${esc(last.file_name || '')}</span></div>${finTable(last.summary)}
-          ${canDl ? `<button class="btn block" id="dl" style="margin-top:14px">${t('Download for dashboard')}</button><p class="small muted">${t('Save it in the project report folder, then click "5. Get commercial from app" in the Progress Dashboard.')}</p>` : ''}`
+          ${canDl ? `<button class="btn block" id="dl" style="margin-top:14px">${t('Download for dashboard')}</button><p class="small muted">${t('Save it in "7- Finance Updates" (next to the Progress Dashboard), then click "5. Get commercial from app" in the dashboard.')}</p>` : ''}`
         : `<p class="muted">${t('No finance update uploaded yet.')}</p>`}</div>`, { back: true });
     if (canDl) $('#dl').onclick = async () => {
-      try { const blob = await api.financeFile(last.file_path); const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-        a.download = `${S.project.code} - Finance Update - ${last.as_of || 'latest'}.xlsx`; document.body.appendChild(a); a.click(); a.remove(); }
-      catch (err) { toast(err.message, true); }
+      const name = `${S.project.code} - Finance Update - ${last.as_of || 'latest'}.xlsx`;
+      try {
+        const blob = await api.financeFile(last.file_path);
+        if (window.showSaveFilePicker) {   // Chrome / Edge on the laptop: Save dialog that remembers the last folder (7- Finance Updates)
+          let h; try { h = await window.showSaveFilePicker({ id: 'pmcs-finance', suggestedName: name, types: [{ description: 'Excel workbook', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }] }); }
+          catch (e) { if (e.name === 'AbortError') return; throw e; }
+          const w = await h.createWritable(); await w.write(blob); await w.close(); toast(t('Saved')); return;
+        }
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      } catch (err) { toast(err.message, true); }
     };
     if (canUp) $('#ff').onchange = async e => {
       const file = e.target.files[0]; if (!file) return;
@@ -684,11 +691,13 @@
   async function renderImport() {
     if (!isAdmin()) return renderHome();
     shell('Programme (P6 import)', `
+      <div class="section-h"><h2>${t('P6 programme (XER)')}</h2></div>
       <div class="card"><h2 style="margin-top:0">${t('P6 programme')}</h2><div id="pst" class="small muted">${t('Loading…')}</div>
-      <div class="seg" style="margin:12px 0"><button class="chip on" data-m="update">${t('Status update (WR)')}</button><button class="chip" data-m="baseline">${t('Baseline programme')}</button></div>
+      <div class="seg" style="margin:12px 0"><button class="chip on" data-m="update">${t('P6 update')}</button><button class="chip" data-m="baseline">${t('Baseline programme')}</button></div>
       <p class="small muted" id="mdesc"></p>
       <label class="drop" for="xf">${I.upload}<div><b>${t('Choose XER file')}</b></div><div class="small muted" id="xhint"></div></label>
       <input type="file" id="xf" accept=".xer" class="hidden"></div><div id="xr"></div>
+      <div class="section-h" style="margin-top:22px"><h2>${t('Issued reports – separate from P6')}</h2></div>
       <div class="card"><h2 style="margin-top:0">${t('Overview – issued reports')}</h2><p class="small muted" style="margin-top:0">${t('Upload the Progress Dashboard workbook after "Save to log". Every row of its Log sheet becomes an issued report in the app (existing dates are updated).')}</p>
       <label class="drop" for="df">${I.upload}<div><b>${t('Choose Progress Dashboard (.xlsm)')}</b></div><div class="small muted">P241 - Al Sader Mosque - Progress Dashboard.xlsm</div></label>
       <input type="file" id="df" accept=".xlsm,.xlsx" class="hidden"><div id="dr"></div></div>`, { back: true });
@@ -714,8 +723,8 @@
     let mode = st.activities ? 'update' : 'baseline';
     $('#pst').innerHTML = st.activities ? t('Loaded: {n} activities · data date {d}', { n: st.activities, d: fmt(st.dataDate) }) : `<b class="err">${t('No programme loaded yet – load the baseline first.')}</b>`;
     const setMode = m => { mode = m; $$('[data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === m));
-      $('#mdesc').textContent = m === 'baseline' ? t('Baseline: activity list, baseline dates, calendars, trades and equipment, logic. Use once per project, or for a new approved baseline revision.') : t('Status update: actual start/finish, remaining duration and status only. Baseline dates are never changed.');
-      $('#xhint').textContent = m === 'baseline' ? 'P241 - Al Sader Mosque - Baseline Programme Rev.01.xer' : 'Al Sader Mosque - Updated Programme - 06-Dec-26.xer'; $('#xr').innerHTML = ''; $('#xf').value = ''; };
+      $('#mdesc').textContent = m === 'baseline' ? t('Baseline: activity list, baseline dates, calendars, trades and equipment, logic. Use once per project, or for a new approved baseline revision.') : t('P6 update: actual start/finish, remaining duration and status from the latest updated P6 programme. Baseline dates are never changed.');
+      $('#xhint').textContent = m === 'baseline' ? t('e.g. {f}', { f: 'P241 - Al Sader Mosque - Baseline Programme Rev.01.xer' }) : t('The latest P6 update XER, e.g. {f}', { f: 'Al Sader Mosque - Updated Programme - <cut-off date>.xer' }); $('#xr').innerHTML = ''; $('#xf').value = ''; };
     $$('[data-m]').forEach(b => b.onclick = () => setMode(b.dataset.m)); setMode(mode);
     $('#xf').onchange = async e => {
       const file = e.target.files[0]; if (!file) return;
@@ -725,7 +734,7 @@
       let warn = prog.projectCode && !prog.projectCode.startsWith(S.project.code) ? `<p class="err">P6 project code "${esc(prog.projectCode)}" does not start with ${esc(S.project.code)} – check you chose the right file.</p>` : '';
       let upd = null;
       if (mode === 'baseline') {
-        if (withActual > prog.activities.length * 0.05) warn += `<p class="err">${t('{n} activities have actual dates – this looks like a status update, not a baseline.', { n: withActual })}</p>`;
+        if (withActual > prog.activities.length * 0.05) warn += `<p class="err">${t('{n} activities have actual dates – this looks like a P6 update, not a baseline.', { n: withActual })}</p>`;
         if (st.activities) warn += `<p class="err">${t('A programme is already loaded. Loading a baseline replaces the baseline dates of all activities.')}</p>`;
       } else {
         if (!st.activities) { $('#xr').innerHTML = `<div class="card"><p class="err">${t('Load the baseline programme first.')}</p></div>`; return; }
@@ -740,10 +749,10 @@
         const cnt = s2 => prog.activities.filter(a => a.status === s2).length;
         $('#xr').innerHTML = `<div class="card" dir="ltr"><h2>${esc(file.name)}</h2>${warn}<div class="kv" style="margin-top:10px"><span>P6 project</span><b>${esc(prog.projectCode || '–')}</b><span>Data date</span><b>${fmt(prog.dataDate)}</b>
           <span>Complete</span><b>${cnt('Complete')}</b><span>In progress</span><b>${cnt('In Progress')}</b><span>Not started</span><b>${cnt('Not Started')}</b><span>Matched IDs</span><b>${upd.matched}</b><span>Unmatched IDs</span><b>${upd.unmatched.length}</b></div>
-          <button class="btn block" id="load" style="margin-top:16px">${t('Load status update')}</button><p class="small muted" id="step"></p></div>`;
+          <button class="btn block" id="load" style="margin-top:16px">${t('Load P6 update')}</button><p class="small muted" id="step"></p></div>`;
         $('#load').onclick = async () => {
           $('#load').disabled = true;
-          try { const r = await api.importProgramme(S.project.id, prog, s2 => $('#step').textContent = s2 + '…', 'update'); $('#step').textContent = t('{n} activities updated.', { n: r.updated }); S.acts = null; toast(t('Status update loaded')); }
+          try { const r = await api.importProgramme(S.project.id, prog, s2 => $('#step').textContent = s2 + '…', 'update'); $('#step').textContent = t('{n} activities updated.', { n: r.updated }); S.acts = null; toast(t('P6 update loaded')); }
           catch (err) { toast(err.message, true); $('#load').disabled = false; }
         };
         return;
