@@ -103,7 +103,27 @@
       async createUser(profile, email, access) { return fn({ action: 'create', mode: CFG.emailEnabled ? 'invite' : 'temp', email, profile, access, redirectTo: location.origin + location.pathname }); },
       async updateUser(id, profile, access) { return fn({ action: 'update', id, profile, access }); },
       async resetUserPassword(id) { return fn({ action: 'reset_password', id }); },
-      async importProgramme(pid, prog, onStep) {
+      async programmeStatus(pid) {
+        const { count } = await sb.from('activities').select('id', { count: 'exact', head: true }).eq('project_id', pid);
+        const p = chk(await sb.from('projects').select('data_date').eq('id', pid).single());
+        return { activities: count || 0, dataDate: p.data_date };
+      },
+      async activityIds(pid) {
+        const out = []; for (let from = 0; ; from += 1000) { const r = chk(await sb.from('activities').select('activity_id').eq('project_id', pid).range(from, from + 999)); out.push(...r.map(x => x.activity_id)); if (r.length < 1000) break; }
+        return out;
+      },
+      // mode 'baseline': whole programme (dates, calendars, resources, logic). mode 'update': status only – baseline dates are never touched.
+      async importProgramme(pid, prog, onStep, mode = 'baseline') {
+        if (mode === 'update') {
+          const have = new Set(await this.activityIds(pid));
+          const rows = prog.activities.filter(a => have.has(a.activity_id)).map(a => ({ project_id: pid, activity_id: a.activity_id, name: a.name, status: a.status, act_start: a.act_start, act_finish: a.act_finish, rem_dur: a.rem_dur }));
+          for (let i = 0; i < rows.length; i += 400) {
+            onStep?.(`Status ${Math.min(i + 400, rows.length)} / ${rows.length}`);
+            chk(await sb.from('activities').upsert(rows.slice(i, i + 400), { onConflict: 'project_id,activity_id' }));
+          }
+          chk(await sb.from('projects').update({ data_date: prog.dataDate }).eq('id', pid));
+          return { updated: rows.length };
+        }
         onStep?.('Calendars');
         const cals = chk(await sb.from('calendars').upsert(prog.calendars.map(c => ({ project_id: pid, ...c })), { onConflict: 'project_id,p6_id' }).select('id,p6_id'));
         const calId = Object.fromEntries(cals.map(c => [c.p6_id, c.id]));
@@ -119,7 +139,19 @@
           onStep?.(`Logic links ${Math.min(i + 800, prog.links.length)} / ${prog.links.length}`);
           chk(await sb.from('activity_links').upsert(prog.links.slice(i, i + 800).map(l => ({ project_id: pid, ...l })), { onConflict: 'project_id,activity_id,pred_id' }));
         }
-      }
+        return { loaded: rows.length };
+      },
+      async terms(pid) { return chk(await sb.from('project_terms').select('*').eq('project_id', pid).maybeSingle()); },
+      async team(pid) { return chk(await sb.rpc('project_team', { p: pid })); },
+      async financeLatest(pid) { return chk(await sb.from('finance_updates').select('*').eq('project_id', pid).order('uploaded_at', { ascending: false }).limit(1)).at(0) || null; },
+      async saveFinance(pid, file, parsed) {
+        const safe = file.name.replace(/[^A-Za-z0-9._ -]/g, '_');
+        const path = `${pid}/${new Date().toISOString().replace(/[:.]/g, '-')}_${safe}`;
+        const up = await sb.storage.from('finance').upload(path, file, { contentType: file.type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        if (up.error) throw new Error(up.error.message);
+        return chk(await sb.from('finance_updates').insert({ project_id: pid, as_of: parsed.asOf, file_path: path, file_name: file.name, summary: parsed.summary, register: parsed.register, variations: parsed.variations }).select().single());
+      },
+      async financeFile(path) { const r = await sb.storage.from('finance').download(path); if (r.error) throw new Error(r.error.message); return r.data; },
     };
   }
 

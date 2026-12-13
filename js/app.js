@@ -27,6 +27,10 @@
     swap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg>',
     donut: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 3v5"/></svg>',
     rep: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6M9 18v-3M12 18v-6M15 18v-4"/></svg>',
+    info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>',
+    phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 5a2 2 0 0 1 2-2"/></svg>',
+    mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>',
+    pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>',
     chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>',
   };
   const PERM_LABEL = { site_progress: 'Site progress', view_progress: 'View construction progress', daily: 'Daily manpower & equipment', photos: 'Site photos', delivery_notes: 'Delivery notes',
@@ -58,18 +62,18 @@
 
   // Bottom tabs per role (agreed 13-Dec-2026): Overview always in the middle; Home also opens by tapping the logo.
   function tabList() {
-    const ov = ['#/overview', 'Overview', I.donut];
+    const ov = ['#/overview', 'Overview', I.donut], pj = ['#/project', 'Project', I.info];
     const seeProg = can('site_progress') || can('view_progress');
     let L, R;
-    if (can('site_progress') && !isAdmin()) {            // site team: work tabs around Overview
+    if (can('site_progress') && !isAdmin()) {            // site team: Progress · Daily · Overview · Photos · Project
       L = [['#/progress', 'Progress', I.prog]]; if (can('daily')) L.push(['#/daily', 'Daily', I.crew]);
-      R = []; if (can('photos')) R.push(['#/photos', 'Photos', I.cam]); R.push(['#/account', 'Account', I.user]);
-      if (L.length > R.length) R.unshift(['#/home', 'Home', I.home]); else if (R.length > L.length) L.unshift(['#/home', 'Home', I.home]);
-    } else if (seeProg || can('view_reports')) {          // administrator and management
-      L = [['#/home', 'Home', I.home]]; if (seeProg) L.push(['#/progress', 'Progress', I.prog]);
-      R = []; if (can('view_reports')) R.push(['#/reports', 'Reports', I.rep]); R.push(['#/account', 'Account', I.user]);
-    } else {                                              // document control, procurement, finance
-      L = [['#/home', 'Home', I.home]]; R = [['#/account', 'Account', I.user]];
+      R = []; if (can('photos')) R.push(['#/photos', 'Photos', I.cam]); R.push(pj);
+      while (L.length < R.length) L.unshift(['#/home', 'Home', I.home]);
+      while (R.length < L.length) R.push(['#/account', 'Account', I.user]);
+    } else if (seeProg) {                                 // administrator and management: Home · Progress · Overview · Project · Account
+      L = [['#/home', 'Home', I.home], ['#/progress', 'Progress', I.prog]]; R = [pj, ['#/account', 'Account', I.user]];
+    } else {                                              // document control, procurement, finance: Home · Overview · Project
+      L = [['#/home', 'Home', I.home]]; R = [pj];
     }
     return [...L, ov, ...R];
   }
@@ -83,6 +87,7 @@
       <header class="topbar">
         <div class="brand" onclick="location.hash='#/home'" role="link" title="${t('Home')}">${logo()}<div class="co">${t('Rapid Building General Contracting (Mabani) L.L.C.')}</div></div>
         ${api.mode === 'demo' ? '<span class="demo-flag">DEMO</span>' : ''}
+        <button class="me-btn" onclick="location.hash='#/account'" aria-label="${t('Account')}" title="${t('Account')}">${I.user}</button>
         ${S.project ? `<button class="proj ${multi ? 'multi' : ''}" ${multi ? 'id="projsw"' : 'disabled'}><b>${esc(S.project.code)}</b><span>${esc((S.project.name || '').split(' with ')[0])}</span>${multi ? I.swap : ''}</button>` : ''}
       </header>
       ${title ? `<div class="subbar"><div class="row">${opts.back ? `<button class="back" onclick="history.back()">${I.chev}</button>` : ''}<h1>${t(title)}</h1>${opts.right || ''}</div></div>` : ''}
@@ -190,7 +195,7 @@
     if (can('delivery_notes')) tiles.push([null, I.truck, 'Delivery notes', ns('Next stage')]);
     if (can('submittal_upload')) tiles.push([null, I.doc, 'Submittal log', ns('Next stage')]);
     if (can('po_dates')) tiles.push([null, I.cart, 'PO dates', ns('Next stage')]);
-    if (can('payments')) tiles.push([null, I.money, 'Payments', ns('Next stage')]);
+    if (can('payments') || isAdmin()) tiles.push(['#/payments', I.money, 'Payments', ns(can('payments') && !isAdmin() ? 'Upload finance file' : 'Finance updates')]);
     if (can('review')) tiles.push([null, I.check, 'Review & approve', ns('Next stage')]);
     tiles.push(['#/overview', I.donut, 'Project overview', ns('Latest issued update')]);
     if (can('view_reports')) tiles.push(['#/reports', I.rep, 'Issued reports', ns('Weekly and monthly')]);
@@ -232,8 +237,8 @@
     const slip = d.slippage;
     const slipTxt = slip === null || slip === undefined ? '–' : slip > 0 ? t('{n} days late', { n: slip }) : slip < 0 ? t('{n} days ahead', { n: -slip }) : t('On time');
     const slipCls = slip > 0 ? 'bad' : slip < 0 ? 'good' : '';
-    let elapsed = null;
-    if (d.commencement && d.completion) { const tot = daysBetween(d.commencement, d.completion) + 1, el = daysBetween(d.commencement, pick.data_date) + 1; elapsed = Math.max(0, Math.min(1, el / tot)); }
+    let elapsed = null, elDays = null, totDays = null;
+    if (d.commencement && d.completion) { totDays = daysBetween(d.commencement, d.completion) + 1; elDays = Math.max(0, Math.min(totDays, daysBetween(d.commencement, pick.data_date) + 1)); elapsed = elDays / totDays; }
     const mp = d.manpower || {};
     const pk = (d.packages || []);
     const msCls = st => /achieved late/i.test(st) ? 'ms-amber' : /achieved/i.test(st) ? 'ms-green' : /risk|late|delay/i.test(st) ? 'ms-red' : 'ms-blue';
@@ -241,7 +246,7 @@
     const next = ms.find(m => !/achieved/i.test(m.status || ''));
     const label = pick.report_type === 'Monthly' ? t('Monthly report {n}', { n: String(pick.report_no ?? '').padStart(2, '0') }) : t('Weekly report {n}', { n: String(pick.report_no ?? '').padStart(2, '0') });
     shell('Overview', `
-      <div class="ov-sub">${esc(label)} · ${t('data date')} ${fmt(pick.data_date)}${sameDay ? ` · <a href="#/overview">${t('latest')}</a>` : ''}</div>
+      <div class="ov-sub">${esc(label)} · ${t('data date')} ${fmt(pick.data_date)}${sameDay ? ` · <a href="#/overview">${t('latest')}</a>` : ''}${can('view_reports') ? ` · <a href="#/reports">${t('All issued reports')}</a>` : ''}</div>
       <div class="card ov-main">${ring(d.planned, d.actual)}
         <div class="kv2">
           <span><i class="dot pl"></i>${t('Planned')}</span><b>${pctTxt(d.planned)}</b>
@@ -253,7 +258,7 @@
       <div class="ov-grid">
         <div class="card kpi"><div class="l">${t('Forecast completion')}</div><div class="v">${fmt(d.forecast)}</div><div class="s">${t('Contract')} ${fmt(d.completion)}</div></div>
         <div class="card kpi ${slipCls}"><div class="l">${t('Slippage')}</div><div class="v">${slipTxt}</div><div class="s">${t('vs contract completion')}</div></div>
-        <div class="card kpi"><div class="l">${t('Time elapsed')}</div><div class="v">${elapsed === null ? '–' : pctTxt(elapsed, 0)}</div><div class="bar"><i style="width:${Math.round((elapsed || 0) * 100)}%;background:var(--slate)"></i></div></div>
+        <div class="card kpi"><div class="l">${t('Time elapsed')}</div><div class="v">${elapsed === null ? '–' : pctTxt(elapsed, 0)}</div><div class="s">${elDays === null ? '' : t('{a} of {b} days', { a: ltr(elDays), b: ltr(totDays) })}</div><div class="bar"><i style="width:${Math.round((elapsed || 0) * 100)}%;background:var(--slate)"></i></div></div>
         <div class="card kpi"><div class="l">${t('Manpower (avg/day)')}</div><div class="v">${mp.actual ?? '–'}</div><div class="s">${t('Planned')} ${mp.planned ?? '–'}</div></div>
       </div>
       ${pk.length ? `<div class="card"><div class="ov-h">${t('Work packages')} <span class="muted small">${t('planned / actual')}</span></div>
@@ -269,7 +274,12 @@
         <span>${t('Certified to date')}</span><b>${aed(com.certified)}</b>
         <span>${t('Paid to date')}</span><b>${aed(com.paid)}</b>
         <span>${t('Approved variations')}</span><b><span dir="ltr">${(com.vo_approved_no || 0)} · ${aed(com.vo_approved_value)}</span></b>
-        <span>${t('Pending variations')}</span><b><span dir="ltr">${(com.vo_pending_no || 0)} · ${aed(com.vo_pending_value)}</span></b></div>
+        <span>${t('Pending variations')}</span><b><span dir="ltr">${(com.vo_pending_no || 0)} · ${aed(com.vo_pending_value)}</span></b>
+        ${com.contract_sum && com.advance_pct ? `<span>${t('Advance payment')} ${pctTxt(com.advance_pct, 0)}</span><b>${aed(com.contract_sum * com.advance_pct)}</b>
+        <span>${t('Advance recovered')}</span><b>${aed(com.advance_recovered || 0)}</b>
+        <span>${t('Advance outstanding')}</span><b>${aed(Math.max(com.contract_sum * com.advance_pct - (com.advance_recovered || 0), 0))}</b>` : ''}
+        ${com.retention_pct ? `<span>${t('Retention held')} ${pctTxt(com.retention_pct, 0)}</span><b>${aed(com.retention_held || 0)}</b>` : ''}</div>
+        ${com.contract_sum && com.advance_pct ? `<div class="small muted" style="margin-top:8px">${t('Advance recovered')} ${pctTxt((com.advance_recovered || 0) / (com.contract_sum * com.advance_pct), 0)}</div><div class="pb"><i class="a" style="width:${Math.round(Math.min(1, (com.advance_recovered || 0) / (com.contract_sum * com.advance_pct)) * 100)}%;height:100%;top:0"></i></div>` : ''}
         ${com.contract_sum ? `<div class="pb" style="margin-top:10px"><i class="p" style="width:${Math.round((com.certified || 0) / com.contract_sum * 100)}%"></i><i class="a" style="width:${Math.round((com.paid || 0) / com.contract_sum * 100)}%"></i></div>
         <div class="small muted" style="margin-top:4px">${t('Certified')} ${pctTxt((com.certified || 0) / com.contract_sum, 0)} · ${t('Paid')} ${pctTxt((com.paid || 0) / com.contract_sum, 0)}</div>` : ''}</div>` : ''}
       ${(d.issues || []).length ? `<div class="card"><div class="ov-h">${t('Key issues')}</div><ul class="ov-ul" dir="ltr">${d.issues.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
@@ -285,8 +295,95 @@
     const nm = r => r.report_type === 'Monthly' ? t('Monthly report {n}', { n: String(r.report_no ?? '').padStart(2, '0') }) : t('Weekly report {n}', { n: String(r.report_no ?? '').padStart(2, '0') });
     const row = r => `<div class="item" data-r="${r.id}" style="cursor:pointer"><div class="main"><div class="nm">${nm(r)}</div><div class="meta">${t('data date')} ${fmt(r.data_date)}</div></div>
       <div class="rnums"><span dir="ltr">${pctTxt(r.data.planned)} / ${pctTxt(r.data.actual)}</span><div class="small muted">${t('planned / actual')}</div></div></div>`;
-    shell('Issued reports', reps.length ? `<div class="list">${reps.map(row).join('')}</div>` : `<div class="empty">${t('No issued report yet.')}</div>`);
+    shell('Issued reports', reps.length ? `<div class="list">${reps.map(row).join('')}</div>` : `<div class="empty">${t('No issued report yet.')}</div>`, { back: true });
     $$('[data-r]').forEach(el => el.onclick = () => { location.hash = '#/overview?id=' + el.dataset.r; });
+  }
+
+  // ------------------------------------------------------------ PROJECT (general information, everyone)
+  async function renderProject() {
+    shell('Project', `<div class="empty">${t('Loading…')}</div>`);
+    const p = S.project, inf = p.info || {};
+    const seeAmt = can('view_commercial') || can('payments');
+    const [terms, team] = await Promise.all([seeAmt ? api.terms(p.id).catch(() => null) : null, api.team(p.id).catch(() => [])]);
+    const tel = n => 'tel:' + String(n || '').replace(/[^\d+]/g, '');
+    let dayTxt = '', pc = 0;
+    if (p.commencement && p.completion) {
+      const tot = daysBetween(p.commencement, p.completion) + 1, el = Math.max(0, Math.min(tot, daysBetween(p.commencement, today()) + 1));
+      pc = el / tot; dayTxt = t('Today: day {a} of {b}', { a: ltr(el), b: ltr(tot) });
+    }
+    const revised = p.completion && inf.eot_days ? addDays(p.completion, inf.eot_days) : p.completion;
+    const person = (name, sub, phone, email) => `<div class="pp"><div><b>${esc(name)}</b><div class="small muted">${esc(sub)}</div></div><div class="acts">
+      ${phone ? `<a class="ib" href="${tel(phone)}" aria-label="${t('Call')}">${I.phone}</a>` : ''}${email ? `<a class="ib" href="mailto:${esc(email)}" aria-label="${t('Email')}">${I.mail}</a>` : ''}</div></div>`;
+    shell('Project', `
+      <div class="pj-hero"><div class="code">${esc(p.code)}</div><div class="ttl">${esc(inf.title || p.name)}</div>
+        ${inf.location ? `<div class="loc">${I.pin}<span>${esc(inf.location)}</span></div>` : ''}
+        <div class="tags">${(inf.tags || []).map(x => `<span>${esc(x)}</span>`).join('')}</div></div>
+      ${inf.description ? `<div class="card"><div class="ov-h">${t('About the project')}</div><p class="pj-desc" dir="ltr">${esc(inf.description)}</p>
+        ${(inf.facts || []).length ? `<div class="facts">${inf.facts.map(f => `<div><b>${esc(f.v)}</b><span>${esc(t(f.l))}</span></div>`).join('')}</div>` : ''}</div>` : ''}
+      <div class="card"><div class="ov-h">${t('Key dates')}</div>
+        <div class="kd"><span>${t('Commencement')}</span><span>${t('Completion')}</span><b>${fmt(p.commencement)}</b><b>${fmt(p.completion)}</b></div>
+        <div class="bar" style="margin:8px 0 4px"><i style="width:${Math.round(pc * 100)}%;background:var(--slate)"></i></div>
+        <div class="kd small muted"><span>${dayTxt}</span><span>${inf.duration_months ? t('{n} months', { n: inf.duration_months }) : ''}</span></div>
+        <div class="kv" style="margin-top:10px"><span>${t('Approved EOT')}</span><b>${t('{n} days', { n: inf.eot_days || 0 })}</b>
+          <span>${t('Revised completion')}</span><b>${fmt(revised)}</b>${inf.baseline ? `<span>${t('Baseline')}</span><b>${esc(inf.baseline)}</b>` : ''}</div></div>
+      <div class="card"><div class="ov-h">${t('Contract')}</div><div class="kv">
+        ${inf.contract_no ? `<span>${t('Contract No.')}</span><b dir="ltr">${esc(inf.contract_no)}</b>` : ''}
+        ${inf.form_of_contract ? `<span>${t('Form of contract')}</span><b>${esc(inf.form_of_contract)}</b>` : ''}
+        ${terms ? `<span>${t('Contract sum')}</span><b>${aed(terms.contract_sum)} <span class="small muted">${t('excl. VAT')}</span></b>
+          <span>${t('Advance payment')}</span><b>${pctTxt(terms.advance_pct, 0)} · ${aed((terms.contract_sum || 0) * (terms.advance_pct || 0))}</b>
+          <span>${t('Retention')}</span><b>${pctTxt(terms.retention_pct, 0)}</b>` : ''}</div></div>
+      <div class="card"><div class="ov-h">${t('Parties')}</div>
+        ${inf.employer ? `<div class="party">${inf.employer_logo ? `<img src="${esc(inf.employer_logo)}" alt="">` : ''}<div><div class="small muted">${t('Employer')}</div><b>${esc(inf.employer)}</b></div></div>` : ''}
+        ${inf.consultant ? `<div class="party">${inf.consultant_logo ? `<img src="${esc(inf.consultant_logo)}" alt="">` : ''}<div><div class="small muted">${t('Consultant (Engineer)')}</div><b>${esc(inf.consultant)}</b></div></div>` : ''}
+        <div class="party"><img src="img/logo-dark.svg" alt="" style="padding:6px"><div><div class="small muted">${t('Contractor')}</div><b>${esc(inf.contractor || 'Rapid Building General Contracting (Mabani) L.L.C.')}</b></div></div></div>
+      ${(inf.contacts || []).length ? `<div class="card"><div class="ov-h">${t('Consultant contact')}</div>${inf.contacts.map(c => person(c.name, c.title + ' · ' + c.company, c.phone, c.email)).join('')}</div>` : ''}
+      ${team.length ? `<div class="card"><div class="ov-h">${t('Project team')}</div>${team.map(m => person(m.name, t(m.role), m.mobile, m.email)).join('')}</div>` : ''}
+      ${inf.map_url ? `<a class="card maplink" href="${esc(inf.map_url)}" target="_blank" rel="noopener">${I.pin}<span>${t('Site location')}</span><b>${t('Open in Maps')} ›</b></a>` : ''}`);
+  }
+
+  // ------------------------------------------------------------ PAYMENTS (Finance Manager uploads the Finance Update workbook)
+  async function loadXLSX() { if (!window.XLSX) await new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'js/vendor/xlsx.mini.min.js'; sc.onload = ok; sc.onerror = () => no(new Error('Could not load the Excel reader.')); document.head.appendChild(sc); }); return window.XLSX; }
+  const FIN_ROWS = [['vo_approved_no', 'Approved variations – number', 'n'], ['vo_approved_value', 'Approved variations – value', 'a'], ['vo_pending_no', 'Pending variations – number', 'n'],
+    ['vo_pending_value', 'Pending variations – value', 'a'], ['ipc_no', 'Latest IPC No.', 'n'], ['certified', 'Certified to date', 'a'], ['paid', 'Paid to date', 'a'],
+    ['advance_pct', 'Advance payment %', 'p'], ['advance_recovered', 'Advance recovered to date', 'a'], ['retention_pct', 'Retention %', 'p'], ['retention_held', 'Retention held to date', 'a']];
+  const finVal = (v, k) => v === null || v === undefined ? '–' : k === 'a' ? aed(v) : k === 'p' ? pctTxt(v, 0) : ltr(String(v));
+  const finTable = sm => `<div class="kv">${FIN_ROWS.map(([key, label, k]) => `<span>${t(label)}</span><b>${finVal(sm[key], k)}</b>`).join('')}</div>`;
+  async function renderPayments() {
+    if (!can('payments') && !can('view_commercial') && !isAdmin()) return renderOverview();
+    shell('Payments', `<div class="empty">${t('Loading…')}</div>`, { back: true });
+    const last = await api.financeLatest(S.project.id);
+    const canUp = can('payments'), canDl = (isAdmin() || can('view_commercial')) && last?.file_path;
+    shell('Payments', `
+      ${canUp ? `<div class="card"><div class="ov-h">${t('Upload finance file')}</div>
+        <p class="small muted" style="margin-top:0">${t('Upload the updated Finance Update workbook (Excel). The app reads it – nothing to type.')}</p>
+        <label class="drop" for="ff">${I.upload}<div><b>${t('Choose Finance Update (.xlsx)')}</b></div><div class="small muted">${esc(S.project.code)} - Finance Update.xlsx</div></label>
+        <input type="file" id="ff" accept=".xlsx,.xlsm" class="hidden"><div id="fr"></div></div>` : ''}
+      <div class="card"><div class="ov-h">${t('Latest finance update')}</div>
+        ${last ? `<div class="small muted" style="margin-bottom:8px">${t('As of')} ${fmt(last.as_of)} · ${t('uploaded')} ${fmt(String(last.uploaded_at).slice(0, 10))} · <span dir="ltr">${esc(last.file_name || '')}</span></div>${finTable(last.summary)}
+          ${canDl ? `<button class="btn block" id="dl" style="margin-top:14px">${t('Download for dashboard')}</button><p class="small muted">${t('Save it in the project report folder, then click "5. Get commercial from app" in the Progress Dashboard.')}</p>` : ''}`
+        : `<p class="muted">${t('No finance update uploaded yet.')}</p>`}</div>`, { back: true });
+    if (canDl) $('#dl').onclick = async () => {
+      try { const blob = await api.financeFile(last.file_path); const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+        a.download = `${S.project.code} - Finance Update - ${last.as_of || 'latest'}.xlsx`; document.body.appendChild(a); a.click(); a.remove(); }
+      catch (err) { toast(err.message, true); }
+    };
+    if (canUp) $('#ff').onchange = async e => {
+      const file = e.target.files[0]; if (!file) return;
+      $('#fr').innerHTML = `<p class="muted">${t('Reading…')}</p>`;
+      try {
+        const XLSX = await loadXLSX();
+        const parsed = window.Finance.read(XLSX, XLSX.read(await file.arrayBuffer(), { type: 'array' }));
+        if (!parsed.asOf) throw new Error(t('Enter the "Update as of" date in the Summary sheet (cell B5), save, and upload again.'));
+        if (last?.as_of && parsed.asOf < last.as_of) throw new Error(t('This file is older than the last update ({d}).', { d: last.as_of }));
+        $('#fr').innerHTML = `<div class="small muted" style="margin:10px 0 6px">${t('As of')} ${fmt(parsed.asOf)} · ${t('{n} payments in the register', { n: parsed.register.length })}</div>${finTable(parsed.summary)}
+          <button class="btn block" id="fconf" style="margin-top:14px">${t('Confirm and submit')}</button>`;
+        $('#fconf').onclick = async () => {
+          $('#fconf').disabled = true;
+          try { await api.saveFinance(S.project.id, file, parsed); toast(t('Finance update submitted')); renderPayments(); }
+          catch (err) { $('#fconf').disabled = false; toast(err.message, true); }
+        };
+      } catch (err) { $('#fr').innerHTML = `<p class="err">${esc(err.message)}</p>`; }
+    };
   }
 
   // ------------------------------------------------------------ PROGRESS
@@ -587,8 +684,10 @@
   async function renderImport() {
     if (!isAdmin()) return renderHome();
     shell('Programme (P6 import)', `
-      <div class="card"><p style="margin-top:0">Load the programme from a P6 XER export. Activities, calendars (with holidays), activity codes, resources and logic links are read. Actual dates already in the app are only replaced by an approved update.</p>
-      <label class="drop" for="xf">${I.upload}<div><b>${t('Choose XER file')}</b></div><div class="small muted">e.g. P241 - Al Sader Mosque - Baseline Programme Rev.01.xer</div></label>
+      <div class="card"><h2 style="margin-top:0">${t('P6 programme')}</h2><div id="pst" class="small muted">${t('Loading…')}</div>
+      <div class="seg" style="margin:12px 0"><button class="chip on" data-m="update">${t('Status update (WR)')}</button><button class="chip" data-m="baseline">${t('Baseline programme')}</button></div>
+      <p class="small muted" id="mdesc"></p>
+      <label class="drop" for="xf">${I.upload}<div><b>${t('Choose XER file')}</b></div><div class="small muted" id="xhint"></div></label>
       <input type="file" id="xf" accept=".xer" class="hidden"></div><div id="xr"></div>
       <div class="card"><h2 style="margin-top:0">${t('Overview – issued reports')}</h2><p class="small muted" style="margin-top:0">${t('Upload the Progress Dashboard workbook after "Save to log". Every row of its Log sheet becomes an issued report in the app (existing dates are updated).')}</p>
       <label class="drop" for="df">${I.upload}<div><b>${t('Choose Progress Dashboard (.xlsm)')}</b></div><div class="small muted">P241 - Al Sader Mosque - Progress Dashboard.xlsm</div></label>
@@ -611,11 +710,44 @@
         };
       } catch (err) { $('#dr').innerHTML = `<p class="err">${esc(err.message)}</p>`; }
     };
+    const st = await api.programmeStatus(S.project.id).catch(() => ({ activities: 0, dataDate: null }));
+    let mode = st.activities ? 'update' : 'baseline';
+    $('#pst').innerHTML = st.activities ? t('Loaded: {n} activities · data date {d}', { n: st.activities, d: fmt(st.dataDate) }) : `<b class="err">${t('No programme loaded yet – load the baseline first.')}</b>`;
+    const setMode = m => { mode = m; $$('[data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === m));
+      $('#mdesc').textContent = m === 'baseline' ? t('Baseline: activity list, baseline dates, calendars, trades and equipment, logic. Use once per project, or for a new approved baseline revision.') : t('Status update: actual start/finish, remaining duration and status only. Baseline dates are never changed.');
+      $('#xhint').textContent = m === 'baseline' ? 'P241 - Al Sader Mosque - Baseline Programme Rev.01.xer' : 'Al Sader Mosque - Updated Programme - 06-Dec-26.xer'; $('#xr').innerHTML = ''; $('#xf').value = ''; };
+    $$('[data-m]').forEach(b => b.onclick = () => setMode(b.dataset.m)); setMode(mode);
     $('#xf').onchange = async e => {
       const file = e.target.files[0]; if (!file) return;
       let prog; try { prog = window.XER.programmeFromXER(await file.text()); } catch (err) { return toast(err.message, true); }
       const byKind = {}; prog.activities.forEach(a => byKind[a.kind] = (byKind[a.kind] || 0) + 1);
-      const warn = prog.projectCode && !prog.projectCode.startsWith(S.project.code) ? `<p class="err">P6 project code "${esc(prog.projectCode)}" does not start with ${esc(S.project.code)} – check you chose the right file.</p>` : '';
+      const withActual = prog.activities.filter(a => a.act_start).length;
+      let warn = prog.projectCode && !prog.projectCode.startsWith(S.project.code) ? `<p class="err">P6 project code "${esc(prog.projectCode)}" does not start with ${esc(S.project.code)} – check you chose the right file.</p>` : '';
+      let upd = null;
+      if (mode === 'baseline') {
+        if (withActual > prog.activities.length * 0.05) warn += `<p class="err">${t('{n} activities have actual dates – this looks like a status update, not a baseline.', { n: withActual })}</p>`;
+        if (st.activities) warn += `<p class="err">${t('A programme is already loaded. Loading a baseline replaces the baseline dates of all activities.')}</p>`;
+      } else {
+        if (!st.activities) { $('#xr').innerHTML = `<div class="card"><p class="err">${t('Load the baseline programme first.')}</p></div>`; return; }
+        const have = new Set(await api.activityIds(S.project.id));
+        const unmatched = prog.activities.filter(a => !have.has(a.activity_id)).map(a => a.activity_id);
+        upd = { matched: prog.activities.length - unmatched.length, unmatched };
+        if (st.dataDate && prog.dataDate && prog.dataDate < st.dataDate) warn += `<p class="err">${t('Data date {a} is earlier than the one already loaded ({b}).', { a: fmt(prog.dataDate), b: fmt(st.dataDate) })}</p>`;
+        if (!withActual) warn += `<p class="err">${t('No activity has an actual date – this looks like a baseline, not an update.')}</p>`;
+        if (unmatched.length) warn += `<p class="err">${t('{n} activity IDs are not in the loaded baseline and will be skipped:', { n: unmatched.length })} <span dir="ltr">${esc(unmatched.slice(0, 15).join(', '))}${unmatched.length > 15 ? ' …' : ''}</span></p>`;
+      }
+      if (mode === 'update') {
+        const cnt = s2 => prog.activities.filter(a => a.status === s2).length;
+        $('#xr').innerHTML = `<div class="card" dir="ltr"><h2>${esc(file.name)}</h2>${warn}<div class="kv" style="margin-top:10px"><span>P6 project</span><b>${esc(prog.projectCode || '–')}</b><span>Data date</span><b>${fmt(prog.dataDate)}</b>
+          <span>Complete</span><b>${cnt('Complete')}</b><span>In progress</span><b>${cnt('In Progress')}</b><span>Not started</span><b>${cnt('Not Started')}</b><span>Matched IDs</span><b>${upd.matched}</b><span>Unmatched IDs</span><b>${upd.unmatched.length}</b></div>
+          <button class="btn block" id="load" style="margin-top:16px">${t('Load status update')}</button><p class="small muted" id="step"></p></div>`;
+        $('#load').onclick = async () => {
+          $('#load').disabled = true;
+          try { const r = await api.importProgramme(S.project.id, prog, s2 => $('#step').textContent = s2 + '…', 'update'); $('#step').textContent = t('{n} activities updated.', { n: r.updated }); S.acts = null; toast(t('Status update loaded')); }
+          catch (err) { toast(err.message, true); $('#load').disabled = false; }
+        };
+        return;
+      }
       $('#xr').innerHTML = `<div class="card" dir="ltr"><h2>${esc(file.name)}</h2>${warn}
         <div class="kv" style="margin-top:10px"><span>P6 project</span><b>${esc(prog.projectCode || '–')}</b><span>Data date</span><b>${fmt(prog.dataDate)}</b>
         <span>Activities</span><b>${prog.activities.length}</b><span>Calendars</span><b>${prog.calendars.map(c => `${esc(c.name)} (${c.holidays.length} holidays)`).join('<br>')}</b>
@@ -625,7 +757,7 @@
         <button class="btn block" id="load" style="margin-top:16px">${t('Load into {p}', { p: esc(S.project.code) })}</button><p class="small muted" id="step"></p></div>`;
       $('#load').onclick = async () => {
         $('#load').disabled = true;
-        try { await api.importProgramme(S.project.id, prog, s => $('#step').textContent = s + '…'); $('#step').textContent = 'Done.'; S.acts = null; S.res = null; toast(t('Programme loaded')); }
+        try { if (st.activities && !confirm(t('Replace the baseline dates of all activities?'))) { $('#load').disabled = false; return; } await api.importProgramme(S.project.id, prog, s => $('#step').textContent = s + '…', 'baseline'); $('#step').textContent = 'Done.'; S.acts = null; S.res = null; toast(t('Programme loaded')); }
         catch (err) { toast(err.message, true); $('#load').disabled = false; }
       };
     };
@@ -633,7 +765,7 @@
 
   // ------------------------------------------------------------ ROUTER / BOOT
   const routes = { '#/home': renderHome, '#/progress': renderProgress, '#/daily': renderDaily, '#/photos': renderPhotos, '#/account': renderAccount,
-    '#/settings': renderSettings, '#/overview': renderOverview, '#/reports': renderReports, '#/admin/import': renderImport, '#/admin/users': renderUsers };
+    '#/settings': renderSettings, '#/overview': renderOverview, '#/reports': renderReports, '#/project': renderProject, '#/payments': renderPayments, '#/admin/import': renderImport, '#/admin/users': renderUsers };
   async function route() {
     $$('.sheet-bg').forEach(x => x.remove());
     if (!S.me) return;
