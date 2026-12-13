@@ -225,28 +225,46 @@
   }
 
   function sCurve(plan, act, dd, mode) {
-    const W = 340, H = 190, L = 34, R = 8, T = 10, B = 26;
-    const t0 = new Date(plan[0][0] + 'T00:00:00').getTime(), tEnd = new Date(plan[plan.length - 1][0] + 'T00:00:00').getTime();
-    const tDD = new Date(dd + 'T00:00:00').getTime();
-    const t1 = mode === 'full' ? tEnd : Math.min(tEnd, tDD + 56 * 86400000);
-    const inR = p => { const x = new Date(p[0] + 'T00:00:00').getTime(); return x <= t1; };
-    const pl = plan.filter(inR), ymaxRaw = mode === 'full' ? 1 : Math.max(...pl.map(p => p[1]), ...act.map(a => a[1]), 0.01);
-    const step = ymaxRaw > 0.5 ? 0.2 : ymaxRaw > 0.2 ? 0.1 : ymaxRaw > 0.1 ? 0.05 : 0.02, ymax = Math.min(1, Math.ceil(ymaxRaw / step) * step);
-    const X = d => L + (new Date(d + 'T00:00:00').getTime() - t0) / (t1 - t0) * (W - L - R), Y = v => T + (1 - v / ymax) * (H - T - B);
-    const path = pts => pts.map((p, i) => (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join('');
+    const W = 340, H = 210, L = 30, R = 10, T = 22, B = 24;
+    const ms = d => new Date(d + 'T00:00:00').getTime();
+    const t0 = ms(plan[0][0]), tEnd = ms(plan[plan.length - 1][0]), tDD = ms(dd);
+    const t1 = mode === 'full' ? tEnd : Math.min(tEnd, tDD + 42 * 86400000);
+    const pl = plan.filter(p => ms(p[0]) <= t1);
+    const plAt = d => { let v = 0; for (const p of plan) { if (p[0] > d) break; v = p[1]; } return v; };
+    const ymaxRaw = mode === 'full' ? 1 : Math.max(...pl.map(p => p[1]), ...act.map(a => a[1]), 0.01) * 1.12;
+    const step = ymaxRaw > 0.5 ? 0.25 : ymaxRaw > 0.2 ? 0.1 : ymaxRaw > 0.08 ? 0.05 : 0.02, ymax = Math.min(1, Math.ceil(ymaxRaw / step) * step);
+    const X = d => L + (ms(d) - t0) / (t1 - t0) * (W - L - R), Y = v => T + (1 - v / ymax) * (H - T - B);
+    const line = pts => pts.map((p, i) => (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1)).join('');
+    const area = pts => pts.length ? line(pts) + `L${X(pts[pts.length - 1][0]).toFixed(1)} ${Y(0)}L${X(pts[0][0]).toFixed(1)} ${Y(0)}Z` : '';
     let grid = '';
-    for (let v = 0; v <= ymax + 1e-9; v += step) grid += `<line x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" class="g"/><text x="${L - 4}" y="${(Y(v) + 3).toFixed(1)}" text-anchor="end" class="ax">${Math.round(v * 100)}%</text>`;
+    for (let v = step; v <= ymax + 1e-9; v += step) grid += `<line x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" class="g"/><text x="${L - 5}" y="${(Y(v) + 3).toFixed(1)}" text-anchor="end" class="ax">${Math.round(v * 100)}%</text>`;
+    grid += `<line x1="${L}" x2="${W - R}" y1="${Y(0)}" y2="${Y(0)}" class="base"/>`;
     const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const d0 = new Date(t0), months = []; let m = new Date(d0.getFullYear(), d0.getMonth() + 1, 1);
+    const months = []; let m = new Date(new Date(t0).getFullYear(), new Date(t0).getMonth() + 1, 1);
     while (m.getTime() <= t1) { months.push(new Date(m)); m = new Date(m.getFullYear(), m.getMonth() + 1, 1); }
     const every = Math.ceil(months.length / 6);
-    const xl = months.map((mm, i) => { const iso = new Date(mm.getTime() - mm.getTimezoneOffset() * 60000).toISOString().slice(0, 10); const x = X(iso);
-      return `<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${H - B}" y2="${H - B + 3}" class="g"/>${i % every === 0 ? `<text x="${x.toFixed(1)}" y="${H - B + 14}" text-anchor="middle" class="ax">${MON[mm.getMonth()]}-${String(mm.getFullYear()).slice(2)}</text>` : ''}`; }).join('');
-    const xd = X(dd), last = act[act.length - 1];
-    return `<svg viewBox="0 0 ${W} ${H}" class="sc" role="img" aria-label="S-curve" direction="ltr">${grid}${xl}
-      <line x1="${xd.toFixed(1)}" x2="${xd.toFixed(1)}" y1="${T}" y2="${H - B}" class="dd"/>
-      <path d="${path(pl)}" class="pl"/>${act.length ? `<path d="${path(act)}" class="ac"/>${act.map(a => `<circle cx="${X(a[0]).toFixed(1)}" cy="${Y(a[1]).toFixed(1)}" r="2.2" class="acd"/>`).join('')}` : ''}
-      ${last ? `<text x="${Math.min(X(last[0]) + 4, W - R - 30).toFixed(1)}" y="${(Y(last[1]) - 6).toFixed(1)}" class="lbl">${(last[1] * 100).toFixed(1)}%</text>` : ''}</svg>`;
+    const iso = mm => new Date(mm.getTime() - mm.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    const xl = months.map((mm, i) => i % every ? '' : `<text x="${X(iso(mm)).toFixed(1)}" y="${H - 7}" text-anchor="middle" class="ax">${MON[mm.getMonth()]} ${String(mm.getFullYear()).slice(2)}</text>`).join('');
+    const xd = X(dd), last = act[act.length - 1], pAt = plAt(dd);
+    const tag = (x, y, txt, cls, up) => { const w = txt.length * 5.6 + 12, xx = Math.max(L, Math.min(x - w / 2, W - R - w)), yy = up ? y - 24 : y + 8;
+      return `<g class="${cls}"><rect x="${xx.toFixed(1)}" y="${yy.toFixed(1)}" width="${w.toFixed(1)}" height="16" rx="8"/><text x="${(xx + w / 2).toFixed(1)}" y="${(yy + 11.5).toFixed(1)}" text-anchor="middle">${txt}</text></g>`; };
+    const aboveA = last && last[1] >= pAt;
+    const noRoomBelow = Y(Math.min(pAt, last ? last[1] : pAt)) + 26 > Y(0);
+    const tagA = last ? tag(X(last[0]), Y(Math.max(last[1], pAt)), 'Actual ' + (last[1] * 100).toFixed(1) + '%', 'tga', true) : '';
+    const tagP = noRoomBelow ? tag(xd, Y(Math.max(last ? last[1] : 0, pAt)) - 20, 'Planned ' + (pAt * 100).toFixed(1) + '%', 'tgp', true)
+                             : tag(xd, Y(pAt), 'Planned ' + (pAt * 100).toFixed(1) + '%', 'tgp', !aboveA);
+    const tagA2 = noRoomBelow ? tagA : (last ? tag(X(last[0]), Y(last[1]), 'Actual ' + (last[1] * 100).toFixed(1) + '%', 'tga', aboveA) : '');
+    return `<svg viewBox="0 0 ${W} ${H}" class="sc" role="img" aria-label="S-curve" direction="ltr">
+      <defs><linearGradient id="scg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#90B6BD" stop-opacity=".35"/><stop offset="1" stop-color="#90B6BD" stop-opacity="0"/></linearGradient></defs>
+      ${grid}${xl}
+      <path d="${area(pl)}" fill="url(#scg)"/>
+      <path d="${line(pl)}" class="pl"/>
+      <line x1="${xd.toFixed(1)}" x2="${xd.toFixed(1)}" y1="${T - 6}" y2="${Y(0)}" class="dd"/>
+      <text x="${xd.toFixed(1)}" y="${T - 9}" text-anchor="middle" class="ddl">${fmt(dd).replace(/[⁦⁩]/g, '')}</text>
+      ${act.length ? `<path d="${line(act)}" class="ac"/>${act.map((a, i) => (i === act.length - 1 || (mode !== 'full' && i > 0)) ? `<circle cx="${X(a[0]).toFixed(1)}" cy="${Y(a[1]).toFixed(1)}" r="${i === act.length - 1 ? 4.5 : 2.6}" class="${i === act.length - 1 ? 'acl' : 'acd'}"/>` : '').join('')}` : ''}
+      <circle cx="${xd.toFixed(1)}" cy="${Y(pAt).toFixed(1)}" r="3.5" class="pld"/>
+      ${tagA2}${tagP}
+    </svg>`;
   }
 
   async function renderOverview() {
@@ -264,6 +282,7 @@
     const same = order.filter(r => r.report_type === pick.report_type), ix = same.findIndex(r => r.id === pick.id), prevR = same[ix - 1], nextR = same[ix + 1];   // arrows step within the same report type
     const actualPts = order.filter(r => r.report_type === 'Weekly' && r.data_date <= pick.data_date && r.data?.actual !== null && r.data?.actual !== undefined).map(r => [r.data_date, r.data.actual]);
     if (!actualPts.some(x => x[0] === pick.data_date) && d.actual !== null) actualPts.push([pick.data_date, d.actual]);
+    if (curve.length && actualPts.length && actualPts[0][0] > curve[0][0]) actualPts.unshift([curve[0][0], 0]);
     const varc = (d.actual ?? 0) - (d.planned ?? 0);
     const slip = d.slippage;
     const slipTxt = slip === null || slip === undefined ? '–' : slip > 0 ? t('{n} days late', { n: slip }) : slip < 0 ? t('{n} days ahead', { n: -slip }) : t('On time');
