@@ -416,16 +416,17 @@
     const toArchive = all.filter(p => A[purposeOf(p)]);
     const R = S.rp = (S.rp && S.rp.pid === S.project.id) ? S.rp : { pid: S.project.id, pick: {}, cap: {}, active: 1 };
     const fsOK = !!window.showDirectoryPicker;
-    const areaName = c => ((S.project.code_names || {}).Area || {})[c] || c || t('No area');
+    const areaName = c => areaLabel(c) || t('No area');
     const byDay = {}; photos.forEach(p => (byDay[p.taken_on] = byDay[p.taken_on] || []).push(p));
     const days = Object.keys(byDay).sort().reverse();
     shell('Site photos', `
       ${photoSeg('report')}
       <p class="small muted" style="margin-top:0">${t('Tap a frame, then tap a photo for it. The names match your dashboard frames, so "1. Update photos" places each photo in the right frame.')}</p>
       <div class="frames">${(frames.length ? frames : [1, 2, 3, 4, 5, 6].map(i => ({ area: 'Photo ' + i }))).slice(0, 6).map((f, i) => { const n = i + 1, ph = photos.find(p => p.id === R.pick[n]);
-        return `<div class="fr ${R.active === n ? 'on' : ''}" data-f="${n}"><div class="im">${ph ? `<img src="${esc(ph.url)}" alt="">` : `<span>${n}</span>`}</div>
+        return `<div class="fr ${R.active === n ? 'on' : ''}" data-f="${n}"><div class="im">${ph ? `<img src="${esc(ph.url)}" alt=""><button class="frx" data-fx="${n}" aria-label="${t('Remove')}">×</button>` : `<span>${n}</span>`}</div>
           <div class="fa"><b>${esc(f.area)}</b><input class="input sm" data-c="${n}" placeholder="${t('Caption')}" value="${esc(R.cap[n] ?? (ph?.caption || f.caption || ''))}"></div></div>`; }).join('')}</div>
       ${frames.length ? '' : `<div class="card small" style="border-inline-start:4px solid var(--amber,#d9a441)">${t('Publish the dashboard once (Programme (P6) › Issued reports) so the app learns your 6 frame names from the Input sheet.')}</div>`}
+      ${Object.keys(R.pick).length ? `<div style="text-align:end;margin:-4px 0 8px"><button class="linkbtn" id="rpclr">${t('Clear selection')}</button></div>` : ''}
       <button class="btn block" id="rpsave" ${fsOK && frames.length ? '' : 'disabled'}>${t('Save to dashboard folder')}</button>
       <p class="small muted" id="rpst">${fsOK ? t('First time: choose "7- Progress Reports\\3- Site Photos". The app remembers it.') : t('Saving to a folder needs Chrome or Edge on the laptop.')}</p>
       <div class="section-h"><h2>${t('Photos this period')}</h2><span class="muted small">${photos.length}</span></div>
@@ -438,9 +439,12 @@
         <div class="chips" style="margin-bottom:10px">${PURPOSES.map(([k, l]) => `<button class="chip ${A[k] && cnt(k) ? 'on' : ''}" data-ar="${k}" ${cnt(k) ? '' : 'disabled'}>${t(l)}<span class="n">${cnt(k)}</span></button>`).join('')}</div>
         ${cnt('safety') && !A.safety ? `<p class="small muted" style="margin-top:0">${t('Safety photos stay until the safety report is issued.')}</p>` : ''}
         <button class="btn ghost block" id="rparch" ${fsOK && toArchive.length ? '' : 'disabled'}>${t('Archive {n} photos', { n: toArchive.length })}</button><p class="small muted" id="arst"></p></div>` : ''}`);
-    $$('[data-f]').forEach(el => el.onclick = e => { if (e.target.tagName === 'INPUT') return; R.active = +el.dataset.f; renderReportPhotos(); });
+    $$('[data-f]').forEach(el => el.onclick = e => { if (e.target.tagName === 'INPUT' || e.target.dataset.fx) return; R.active = +el.dataset.f; renderReportPhotos(); });
+    $$('[data-fx]').forEach(b => b.onclick = e => { e.stopPropagation(); const n = +b.dataset.fx; delete R.pick[n]; delete R.cap[n]; R.active = n; renderReportPhotos(); });
+    if ($('#rpclr')) $('#rpclr').onclick = () => { if (!confirm(t('Remove all selected photos?'))) return; R.pick = {}; R.cap = {}; R.active = 1; renderReportPhotos(); };
     $$('[data-c]').forEach(el => el.oninput = () => { R.cap[el.dataset.c] = el.value; });
     $$('[data-p]').forEach(b => b.onclick = () => { const id = +b.dataset.p;
+      if (R.pick[R.active] === id) { delete R.pick[R.active]; delete R.cap[R.active]; return renderReportPhotos(); }
       for (const k of Object.keys(R.pick)) if (R.pick[k] === id) delete R.pick[k];
       R.pick[R.active] = id; const ph = photos.find(p => p.id === id); if (R.cap[R.active] === undefined && ph?.caption) R.cap[R.active] = ph.caption;
       R.active = Math.min(6, R.active + 1); renderReportPhotos(); });
@@ -476,7 +480,7 @@
     shell('Weekly HSE report', `<div class="empty">${t('Loading…')}</div>`, { back: true });
     const H = S.hse = (S.hse && S.hse.pid === S.project.id) ? S.hse : { pid: S.project.id, pick: [], txt: {} };
     const all = (await api.photosAll(S.project.id)).filter(p => purposeOf(p) === 'safety');
-    const areaName = c => ((S.project.code_names || {}).Area || {})[c] || c || '';
+    const areaName = c => areaLabel(c);
     H.pick = H.pick.filter(id => all.some(p => p.id === id));
     const prev = H.prev;
     let MP = null;
@@ -809,6 +813,9 @@
   }
 
   // ------------------------------------------------------------ GALLERY (site photos, view only)
+  // photo areas = P6 Area codes + extra photo-only areas kept on the project (not overwritten by a P6 import)
+  const photoAreas = () => ({ ...((S.project.code_names || {}).Area || {}), ...(S.project.info?.photo_areas || {}) });
+  const areaLabel = c => photoAreas()[c] || c || '';
   const PURPOSES = [['progress', 'Progress'], ['closeout', 'Closeout evidence'], ['safety', 'Safety (HSE)'], ['qaqc', 'QA/QC inspection']];
   const PURPOSE_DIR = { progress: 'Progress', closeout: 'Closeout', safety: 'Safety', qaqc: 'QA-QC' };
   const purposeOf = p => p.purpose || 'progress';
@@ -824,13 +831,13 @@
     const byDay = {}; list.forEach(p => (byDay[p.taken_on] = byDay[p.taken_on] || []).push(p));
     shell('Site photos', `
       ${used.length > 1 ? `<div class="chips" style="margin-bottom:6px"><button class="chip ${!G.purpose ? 'on' : ''}" data-u="">${t('All purposes')}</button>${used.map(([k, l]) => `<button class="chip ${G.purpose === k ? 'on' : ''}" data-u="${k}">${t(l)}</button>`).join('')}</div>` : ''}
-      ${areas.length ? `<div class="chips" style="margin-bottom:10px"><button class="chip ${!G.area ? 'on' : ''}" data-a="">${t('All')}</button>${areas.map(a => `<button class="chip ${G.area === a ? 'on' : ''}" data-a="${esc(a)}">${esc(a)}</button>`).join('')}</div>` : ''}
+      ${areas.length ? `<div class="chips" style="margin-bottom:10px"><button class="chip ${!G.area ? 'on' : ''}" data-a="">${t('All')}</button>${areas.map(a => `<button class="chip ${G.area === a ? 'on' : ''}" data-a="${esc(a)}">${esc(areaLabel(a))}</button>`).join('')}</div>` : ''}
       ${list.length ? Object.keys(byDay).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd)}</h2><span class="muted small">${byDay[dd].length}</span></div>
         <div class="gal">${byDay[dd].map(p => `<button data-p="${p.id}"><img src="${esc(p.url)}" alt="" loading="lazy"></button>`).join('')}</div>`).join('')
       : `<div class="empty">${t('No site photos yet.')}</div>`}`, { back: true });
     $$('[data-a]').forEach(b => b.onclick = () => { G.area = b.dataset.a; renderGallery(); });
     $$('[data-u]').forEach(b => b.onclick = () => { G.purpose = b.dataset.u; renderGallery(); });
-    $$('[data-p]').forEach(b => b.onclick = () => { const p = photos.find(x => String(x.id) === b.dataset.p); sheet(`<img src="${esc(p.url)}" style="width:100%;border-radius:10px" alt=""><p>${purposeTag(p)} ${p.item ? `<b>${esc(p.item)}</b> · ` : ''}${p.area ? `<b>${esc(p.area)}</b> · ` : ''}${esc(p.caption || '')} · ${fmt(p.taken_on)}</p>`); });
+    $$('[data-p]').forEach(b => b.onclick = () => { const p = photos.find(x => String(x.id) === b.dataset.p); sheet(`<img src="${esc(p.url)}" style="width:100%;border-radius:10px" alt=""><p>${purposeTag(p)} ${p.item ? `<b>${esc(p.item)}</b> · ` : ''}${p.area ? `<b>${esc(areaLabel(p.area))}</b> · ` : ''}${esc(p.caption || '')} · ${fmt(p.taken_on)}</p>`); });
   }
 
 
@@ -1247,7 +1254,7 @@
     if (!can('photos')) return renderHome();
     shell('Site photos', `<div class="empty">${t('Loading…')}</div>`);
     const photos = await api.photos(S.project.id);
-    const areas = Object.entries((S.project.code_names || {}).Area || {});
+    const areas = Object.entries(photoAreas());
     const items = S.project.info?.closeout_items || ['Other'];
     const U = S.up = S.up || { purpose: 'progress' };
     const capHint = { progress: 'e.g. Pile caps formwork – Mosque', closeout: 'e.g. Membrane on pile caps PC-12 to PC-18 before PCC', safety: 'e.g. Barricade around pile cap pits', qaqc: 'e.g. Rebar inspection approved' }[U.purpose];
@@ -1257,22 +1264,42 @@
         <div class="field"><label>${t('Purpose')}</label><div class="chips">${PURPOSES.map(([k, l]) => `<button class="chip ${U.purpose === k ? 'on' : ''}" data-pu="${k}">${t(l)}</button>`).join('')}</div></div>
         ${U.purpose === 'closeout' ? `<div class="field"><label>${t('Closeout item')}</label><select class="input" id="item">${items.map(i => `<option ${U.item === i ? 'selected' : ''}>${esc(i)}</option>`).join('')}</select></div>` : ''}
         ${U.purpose === 'qaqc' ? `<div class="field"><label>${t('Inspection ref. (WIR no.)')}</label><input class="input" id="item" dir="ltr" placeholder="P241-WIR-STR-012" value="${esc(U.ref || '')}"></div>` : ''}
-        <div class="field"><label>${t('Area')}</label><select class="input" id="area">${areas.map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('')}</select></div>
-        <div class="field"><label>${t('Caption')}</label><input class="input" id="cap" placeholder="${t(capHint)}"></div>
-        <label class="drop" for="pf">${I.cam}<div><b>${t('Take or choose photos')}</b></div><div class="small muted">${t('Photos are resized before upload to save data')}</div></label>
+        <div class="field"><label>${t('Area')}</label><select class="input" id="area">${areas.map(([k, v]) => `<option value="${esc(k)}" ${U.area === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>
+        <div class="field"><label>${t('Caption')}</label><input class="input" id="cap" placeholder="${t(capHint)}" value="${esc(U.cap || '')}"></div>
+        <label class="drop" for="pf">${I.cam}<div><b>${t(U.pending?.length ? 'Add more photos' : 'Take or choose photos')}</b></div><div class="small muted">${t('Check them below, then tap Upload')}</div></label>
         <input type="file" id="pf" accept="image/*" multiple class="hidden">
+        <div id="pend"></div>
       </div>
       <div class="section-h"><h2>${t('Recent')}</h2><span class="small muted">${t('{n} photos', { n: photos.length })}</span></div>
       ${photos.length ? `<div class="photo-grid">${photos.map(p => `<div class="ph"><img src="${esc(p.url)}" loading="lazy" alt="">${purposeTag(p)}<span>${esc(p.item ? p.item + ' – ' : '')}${esc(p.caption || '')} · ${fmt(p.taken_on)}</span></div>`).join('')}</div>` : `<div class="empty">${t('No photos yet.')}</div>`}`);
     $$('[data-pu]').forEach(b => b.onclick = () => { U.purpose = b.dataset.pu; renderPhotos(); });
     if ($('#item')) $('#item').onchange = $('#item').oninput = () => { if (U.purpose === 'closeout') U.item = $('#item').value; else U.ref = $('#item').value; };
-    $('#pf').onchange = async e => {
-      const files = [...e.target.files]; if (!files.length) return;
-      const area = $('#area').value, caption = $('#cap').value.trim(), item = $('#item')?.value.trim() || null; let n = 0;
-      if (U.purpose === 'closeout' && !item) return toast(t('Choose the closeout item.'), true);
-      for (const f of files) { try { const blob = await shrink(f); await api.uploadPhoto(S.project.id, blob, { area, caption: caption || null, taken_on: today(), purpose: U.purpose, item }); n++; } catch (err) { toast(err.message, true); } }
-      if (n) toast(t('{n} photo(s) uploaded', { n })); renderPhotos();
+    // photos wait here until "Upload" is tapped
+    U.pending = U.pending || [];
+    $('#area').onchange = e => { U.area = e.target.value; };
+    $('#cap').oninput = e => { U.cap = e.target.value; };
+    const drawPend = () => {
+      const P = U.pending, el = $('#pend'); if (!el) return;
+      el.innerHTML = P.length ? `<div class="pend-grid">${P.map((f, i) => `<div class="pg"><img src="${f.url}" alt=""><button class="x" data-x="${i}" aria-label="${t('Remove')}">×</button></div>`).join('')}</div>
+        <div class="two" style="margin-top:10px"><button class="btn ghost" id="pclr">${t('Clear')}</button><button class="btn" id="pup">${t('Upload {n} photo(s)', { n: P.length })}</button></div><p class="small muted" id="pst" style="margin:6px 0 0"></p>` : '';
+      $$('[data-x]', el).forEach(b => b.onclick = () => { const [f] = P.splice(+b.dataset.x, 1); URL.revokeObjectURL(f.url); drawPend(); });
+      if (!P.length) return;
+      $('#pclr').onclick = () => { P.forEach(f => URL.revokeObjectURL(f.url)); U.pending = []; renderPhotos(); };
+      $('#pup').onclick = async () => {
+        const area = $('#area').value, caption = $('#cap').value.trim(), item = $('#item')?.value.trim() || null;
+        if (U.purpose === 'closeout' && !item) return toast(t('Choose the closeout item.'), true);
+        $('#pup').disabled = $('#pclr').disabled = true; let n = 0;
+        for (const [i, f] of P.entries()) {
+          $('#pst').textContent = t('Uploading {a} of {b}…', { a: i + 1, b: P.length });
+          try { const blob = await shrink(f.file); await api.uploadPhoto(S.project.id, blob, { area, caption: caption || null, taken_on: today(), purpose: U.purpose, item }); n++; f.done = true; } catch (err) { toast(err.message, true); }
+        }
+        const left = P.filter(f => !f.done); P.filter(f => f.done).forEach(f => URL.revokeObjectURL(f.url)); U.pending = left;
+        if (n) { toast(t('{n} photo(s) uploaded', { n })); U.cap = ''; }
+        renderPhotos();
+      };
     };
+    drawPend();
+    $('#pf').onchange = e => { for (const f of e.target.files) U.pending.push({ file: f, url: URL.createObjectURL(f) }); e.target.value = ''; renderPhotos(); };
   }
 
   // ------------------------------------------------------------ ACCOUNT & SETTINGS

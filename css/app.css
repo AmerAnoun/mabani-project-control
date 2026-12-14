@@ -342,3 +342,10 @@ a.btn { text-decoration: none; box-sizing: border-box; }
 .lpo-items { max-height: 36vh; overflow-y: auto; background: var(--white); border-radius: 10px; padding: 4px 8px; }
 .lpi { display: flex; gap: 10px; align-items: flex-start; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; } .lpi:last-child { border-bottom: 0; }
 .lpi input { margin-top: 3px; width: 18px; height: 18px; flex: none; } .lpi em { display: block; font-style: normal; font-size: 11px; color: var(--grey); }
+/* v1.5.1 – photos wait for Upload */
+.pend-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 10px; }
+.pend-grid .pg { position: relative; aspect-ratio: 1; border-radius: 8px; overflow: hidden; background: var(--lteal); }
+.pend-grid img { width: 100%; height: 100%; object-fit: cover; }
+.pend-grid .x { position: absolute; top: 3px; inset-inline-end: 3px; width: 24px; height: 24px; border-radius: 50%; border: 0; background: rgba(35,48,58,.75); color: #fff; font-size: 17px; line-height: 22px; cursor: pointer; }
+.fr .im { position: relative; } .frx { position: absolute; top: 2px; inset-inline-end: 2px; width: 22px; height: 22px; border-radius: 50%; border: 0; background: rgba(35,48,58,.8); color: #fff; font-size: 15px; line-height: 20px; cursor: pointer; padding: 0; }
+.linkbtn { background: none; border: 0; color: var(--teal-dark, #4f8a94); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; text-decoration: underline; }
