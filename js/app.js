@@ -76,12 +76,7 @@
     const ov = ['#/overview', 'Overview', I.donut], pj = ['#/project', 'Project', I.info];
     const seeProg = can('site_progress') || can('view_progress');
     let L, R;
-    if (can('site_progress') && !isAdmin()) {            // site team: Progress · Daily · Overview · Photos · Project
-      L = [['#/progress', 'Progress', I.prog]]; if (can('daily')) L.push(['#/daily', 'Daily', I.crew]);
-      R = []; if (can('photos')) R.push(['#/photos', 'Photos', I.cam]); R.push(pj);
-      while (L.length < R.length) L.unshift(['#/home', 'Home', I.home]);
-      while (R.length < L.length) R.push(['#/account', 'Account', I.user]);
-    } else if (seeProg) {                                 // administrator and management: Home · Progress · Overview · Project · Account
+    if (seeProg) {                                        // site team, administrator and management: Home · Progress · Overview · Project · Account
       L = [['#/home', 'Home', I.home], ['#/progress', 'Progress', I.prog]]; R = [pj, ['#/account', 'Account', I.user]];
     } else {                                              // document control, procurement, finance: Home · Overview · Project
       L = [['#/home', 'Home', I.home]]; R = [pj];
@@ -204,6 +199,7 @@
     }
     if (can('photos')) tiles.push(['#/photos', I.cam, 'Site photos', ns('Upload today’s photos')]);
     if (can('delivery_notes')) tiles.push(['#/delivery', I.truck, 'Delivery notes', ns('Scan and link to the order')]);
+    if (can('daily') || isAdmin()) tiles.push(['#/makereports', I.rep, 'Create reports', ns('Weekly HSE report')]);
     if (can('submittal_upload') || can('view_status')) tiles.push(['#/engineering', I.doc, can('submittal_upload') && !isAdmin() ? 'Submittal log' : 'Engineering', ns(can('submittal_upload') && !isAdmin() ? 'Upload the updated log' : 'Submittals and approvals')]);
     if (can('po_dates') || can('view_status')) tiles.push(['#/procurement', I.cart, can('po_dates') && !isAdmin() ? 'LPOs' : 'Procurement', ns(can('po_dates') && !isAdmin() ? 'Upload purchase orders' : 'POs and deliveries')]);
     if (can('payments') || isAdmin()) tiles.push(['#/payments', I.money, 'Payments', ns(can('payments') && !isAdmin() ? 'Upload finance file' : 'Finance updates')]);
@@ -476,14 +472,62 @@
   }
 
 
+
+  // ------------------------------------------------------------ CREATE REPORTS (site team): weekly HSE report – create, issue, register
+  async function renderMakeReports() {
+    if (!can('daily') && !isAdmin()) return renderHome();
+    shell('Create reports', `<div class="empty">${t('Loading…')}</div>`, { back: true });
+    const list = await api.hseReports(S.project.id); const last = list[0];
+    const nextNo = last ? HseReport.nextNo(last.report_no) : null, nextCut = last ? HseReport.addDays(last.cutoff, 7) : null;
+    shell('Create reports', `
+      <div class="card"><div class="ov-h">${t('Weekly HSE report')}</div>
+        ${last ? `<div class="kvrow"><span>${t('Last issued')}</span><b dir="ltr">${esc(last.report_no)} · ${fmt(last.cutoff)}</b></div>
+          <button class="btn block" style="margin-top:10px" onclick="location.hash='#/safety'">${t('Create {n} (cut-off {d})', { n: esc(nextNo), d: fmt(nextCut) })}</button>`
+        : `<p class="small muted" style="margin-top:0">${t('First time only: issue last week’s final report below. From then on the app creates each new report from the last issued one.')}</p>`}
+        <div class="section-h" style="margin-top:16px"><h2 style="font-size:14px">${t('Issue the final report')}</h2></div>
+        <p class="small muted" style="margin-top:0">${t('After completing the report in Excel and saving it, drop it here. It becomes the official copy and the base for next week’s report.')}</p>
+        <label class="drop" for="hif">${I.upload}<div><b>${t('Choose or drop the final HSE report (.xlsx)')}</b></div></label>
+        <input type="file" id="hif" accept=".xlsx" class="hidden"><div id="hir"></div>
+      </div>
+      <div class="section-h"><h2>${t('Issued HSE reports')}</h2><span class="muted small">${list.length}</span></div>
+      <div class="list">${list.length ? list.map(r => `<div class="item" data-open="reports|${esc(r.file_path)}" style="cursor:pointer"><div class="main"><div class="nm" dir="ltr">${esc(r.report_no)}</div>
+        <div class="meta">${t('Cut-off {d}', { d: fmt(r.cutoff) })}${r.summary?.manhours_to_date != null ? ' · ' + t('{n} man-hours to date', { n: Math.round(r.summary.manhours_to_date).toLocaleString('en-US') }) : ''}${r.summary?.lti_to_date != null ? ' · LTI ' + r.summary.lti_to_date : ''}</div></div><span class="chev">›</span></div>`).join('')
+        : `<div class="empty">${t('No HSE report issued yet.')}</div>`}</div>`, { back: true });
+    $$('main [data-open]').forEach(b => b.onclick = () => { const [bk, p] = b.dataset.open.split('|'); openFile(bk, p); });
+    $('#hif').onchange = async e => {
+      const f = e.target.files[0]; if (!f) return; e.target.value = '';
+      const box = $('#hir'); box.innerHTML = `<p class="muted">${t('Reading…')}</p>`;
+      try {
+        const r = await HseReport.read(await f.arrayBuffer());
+        if (!r.layoutOK) throw new Error(t('The Site Photos sheet is not in the usual format.'));
+        if (!r.calculated) throw new Error(t('Open the report in Excel, save it, then drop it again (the totals are not calculated yet).'));
+        const same = list.find(x => x.cutoff === r.cutoff);
+        if (last && r.cutoff < last.cutoff && !same) throw new Error(t('This report ({n}, cut-off {d}) is older than the last issued one.', { n: r.report_no, d: fmt(r.cutoff) }));
+        box.innerHTML = `<div class="card flat" style="margin-top:10px"><div class="kvrow"><span>${t('Report')}</span><b dir="ltr">${esc(r.report_no)} · ${t('week')} ${esc(r.week)}</b></div>
+          <div class="kvrow"><span>${t('Cut-off')}</span><b>${fmt(r.cutoff)}</b></div>
+          <div class="kvrow"><span>${t('Man-hours this week / to date')}</span><b dir="ltr">${Math.round(r.stats.manhours_week || 0).toLocaleString('en-US')} / ${Math.round(r.stats.manhours_to_date || 0).toLocaleString('en-US')}</b></div>
+          ${same ? `<div class="warnline">${t('{n} was already issued – this file will replace it.', { n: esc(same.report_no) })}</div>` : ''}
+          <button class="btn block" id="higo" style="margin-top:10px">${t('Issue {n}', { n: esc(r.report_no) })}</button></div>`;
+        $('#higo').onclick = async () => { $('#higo').disabled = true;
+          try { await api.issueHse(S.project.id, f, { report_no: r.report_no, week: +r.week || null, cutoff: r.cutoff, file_name: f.name, summary: r.stats }); toast(t('{n} issued', { n: r.report_no })); renderMakeReports(); }
+          catch (err) { toast(err.message, true); $('#higo').disabled = false; } };
+      } catch (err) { box.innerHTML = `<div class="warnline">${esc(err.message)}</div>`; }
+    };
+  }
+
   // ------------------------------------------------------------ WEEKLY HSE REPORT (Tareef: next week's file from last week's, with safety photos)
   async function renderSafety() {
     if (!can('daily') && !isAdmin()) return renderHome();
     shell('Weekly HSE report', `<div class="empty">${t('Loading…')}</div>`, { back: true });
     const H = S.hse = (S.hse && S.hse.pid === S.project.id) ? S.hse : { pid: S.project.id, pick: [], txt: {} };
+    if (!H.prev && !H.triedIssued) { H.triedIssued = true;
+      try { const last = (await api.hseReports(S.project.id))[0];
+        if (last) { const blob = await api.fileBlob('reports', last.file_path); H.buf = await blob.arrayBuffer(); H.prev = await HseReport.read(H.buf); H.fileName = last.report_no; H.fromIssued = true; H.cutoff = HseReport.addDays(H.prev.cutoff, 7); H.autoPicked = false; } }
+      catch (err) { toast(err.message, true); } }
     const all = (await api.photosAll(S.project.id)).filter(p => purposeOf(p) === 'safety');
     const areaName = c => areaLabel(c);
     H.pick = H.pick.filter(id => all.some(p => p.id === id));
+    if (H.cutoff && !H.autoPicked) { const from = HseReport.addDays(H.cutoff, -6); H.pick = all.filter(p => p.taken_on >= from).slice(0, 6).map(p => p.id); H.autoPicked = true; }
     const prev = H.prev;
     let MP = null;
     if (prev && H.cutoff) {
@@ -493,21 +537,29 @@
       const saved = new Set(rows.map(r => r.day)), missing = days.filter(d => !saved.has(d));
       const wd = d => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short' });
       const per = k => { const by = {}; rows.forEach(r => by[r.day] = (by[r.day] || 0) + (r[k] || 0)); const ds = Object.keys(by).filter(d => by[d] > 0).sort(); const md = ds.reduce((a, d) => a + by[d], 0);
-        return { days: ds.length, manDays: md, labour: ds.length ? Math.round(md / ds.length * 10) / 10 : 0, daily: ds.map(d => `${wd(d)} ${by[d]}`).join(', ') }; };
+        return { days: ds.length, manDays: md, labour: ds.length ? Math.round(md / ds.length) : 0, lo: Math.min(...ds.map(d => by[d])), hi: Math.max(...ds.map(d => by[d])), daily: ds.map(d => `${wd(d)} ${by[d]}`).join(', ') }; };
       const m = per('mabani'), sb = per('subcontractor');
       const trades = {}; rows.forEach(r => { if (r.subcontractor) trades[r.resource_code] = (trades[r.resource_code] || 0) + r.subcontractor; });
       const tn = c => (S.res.find(x => x.code === c) || {}).name || c;
       const tl = Object.entries(trades).sort((a, b) => b[1] - a[1]).map(([c, n]) => `${tn(c)} (${Math.round(n / Math.max(1, sb.days))})`).join(', ');
-      MP = { missing, m, sb, rows: rows.length,
-        fill: { mabani: { label: 'Main Contractor – Labour (own crew)', labour: m.labour, days: m.days, remarks: m.days ? `Man-days ${m.manDays} (${m.daily})` : 'No own labour this week' },
-                sub: { label: 'Subcontractors' + (tl ? ' – ' + tl : ''), labour: sb.labour, days: sb.days, remarks: sb.days ? `Man-days ${sb.manDays} (${sb.daily})` : 'No subcontractor labour this week' } } };
+      const siteDays = new Set(rows.filter(r => (r.mabani || 0) + (r.subcontractor || 0) > 0).map(r => r.day)).size;
+      // subcontractor rows per trade, as in the site's own report (e.g. "Steel Fixing Subcontractor 7 · 7–8 on site")
+      const tradeRow = (label, codes) => { const by = {}; rows.forEach(r => { if (codes.includes(r.resource_code)) by[r.day] = (by[r.day] || 0) + (r.subcontractor || 0); });
+        const v = Object.values(by).filter(x => x > 0), md = v.reduce((a, b) => a + b, 0), lo = Math.min(...v), hi = Math.max(...v);
+        return { label, labour: v.length ? Math.round(md / v.length) : 0, days: v.length, manDays: md, remarks: v.length ? (lo === hi ? `${lo} on site` : `${lo}–${hi} on site`) : null }; };
+      const tradeOrder = Object.entries(trades).sort((a, b) => b[1] - a[1]).map(([c]) => c);
+      const subs = tradeOrder.length <= 2 ? tradeOrder.map(c => tradeRow(`${tn(c)} – Subcontractor`, [c]))
+        : [tradeRow(`${tn(tradeOrder[0])} – Subcontractor`, [tradeOrder[0]]), tradeRow(`Other subcontractors – ${tradeOrder.slice(1).map(tn).join(', ')}`, tradeOrder.slice(1))];
+      MP = { missing, m, sb, siteDays, rows: rows.length,
+        fill: { siteDays, subs, mabani: { label: 'Main Contractor – Labour (own crew)', labour: m.labour, days: m.days, manDays: m.manDays, remarks: m.days ? (m.lo === m.hi ? `${m.lo} on site` : `${m.lo}–${m.hi} on site`) : 'No own labour this week' },
+                sub: { label: 'Subcontractors' + (tl ? ' – ' + tl : ''), labour: sb.labour, days: sb.days, manDays: sb.manDays, remarks: sb.days ? `${sb.manDays} man-days` : 'No subcontractor labour this week' } } };
     }
     const gap = prev && H.cutoff ? Math.round((new Date(H.cutoff) - new Date(prev.cutoff)) / 864e5) : null;
     shell('Weekly HSE report', `
       <p class="small muted" style="margin-top:0">${t('Makes next week’s report from last week’s file: same format, report and week numbers moved on, previous cumulative figures carried over, this week’s counts cleared, and your safety photos placed in the Site Photos sheet.')}</p>
       <div class="card"><div class="ov-h">1 · ${t('Last week’s report')}</div>
-        <label class="drop" for="hf">${I.upload}<div><b>${prev ? esc(H.fileName) : t('Choose last week’s HSE report (.xlsx)')}</b></div><div class="small muted">9- Safety Report</div></label>
-        <input type="file" id="hf" accept=".xlsx" class="hidden">
+        ${H.fromIssued ? `<p class="small muted" style="margin:0 0 6px">${t('Based on the last issued report – no file needed.')}</p>` : `<label class="drop" for="hf">${I.upload}<div><b>${prev ? esc(H.fileName) : t('Choose last week’s HSE report (.xlsx)')}</b></div><div class="small muted">${t('Or issue it first in Create reports')}</div></label>
+        <input type="file" id="hf" accept=".xlsx" class="hidden">`}
         ${prev ? `<div class="kvrow"><span>${t('Last report')}</span><b dir="ltr">${esc(prev.report_no)} · ${t('week')} ${esc(prev.week)} · ${fmt(prev.cutoff)}</b></div>
           <div class="kvrow"><span>${t('New report')}</span><b dir="ltr">${esc(HseReport.nextNo(prev.report_no))} · ${t('week')} ${(+prev.week || 0) + 1}</b></div>
           <div class="field" style="margin-top:8px"><label>${t('Cut-off date (Sunday)')}</label><input class="input" type="date" id="hc" value="${H.cutoff}"></div>
@@ -516,22 +568,23 @@
       </div>
       ${prev ? `<div class="card"><div class="ov-h">2 · ${t('Manpower (from Daily)')}</div>
         ${MP.missing.length ? `<div class="warnline">${t('Enter manpower for these days in Daily first (save a day with zeros if the site was closed):')}<br><b dir="ltr">${MP.missing.map(d => fmt(d)).join(' · ')}</b></div><button class="btn ghost block" style="margin-top:10px" onclick="location.hash='#/daily'">${t('Go to Daily')}</button>`
-        : `<div class="kvrow"><span>${t('Mabani labour')}</span><b dir="ltr">${MP.m.labour} × ${MP.m.days} ${t('days')} = ${MP.m.manDays} ${t('man-days')}</b></div>
-           <div class="kvrow"><span>${t('Subcontractors')}</span><b dir="ltr">${MP.sb.labour} × ${MP.sb.days} ${t('days')} = ${MP.sb.manDays} ${t('man-days')}</b></div>
+        : `<div class="kvrow"><span>${t('Mabani labour')}</span><b dir="ltr">${t('avg {a}/day', { a: MP.m.labour })} · ${MP.m.days} ${t('days')} · ${MP.m.manDays} ${t('man-days')}</b></div>
+           ${(MP.fill.subs || []).map(x => `<div class="kvrow"><span>${esc(x.label)}</span><b dir="ltr">${t('avg {a}/day', { a: x.labour })} · ${x.days} ${t('days')} · ${x.manDays} ${t('man-days')}</b></div>`).join('')}
+           <div class="kvrow" style="opacity:.7"><span>${t('Subcontractors')}</span><b dir="ltr">${t('avg {a}/day', { a: MP.sb.labour })} · ${MP.sb.days} ${t('days')} · ${MP.sb.manDays} ${t('man-days')}</b></div>
            <p class="small muted" style="margin-bottom:0">${t('These figures go into the report’s manpower table. To change them, correct the day in Daily – not in Excel – so the app and the report match. Staff row is kept from last week.')}</p>`}
       </div>` : ''}
       <div class="card"><div class="ov-h">3 · ${t('Safety photos')} <span class="muted small">${H.pick.length}/6</span></div>
-        ${all.length ? `<p class="small muted" style="margin-top:0">${t('Tap up to 6 photos in the order you want them.')}</p><div class="gal">${all.map(p => { const i = H.pick.indexOf(p.id);
+        ${all.length ? `<p class="small muted" style="margin-top:0">${t('This week’s safety photos are selected (numbered). Tap to remove or add – up to 6, in the order you want.')}</p><div class="gal">${all.map(p => { const i = H.pick.indexOf(p.id);
           return `<button data-p="${p.id}" class="${i >= 0 ? 'sel' : ''}"><img src="${esc(p.url)}" alt="" loading="lazy">${i >= 0 ? `<i>${i + 1}</i>` : ''}<em>${fmt(p.taken_on)}</em></button>`; }).join('')}</div>`
           : `<div class="empty">${t('No safety photos yet. Upload them in Photos with purpose “Safety (HSE)”.')}</div>`}
         ${H.pick.map((id, i) => { const p = all.find(x => x.id === id), d = H.txt[id] || {};
           return `<div class="hse-row"><b>${t('Photo')} ${i + 1}</b><input class="input sm" data-d="${id}" placeholder="${t('Description')}" value="${esc(d.d ?? p.caption ?? '')}"><input class="input sm" data-l="${id}" placeholder="${t('Location')}" value="${esc(d.l ?? areaName(p.area))}"></div>`; }).join('')}
       </div>
       <button class="btn block" id="hgo" ${prev && MP && !MP.missing.length ? '' : 'disabled'}>${t('Create report')}</button>
-      <p class="small muted" id="hst">${t('Then open it in Excel, update statistics, observations, toolbox talks and next week’s plan, save it, and send it as usual.')}</p>`, { back: true });
-    $('#hf').onchange = async e => {
+      <p class="small muted" id="hst">${t('Then open it in Excel, update statistics, observations, toolbox talks and next week’s plan, save it, and issue it in Create reports.')}</p>`, { back: true });
+    if ($('#hf')) $('#hf').onchange = async e => {
       const f = e.target.files[0]; if (!f) return;
-      try { H.buf = await f.arrayBuffer(); H.prev = await HseReport.read(H.buf); H.fileName = f.name; H.cutoff = HseReport.addDays(H.prev.cutoff, 7);
+      try { H.buf = await f.arrayBuffer(); H.prev = await HseReport.read(H.buf); H.fileName = f.name; H.fromIssued = false; H.cutoff = HseReport.addDays(H.prev.cutoff, 7); H.autoPicked = false;
         if (!H.prev.layoutOK) throw new Error(t('The Site Photos sheet is not in the usual format.')); renderSafety(); }
       catch (err) { H.prev = null; toast(err.message, true); }
     };
@@ -543,6 +596,7 @@
     $('#hgo').onclick = async () => {
       if (!H.cutoff) return toast(t('Enter the cut-off date.'), true);
       if (!MP || MP.missing.length) return toast(t('Enter this week’s manpower in Daily first.'), true);
+      if (!H.pick.length && !confirm(t('No safety photos are selected – the Site Photos sheet will be empty. Create the report anyway?'))) return;
       if (H.cutoff <= H.prev.cutoff) return toast(t('The cut-off date must be after last week’s ({d}).', { d: fmt(H.prev.cutoff) }), true);
       const btn = $('#hgo'); btn.disabled = true; $('#hst').textContent = t('Preparing…');
       try {
@@ -822,6 +876,36 @@
   const PURPOSE_DIR = { progress: 'Progress', closeout: 'Closeout', safety: 'Safety', qaqc: 'QA-QC' };
   const purposeOf = p => p.purpose || 'progress';
   const purposeTag = p => purposeOf(p) === 'progress' ? '' : `<b class="pp-tag ${purposeOf(p)}">${t((PURPOSES.find(x => x[0] === purposeOf(p)) || [])[1] || '')}</b>`;
+  function photoSheet(p, after) {
+    const edit = can('photos');
+    sheet(`<img src="${esc(p.full_url || p.url)}" style="width:100%;border-radius:10px" alt="">
+      <p style="margin:8px 0 4px">${purposeTag(p)} ${p.item ? `<b>${esc(p.item)}</b> · ` : ''}${p.area ? `<b>${esc(areaLabel(p.area))}</b> · ` : ''}${fmt(p.taken_on)}</p>
+      ${edit ? `<div class="field" style="margin-top:8px"><label>${t('Caption')}</label><input class="input" id="pcap" value="${esc(p.caption || '')}" placeholder="${t('Add a caption')}"></div>
+        <button class="btn block" id="pcsave">${t('Save caption')}</button>` : `<p>${esc(p.caption || '')}</p>`}`, (el, close) => {
+      if (!edit) return;
+      $('#pcsave', el).onclick = async () => {
+        const v = $('#pcap', el).value.trim() || null; if (v === (p.caption || null)) return close();
+        try { await api.updatePhoto(p.id, { caption: v }); p.caption = v; toast(t('Caption saved')); close(); after?.(); } catch (err) { toast(err.message, true); }
+      };
+    });
+  }
+  const dropBoxes = () => { const sh = document.querySelector('.sheet'); return [...(sh || document.querySelector('main') || document).querySelectorAll('label.drop')].filter(l => l.offsetParent && document.getElementById(l.htmlFor)); };
+  const dropBoxFor = target => target?.closest?.('label.drop') || (dropBoxes().length === 1 ? dropBoxes()[0] : null);
+  const accepts = (inp, f) => { const a = (inp.accept || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean); if (!a.length) return true;
+    return a.some(x => x.startsWith('.') ? f.name.toLowerCase().endsWith(x) : x.endsWith('/*') ? (f.type || '').startsWith(x.slice(0, -1)) : f.type === x); };
+  const clearDrag = () => { document.body.classList.remove('dragging'); $$('label.drop.dragon').forEach(x => x.classList.remove('dragon')); };
+  let dragDepth = 0;
+  document.addEventListener('dragenter', e => { if (!e.dataTransfer?.types?.includes('Files') || !dropBoxes().length) return; dragDepth++; document.body.classList.add('dragging'); });
+  document.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; clearDrag(); } });
+  document.addEventListener('dragover', e => { if (!e.dataTransfer?.types?.includes('Files') || !dropBoxes().length) return; e.preventDefault(); const z = dropBoxFor(e.target); $$('label.drop.dragon').forEach(x => x !== z && x.classList.remove('dragon')); z?.classList.add('dragon'); e.dataTransfer.dropEffect = z ? 'copy' : 'none'; });
+  document.addEventListener('drop', e => {
+    if (!e.dataTransfer?.files?.length) return; e.preventDefault(); dragDepth = 0; clearDrag();
+    const z = dropBoxFor(e.target); if (!z) { if (dropBoxes().length) toast(t('Drop the file on one of the upload boxes.'), true); return; }
+    const inp = document.getElementById(z.htmlFor); let files = [...e.dataTransfer.files].filter(f => accepts(inp, f));
+    if (!files.length) return toast(t('This file type is not accepted here.'), true);
+    if (!inp.multiple) files = files.slice(0, 1);
+    const dt = new DataTransfer(); files.forEach(f => dt.items.add(f)); inp.files = dt.files; inp.dispatchEvent(new Event('change', { bubbles: true }));
+  });
   async function renderGallery() {
     if (!can('view_progress') && !can('photos') && !isAdmin()) return renderOverview();
     shell('Site photos', `<div class="empty">${t('Loading…')}</div>`, { back: true });
@@ -839,7 +923,7 @@
       : `<div class="empty">${t('No site photos yet.')}</div>`}`, { back: true });
     $$('[data-a]').forEach(b => b.onclick = () => { G.area = b.dataset.a; renderGallery(); });
     $$('[data-u]').forEach(b => b.onclick = () => { G.purpose = b.dataset.u; renderGallery(); });
-    $$('[data-p]').forEach(b => b.onclick = () => { const p = photos.find(x => String(x.id) === b.dataset.p); sheet(`<img src="${esc(p.full_url || p.url)}" style="width:100%;border-radius:10px" alt=""><p>${purposeTag(p)} ${p.item ? `<b>${esc(p.item)}</b> · ` : ''}${p.area ? `<b>${esc(areaLabel(p.area))}</b> · ` : ''}${esc(p.caption || '')} · ${fmt(p.taken_on)}</p>`); });
+    $$('[data-p]').forEach(b => b.onclick = () => photoSheet(photos.find(x => String(x.id) === b.dataset.p), renderGallery));
   }
 
 
@@ -1214,8 +1298,6 @@
     const rowsE = eq.map(r => `<tr><td dir="ltr">${esc(r.name)}</td><td><input class="num" inputmode="numeric" data-c="${esc(r.code)}" data-k="qty" value="${val(src.equipment, r.code, 'qty')}"></td></tr>`).join('');
     const note = isFri ? t('Friday – non-working day on the site calendar') : prev ? t('Pre-filled from {d} – check and save', { d: fmt(prev.day) }) : (cur.manpower.length ? `<span class="badge ok">${t('Saved')}</span>` : '');
     shell('Daily manpower & equipment', `
-      ${can('delivery_notes') ? `<button class="item linkrow" onclick="location.hash='#/delivery'"><div class="main"><div class="nm">${t('Delivery notes')}</div><div class="meta">${t('Scan a note and link it to the order')}</div></div><span class="chev">›</span></button>` : ''}
-      <button class="item linkrow" onclick="location.hash='#/safety'"><div class="main"><div class="nm">${t('Weekly HSE report')}</div><div class="meta">${t('Uses this week’s manpower and safety photos')}</div></div><span class="chev">›</span></button>
       <div class="two" style="margin-bottom:12px"><input class="input" type="date" id="day" value="${D.day}" max="${today()}"><div class="small muted" style="align-self:center">${note}</div></div>
       <div class="seg"><button data-tab="labour" class="${D.tab === 'labour' ? 'on' : ''}">${t('Manpower')}</button><button data-tab="equip" class="${D.tab === 'equip' ? 'on' : ''}">${t('Equipment')}</button></div>
       <div id="tl" class="${D.tab === 'labour' ? '' : 'hidden'}"><table class="grid-table"><thead><tr><th>${t('Trade')}</th><th>${t('Mabani')}</th><th>${t('Sub')}</th><th>${t('Total')}</th></tr></thead>
@@ -1274,9 +1356,10 @@
         <div id="pend"></div>
       </div>
       <div class="section-h"><h2>${t('Recent')}</h2><span class="small muted">${t('{n} photos', { n: photos.length })}</span></div>
-      ${photos.length ? `<div class="photo-grid">${photos.map(p => `<div class="ph"><img src="${esc(p.url)}" loading="lazy" alt="">${purposeTag(p)}<span>${esc(p.item ? p.item + ' – ' : '')}${esc(p.caption || '')} · ${fmt(p.taken_on)}</span></div>`).join('')}</div>` : `<div class="empty">${t('No photos yet.')}</div>`}`);
+      ${photos.length ? `<div class="photo-grid">${photos.map(p => `<div class="ph" data-ph="${p.id}" style="cursor:pointer"><img src="${esc(p.url)}" loading="lazy" alt="">${purposeTag(p)}<span>${esc(p.item ? p.item + ' – ' : '')}${esc(p.caption || '')} · ${fmt(p.taken_on)}</span></div>`).join('')}</div>` : `<div class="empty">${t('No photos yet.')}</div>`}`);
     $$('[data-pu]').forEach(b => b.onclick = () => { U.purpose = b.dataset.pu; renderPhotos(); });
     if ($('#item')) $('#item').onchange = $('#item').oninput = () => { if (U.purpose === 'closeout') U.item = $('#item').value; else U.ref = $('#item').value; };
+    $$('[data-ph]').forEach(el => el.onclick = () => photoSheet(photos.find(x => String(x.id) === el.dataset.ph), renderPhotos));
     // photos wait here until "Upload" is tapped
     U.pending = U.pending || [];
     $('#area').onchange = e => { U.area = e.target.value; };
@@ -1326,7 +1409,7 @@
       <button class="btn ghost block mb" id="cpw">${t('Change password')}</button>
       <button class="btn ghost block mb" onclick="location.hash='#/settings'">${t('Settings')}</button>
       <a class="btn ghost block mb" href="mailto:${esc(CFG.adminEmail || '')}?subject=${encodeURIComponent('MABANI Project Control')}">${t('Contact administrator')}</a>
-      ${!standalone ? `<div class="card flat"><h3>${t('Install on this phone')}</h3><p class="small muted" style="margin:6px 0 0">${t('iPhone: open in Safari → Share → Add to Home Screen.')}<br>${t('Android: open in Chrome → ⋮ menu → Install app.')}</p></div>` : ''}
+      ${!standalone ? `<div class="card flat"><h3>${t('Install on this device')}</h3><p class="small muted" style="margin:6px 0 0">${/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? `${t('iPhone: open in Safari → Share → Add to Home Screen.')}<br>${t('Android: open in Chrome → ⋮ menu → Install app.')}` : t('Laptop / PC: in Chrome or Edge, click the install icon at the right of the address bar → Install. Then right-click the PMCS icon on the taskbar → Pin to taskbar.')}</p></div>` : ''}
       <button class="btn dark block" id="so">${t('Sign out')}</button>
       <p class="small muted" style="text-align:center;margin-top:14px">${t('Last sign-in')}: ${u.last_sign_in_at ? new Date(u.last_sign_in_at).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '–'} · ${t('Version')} ${CFG.version}</p>`);
     $$('.item[data-p]').forEach(r => r.onclick = () => { selectProject(S.projects.find(p => p.id === r.dataset.p)); renderAccount(); });
@@ -1338,7 +1421,7 @@
     const st = S.me.settings || {};
     shell('Settings', `
       <div class="card">
-        <label class="switch-row"><div><b>${t('Notifications on this phone')}</b><div class="small muted">${t('Reminders for your entries and cut-off days.')}</div></div><input type="checkbox" id="s1" ${st.push !== false ? 'checked' : ''}></label>
+        <label class="switch-row"><div><b>${t('Notifications on this device')}</b><div class="small muted">${t('Reminders for your entries and cut-off days.')}</div></div><input type="checkbox" id="s1" ${st.push !== false ? 'checked' : ''}></label>
         ${can('daily') ? `<div class="field" style="margin-top:12px"><label>${t('Daily reminder time')}</label><input class="input" type="time" id="s2" value="${st.reminder_time || '17:00'}"></div>` : ''}
         <label class="switch-row"><div><b>${t('Email notifications')}</b><div class="small muted">${t('Weekly summary and report issue notices.')}</div></div><input type="checkbox" id="s3" ${st.email ? 'checked' : ''}></label>
       </div><button class="btn block" id="ss">${t('Save')}</button>`, { back: true });
@@ -1530,7 +1613,7 @@
 
   // ------------------------------------------------------------ ROUTER / BOOT
   const routes = { '#/home': renderHome, '#/progress': renderProgress, '#/daily': renderDaily, '#/photos': renderPhotos, '#/account': renderAccount,
-    '#/settings': renderSettings, '#/overview': renderOverview, '#/reports': renderReports, '#/compare': renderCompare, '#/engineering': renderEngineering, '#/procurement': renderProcurement, '#/delivery': renderDelivery, '#/project': renderProject, '#/payments': renderPayments, '#/gallery': renderGallery, '#/reportphotos': renderReportPhotos, '#/safety': renderSafety, '#/admin/import': renderImport, '#/admin/users': renderUsers };
+    '#/settings': renderSettings, '#/overview': renderOverview, '#/reports': renderReports, '#/compare': renderCompare, '#/engineering': renderEngineering, '#/procurement': renderProcurement, '#/delivery': renderDelivery, '#/project': renderProject, '#/payments': renderPayments, '#/gallery': renderGallery, '#/reportphotos': renderReportPhotos, '#/safety': renderSafety, '#/makereports': renderMakeReports, '#/admin/import': renderImport, '#/admin/users': renderUsers };
   async function route() {
     $$('.sheet-bg').forEach(x => x.remove());
     if (!S.me) return;

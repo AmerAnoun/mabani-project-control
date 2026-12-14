@@ -349,3 +349,6 @@ a.btn { text-decoration: none; box-sizing: border-box; }
 .pend-grid .x { position: absolute; top: 3px; inset-inline-end: 3px; width: 24px; height: 24px; border-radius: 50%; border: 0; background: rgba(35,48,58,.75); color: #fff; font-size: 17px; line-height: 22px; cursor: pointer; }
 .fr .im { position: relative; } .frx { position: absolute; top: 2px; inset-inline-end: 2px; width: 22px; height: 22px; border-radius: 50%; border: 0; background: rgba(35,48,58,.8); color: #fff; font-size: 15px; line-height: 20px; cursor: pointer; padding: 0; }
 .linkbtn { background: none; border: 0; color: var(--teal-dark, #4f8a94); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; text-decoration: underline; }
+/* v1.5.4 – drag and drop anywhere */
+body.dragging label.drop { outline: 2px dashed var(--teal); outline-offset: 2px; background: var(--lteal); }
+label.drop.dragon { outline: 3px solid var(--slate) !important; background: #d6e7ea !important; }

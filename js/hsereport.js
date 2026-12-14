@@ -77,7 +77,9 @@
     for (let r = 4; r <= 33; r++) { const e = ob.get('E' + r)?.value; if (e && String(ob.get('K' + r)?.value || '').toLowerCase() !== 'closed') open_obs.push(String(e)); }
     const photos = R.sh['Site Photos'];
     const layoutOK = ['A4', 'F4', 'A23', 'F23', 'A42', 'F42'].every((c, i) => String(photos.get(c)?.value || '').toUpperCase().replace(/\s+/g, ' ').trim() === 'PHOTO ' + (i + 1));
-    return { report_no: g('F4'), week: g('F5'), cutoff: fromSerial(cut), prepared_by: g('B8'), open_obs, layoutOK };
+    const num = r => { const v = g(r); return typeof v === 'number' ? v : null; };
+    const stats = { manhours_week: num('B20'), manhours_to_date: num('D20'), safe_manhours_to_date: num('D21'), lti_to_date: num('D23'), near_miss_to_date: num('D27'), observations_to_date: num('D30'), toolbox_talks_to_date: num('D32') };
+    return { report_no: g('F4'), week: g('F5'), cutoff: fromSerial(cut), prepared_by: g('B8'), open_obs, layoutOK, stats, calculated: stats.manhours_to_date !== null };
   }
 
   const nextNo = s => String(s || '').replace(/(\d+)(?!.*\d)/, d => String(+d + 1).padStart(d.length, '0'));
@@ -100,9 +102,14 @@
     // manpower table (rows 12–15) from the app's daily manpower
     if (manpower) {
       if (!/company/i.test(String(w.get('A11')?.value || '')) || !/total/i.test(String(w.get('A16')?.value || ''))) throw new Error('The manpower table in the Weekly Report sheet is not in the usual place (rows 12–15).');
-      const put = (r, m) => { w.set('A' + r, m.label); w.set('C' + r, m.labour); w.set('F' + r, m.days); w.set('H' + r, m.remarks || null); if (m.staff !== undefined) w.set('B' + r, m.staff); };
-      put(12, manpower.mabani); put(14, manpower.sub);
-      ['A', 'B', 'C', 'F', 'H'].forEach(c => w.set(c + '15', c === 'A' ? null : c === 'H' ? null : 0));
+      // labour = average per day (whole number); man-hours = exact man-days × hours/day from the app, so report and app always match
+      const put = (r, m) => { w.set('A' + r, m.label); w.set('C' + r, m.labour); w.set('F' + r, m.days); w.set('H' + r, m.remarks || null);
+        const hrs = +(w.get('E' + r)?.value) || 8; w.set('G' + r, Math.round(m.manDays * hrs)); };
+      put(12, manpower.mabani);
+      if (manpower.siteDays !== undefined) w.set('F13', manpower.siteDays);      // staff on site on the days the site worked
+      // one row per subcontractor trade (rows 14–15); a third trade onwards is combined in row 15
+      const subs = manpower.subs || [];
+      [14, 15].forEach((r, i) => { const m = subs[i]; if (m) put(r, m); else ['A', 'B', 'C', 'F', 'G', 'H'].forEach(c => w.set(c + r, c === 'G' ? 0 : null)); });
     }
     // incident log: one NIL line for the new period
     const il = R.sh['Incident Log']; il.clearRows(4, 33, 'ABCDEFGHIJKL'.split(''));
@@ -119,7 +126,7 @@
     SLOTS.forEach(([pic, dsc, loc, dt], i) => {
       const p = photos[i];
       if (ps.get(pic)) ps.set(pic, null);
-      ps.set(dsc, p ? p.description || '' : null); ps.set(loc, p ? p.location || '' : null); ps.set(dt, p ? toSerial(p.date) : null);
+      ps.set(dsc, p ? p.description || '' : null); ps.set(loc, p ? p.location || '' : null); ps.set(dt, p ? dmy(p.date) : null);   // as text: the date cells are not always date-formatted (typed by hand in earlier reports)
     });
     // label columns (A and F: "Description:", "Location:", "Date:") wide enough for the bold labels
     ps.xml = ps.xml.replace(/<col\b[^>]*>/g, c => { const mn = +(/min="(\d+)"/.exec(c) || [])[1], mx = +(/max="(\d+)"/.exec(c) || [])[1], wd = +(/width="([\d.]+)"/.exec(c) || [])[1];

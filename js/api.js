@@ -131,7 +131,15 @@
         chk(await sb.storage.from('delivery-notes').upload(path, blob, { contentType: 'application/pdf' }));
         return chk(await sb.from('delivery_notes').insert({ project_id: pid, file_path: path, ...meta }).select().single());
       },
+      async hseReports(pid) { return chk(await sb.from('hse_reports').select('*').eq('project_id', pid).order('cutoff', { ascending: false })); },
+      async issueHse(pid, file, meta) {
+        const path = `${pid}/hse/${String(meta.report_no).replace(/[^\w.-]+/g, '_')}-${Date.now()}.xlsx`;
+        chk(await sb.storage.from('reports').upload(path, file, { contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+        return chk(await sb.from('hse_reports').upsert({ project_id: pid, file_path: path, issued_at: new Date().toISOString(), ...meta }, { onConflict: 'project_id,cutoff' }).select().single());
+      },
+      async fileBlob(bucket, path) { const r = await sb.storage.from(bucket).download(path); if (r.error) throw new Error(r.error.message); return r.data; },
       async fileUrl(bucket, path) { const r = await sb.storage.from(bucket).createSignedUrl(path, 900); if (r.error) throw new Error(r.error.message); return r.data.signedUrl; },
+      async updatePhoto(id, fields) { return chk(await sb.from('photos').update(fields).eq('id', id).select().single()); },
       async uploadPhoto(pid, blob, meta, thumb) {
         const path = `${pid}/${meta.taken_on}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`;
         chk(await sb.storage.from('site-photos').upload(path, blob, { contentType: 'image/jpeg' }));
