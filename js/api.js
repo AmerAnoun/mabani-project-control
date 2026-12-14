@@ -7,10 +7,11 @@
     'view_reports', 'view_status', 'view_commercial', 'review', 'manage_users'];
   const PRESETS = {
     'Administrator': PERMS.slice(),
-    'Project Manager': ['site_progress', 'view_progress', 'daily', 'photos', 'delivery_notes', 'view_reports'],
-    'Document Control': ['submittal_upload'],
-    'Procurement': ['po_dates'],
-    'Finance': ['payments'],
+    // go-live 14-Dec-2026: everyone sees everything (incl. commercial) and edits only their own part
+    'Project Manager': ['view_progress', 'view_reports', 'view_status', 'view_commercial', 'site_progress', 'daily', 'photos', 'delivery_notes'],
+    'Document Control': ['view_progress', 'view_reports', 'view_status', 'view_commercial', 'submittal_upload'],
+    'Procurement': ['view_progress', 'view_reports', 'view_status', 'view_commercial', 'po_dates'],
+    'Finance': ['view_progress', 'view_reports', 'view_status', 'view_commercial', 'payments'],
     'Management': ['view_progress', 'view_reports', 'view_commercial', 'view_status'],
   };
 
@@ -184,7 +185,7 @@
       },
       // ---- administrator
       async reports(pid) {
-        return chk(await sb.from('report_snapshots').select('id, data_date, report_type, report_no, data, updated_at').eq('project_id', pid).order('data_date', { ascending: false }));
+        return chk(await sb.from('report_snapshots').select('id, data_date, report_type, report_no, data, updated_at, xlsm_path, pdf_path').eq('project_id', pid).order('data_date', { ascending: false }));
       },
       async planCurve(pid) { return chk(await sb.from('plan_curves').select('points').eq('project_id', pid).maybeSingle())?.points || []; },
       async saveCurve(pid, points) { if (points?.length) chk(await sb.from('plan_curves').upsert({ project_id: pid, points, source: 'Progress Dashboard – Plan_Baseline', updated_at: new Date().toISOString() })); },
@@ -198,6 +199,12 @@
         const path = `${pid}/photos/${dd}/${slot}-${Date.now()}.jpg`;
         const up = await sb.storage.from('reports').upload(path, blob, { contentType: 'image/jpeg' }); if (up.error) throw new Error(up.error.message);
         return chk(await sb.from('report_photos').upsert({ project_id: pid, data_date: dd, slot, file_path: path, ...meta }, { onConflict: 'project_id,data_date,slot' }).select().single());
+      },
+      // the issued dashboard workbook (.xlsm) and PDF of a report – kept as issued, opened only by Management, Finance and the planner
+      async saveIssuedFile(pid, snapIds, kind, file, name) {
+        const path = `${pid}/dashboard/${Date.now()}/${name.replace(/[^\w. ()-]+/g, '_')}`;
+        chk(await sb.storage.from('reports').upload(path, file, { contentType: kind === 'pdf' ? 'application/pdf' : 'application/vnd.ms-excel.sheet.macroEnabled.12' }));
+        chk(await sb.from('report_snapshots').update({ [kind === 'pdf' ? 'pdf_path' : 'xlsm_path']: path }).in('id', snapIds)); return path;
       },
       async commercial(snapshotId) { return chk(await sb.from('report_commercial').select('data').eq('snapshot_id', snapshotId).maybeSingle())?.data || null; },
       async saveReports(pid, snaps) {

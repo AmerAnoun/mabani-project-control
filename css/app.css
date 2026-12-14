@@ -364,3 +364,13 @@ label.drop.dragon { outline: 3px solid var(--slate) !important; background: #d6e
 .item.rv.off .rvt { text-decoration: line-through; }
 #sdl { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 #sdl svg { width: 16px; height: 16px; flex: none; }
+.ovfiles { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -4px 0 12px; }
+.ovfiles .btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; font-size: 13px; }
+.ovfiles .btn svg { width: 16px; height: 16px; }
+.ovfiles .linkbtn { margin-inline-start: auto; font-size: 13px; cursor: pointer; }
+/* v2.0 – Home grouped by purpose */
+.hgroup { margin-bottom: 18px; }
+.hgroup h2 { font-size: 12.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--grey); margin: 0 2px 8px; font-weight: 700; }
+.hgroup .tiles .tile { min-height: 96px; }
+@media (min-width: 700px) { .tiles { grid-template-columns: repeat(3, 1fr); } }
+@media (min-width: 1000px) { .tiles { grid-template-columns: repeat(4, 1fr); } }

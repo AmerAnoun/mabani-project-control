@@ -186,32 +186,38 @@
     const d = new Date(), h = d.getHours();
     const greet = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
     const dateTxt = d.toLocaleDateString(isAr() ? 'ar-AE-u-nu-latn' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    // tiles are grouped: Your tasks (what this person enters) · Site · Engineering & commercial · Reports · Planner
     const tiles = [];
     const ns = s => `<span class="s">${t(s)}</span>`;
+    const T = (g, h, ic, tt, sub) => tiles.push({ g, h, ic, tt, sub });
+    const mine = k => can(k) && !isAdmin();
     const seeProg = can('site_progress') || can('view_progress');
-    if (can('daily') || seeProg) {
-      const [acts, days] = await Promise.all([seeProg ? loadActs() : [], can('daily') ? api.dailyDays(S.project.id) : []]);
-      if (can('daily')) tiles.push(['#/daily', I.crew, 'Daily manpower', days.includes(today()) ? `<span class="s done">${t('✓ Entered today')}</span>` : `<span class="s due">${t('Due today')}</span>`]);
-      if (seeProg) {
-        const late = acts.filter(a => a.late).length, inprog = acts.filter(a => a.started && !a.done).length;
-        tiles.push(['#/progress', I.prog, 'Construction progress', `<span class="s">${t('{n} in progress', { n: inprog })}${late ? ` · <b style="color:var(--late)">${t('{n} late', { n: late })}</b>` : ''}</span>`]);
-      }
-    }
-    if (can('photos')) tiles.push(['#/photos', I.cam, 'Site photos', ns('Upload today’s photos')]);
-    if (can('delivery_notes')) tiles.push(['#/delivery', I.truck, 'Delivery notes', ns('Scan and link to the order')]);
-    if (can('daily') || isAdmin()) tiles.push(['#/makereports', I.rep, 'Create reports', ns('Weekly HSE report')]);
-    if (can('submittal_upload') || can('view_status')) tiles.push(['#/engineering', I.doc, can('submittal_upload') && !isAdmin() ? 'Submittal log' : 'Engineering', ns(can('submittal_upload') && !isAdmin() ? 'Upload the updated log' : 'Submittals and approvals')]);
-    if (can('po_dates') || can('view_status')) tiles.push(['#/procurement', I.cart, can('po_dates') && !isAdmin() ? 'LPOs' : 'Procurement', ns(can('po_dates') && !isAdmin() ? 'Upload purchase orders' : 'POs and deliveries')]);
-    if (can('payments') || isAdmin()) tiles.push(['#/payments', I.money, 'Payments', ns(can('payments') && !isAdmin() ? 'Upload finance file' : 'Finance updates')]);
-    if (can('review')) tiles.push(['#/review', I.check, 'Review & approve', ns('Weekly P6 update')]);
-    tiles.push(['#/overview', I.donut, 'Project overview', ns('Latest issued update')]);
-    if (can('view_reports')) tiles.push(['#/reports', I.rep, 'Issued reports', ns('Weekly and monthly')], ['#/compare', I.chart, 'Compare reports', ns('Two periods side by side')]);
-    if (isAdmin()) tiles.push(['#/admin/import', I.upload, 'Programme (P6)', ns('Import XER')], ['#/admin/users', I.users, 'Users & permissions', ns('Give access')]);
+    let acts = [], days = [];
+    if (can('daily') || seeProg) [acts, days] = await Promise.all([seeProg ? loadActs() : [], (can('daily') || seeProg) ? api.dailyDays(S.project.id).catch(() => []) : []]);
+    if (can('daily') || seeProg) T(mine('daily') ? 'task' : 'site', '#/daily', I.crew, 'Daily manpower', days.includes(today()) ? `<span class="s done">${t('✓ Entered today')}</span>` : mine('daily') ? `<span class="s due">${t('Due today')}</span>` : ns('Not entered yet today'));
+    if (seeProg) { const late = acts.filter(a => a.late).length, inprog = acts.filter(a => a.started && !a.done).length;
+      T(mine('site_progress') ? 'task' : 'site', '#/progress', I.prog, 'Construction progress', `<span class="s">${t('{n} in progress', { n: inprog })}${late ? ` · <b style="color:var(--late)">${t('{n} late', { n: late })}</b>` : ''}</span>`); }
+    if (can('photos')) T(mine('photos') ? 'task' : 'site', '#/photos', I.cam, 'Site photos', ns('Upload today’s photos'));
+    else if (can('view_progress')) T('site', '#/gallery', I.cam, 'Site photos', ns('View and download'));
+    if (can('delivery_notes')) T(mine('delivery_notes') ? 'task' : 'site', '#/delivery', I.truck, 'Delivery notes', ns('Scan and link to the order'));
+    else if (can('view_status') || can('po_dates')) T('site', '#/delivery', I.truck, 'Delivery notes', ns('View and download'));
+    if (can('daily') || isAdmin()) T(mine('daily') ? 'task' : 'site', '#/makereports', I.rep, mine('daily') ? 'Create reports' : 'HSE reports', ns('Weekly HSE report'));
+    else if (can('view_reports')) T('site', '#/makereports', I.rep, 'HSE reports', ns('Issued weekly HSE reports'));
+    if (can('submittal_upload') || can('view_status')) T(mine('submittal_upload') ? 'task' : 'eng', '#/engineering', I.doc, 'Engineering', ns(mine('submittal_upload') ? 'Upload the updated log' : 'Submittals and approvals'));
+    if (can('po_dates') || can('view_status')) T(mine('po_dates') ? 'task' : 'eng', '#/procurement', I.cart, 'Procurement', ns(mine('po_dates') ? 'Upload purchase orders' : 'POs and deliveries'));
+    if (can('payments') || isAdmin() || can('view_commercial')) T(mine('payments') ? 'task' : 'eng', '#/payments', I.money, 'Payments', ns(mine('payments') ? 'Upload finance file' : 'Finance updates'));
+    T('rep', '#/overview', I.donut, 'Project overview', ns('Latest issued update'));
+    if (can('view_reports')) { T('rep', '#/reports', I.rep, 'Issued reports', ns('Weekly and monthly')); T('rep', '#/compare', I.chart, 'Compare reports', ns('Two periods side by side')); }
+    if (can('review')) T('task', '#/review', I.check, 'Review & approve', ns('Weekly P6 update'));
+    if (isAdmin()) { T('task', '#/admin/import', I.upload, 'Programme (P6)', ns('Import XER')); T('task', '#/admin/users', I.users, 'Users & permissions', ns('Give access')); }
+    const GROUPS = [['task', 'Your tasks'], ['site', 'Site'], ['eng', 'Engineering & commercial'], ['rep', 'Reports']];
+    const tileHtml = x => `<button class="tile" onclick="location.hash='${x.h}'"><div class="ic">${x.ic}</div><div class="t">${t(x.tt)}</div>${x.sub}</button>`;
+    const groupsHtml = GROUPS.map(([g, l]) => { const list = tiles.filter(x => x.g === g); return list.length ? `<div class="hgroup"><h2>${t(l)}</h2><div class="tiles">${list.map(tileHtml).join('')}</div></div>` : ''; }).join('');
     shell(null, `
       <div class="hello"><div class="date">${dateTxt}</div><h1>${t(greet)}، ${esc(displayName(S.me))}</h1>
       <div class="muted small">${esc(S.me.designation || '')}${S.access?.preset && S.access.preset !== S.me.designation ? ' · ' + t(S.access.preset) : ''}</div></div>
       ${!S.perms.length ? `<div class="card">${t('Your account is ready. The administrator will give you access to a project.')}</div>` : ''}
-      <div class="tiles">${tiles.map(([hh, ic, tt, s]) => `<button class="tile" ${hh ? `onclick="location.hash='${hh}'"` : 'disabled'}><div class="ic">${ic}</div><div class="t">${t(tt)}</div>${s}</button>`).join('')}</div>`);
+      ${groupsHtml}`);
     if (!isAr()) { const h1 = $('.hello h1'); h1.textContent = h1.textContent.replace('،', ','); }
   }
 
@@ -221,6 +227,7 @@
   const aed = v => v === null || v === undefined ? '–' : '⁦AED ' + Math.round(v).toLocaleString('en-US') + '⁩';
   const ltr = s => '⁦' + s + '⁩';
   const daysBetween = (a, b) => Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 86400000);
+  const issuedName = (r, ext) => `${r.report_type} Progress Dashboard ${String(r.report_no ?? '').padStart(2, '0')}_${S.project.name}_CutOff_${fmt(r.data_date).replace(/[⁦⁩]/g, '').replace(/-(\d\d)$/, '-20$1')}.${ext}`;
   async function loadReports() { if (!S.reports || S.reportsFor !== S.project.id) { S.reports = await api.reports(S.project.id); S.reportsFor = S.project.id; } return S.reports; }
 
   function ring(planned, actual) {
@@ -328,6 +335,9 @@
         <button class="nav" ${prevR ? `data-go="${prevR.id}"` : 'disabled'} aria-label="${t('Previous report')}">${I.chev}</button>
         <button class="mid" id="dpick"><span class="l">${esc(label)}${!nextR ? ` <span class="badge ok">${t('Latest')}</span>` : ''}</span><span class="d">${t('Data date')} ${fmt(pick.data_date)} ▾</span></button>
         <button class="nav nx" ${nextR ? `data-go="${nextR.id}"` : 'disabled'} aria-label="${t('Next report')}">${I.chev}</button></div>
+      ${(seeCom || can('review')) && (pick.pdf_path || pick.xlsm_path || can('review')) ? `<div class="ovfiles">
+        ${pick.pdf_path ? `<button class="btn ghost" data-iss="pdf">${I.doc} PDF</button>` : ''}${pick.xlsm_path ? `<button class="btn ghost" data-iss="xlsm">${I.doc} ${t('Excel (dashboard)')}</button>` : ''}
+        ${can('review') ? `<label class="linkbtn" for="isspdf">${t(pick.pdf_path ? 'Replace PDF' : 'Attach the issued PDF')}</label><input type="file" id="isspdf" accept=".pdf" class="hidden">` : ''}</div>` : ''}
       <div class="card ov-main">${ring(d.planned, d.actual)}
         <div class="kv2">
           <span><i class="dot pl"></i>${t('Planned')}</span><b>${pctTxt(d.planned)}</b>
@@ -364,6 +374,10 @@
       ${(d.lookahead || []).length ? `<div class="card"><div class="ov-h">${t('Look-ahead')}</div><ul class="ov-ul" dir="ltr">${d.lookahead.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
       <div class="small muted" style="text-align:center;margin:6px 0 14px">${t('Source: issued progress report (approved P6 update). Drafts are not shown.')}</div>`);
     $$('[data-go]').forEach(b => b.onclick = () => { location.hash = '#/overview?id=' + b.dataset.go; });
+    $$('[data-iss]').forEach(b => b.onclick = () => { const k = b.dataset.iss; openFile('reports', k === 'pdf' ? pick.pdf_path : pick.xlsm_path, issuedName(pick, k)); });
+    if ($('#isspdf')) $('#isspdf').onchange = async e => { const f = e.target.files[0]; if (!f) return;
+      try { const ids = reps.filter(r => r.data_date === pick.data_date && r.report_type === pick.report_type).map(r => r.id);
+        await api.saveIssuedFile(S.project.id, ids, 'pdf', f, issuedName(pick, 'pdf')); S.reports = null; toast(t('PDF attached')); renderOverview(); } catch (err) { toast(err.message, true); } };
     $('#dpick').onclick = () => sheet(`<h2>${t('Issued reports')}</h2><div class="list" style="margin-top:12px;max-height:60vh;overflow:auto">${order.slice().reverse().map(r => `
         <div class="item" data-r="${r.id}" style="cursor:pointer"><div class="main"><div class="nm">${repLabel(r)}</div><div class="meta">${t('Data date')} ${fmt(r.data_date)}</div></div>
         <div class="rnums"><span dir="ltr">${pctTxt(r.data.planned)} / ${pctTxt(r.data.actual)}</span></div>${r.id === pick.id ? `<span class="badge ok">${t('Current')}</span>` : ''}</div>`).join('')}</div>`,
@@ -637,12 +651,13 @@
 
   // ------------------------------------------------------------ CREATE REPORTS (site team): weekly HSE report – create, issue, register
   async function renderMakeReports() {
-    if (!can('daily') && !isAdmin()) return renderHome();
+    if (!can('daily') && !isAdmin() && !can('view_reports')) return renderHome();
+    const mk = can('daily') || isAdmin();
     shell('Create reports', `<div class="empty">${t('Loading…')}</div>`, { back: true });
     const list = await api.hseReports(S.project.id); const last = list[0];
     const nextNo = last ? HseReport.nextNo(last.report_no) : null, nextCut = last ? HseReport.addDays(last.cutoff, 7) : null;
     shell('Create reports', `
-      <div class="card"><div class="ov-h">${t('Weekly HSE report')}</div>
+      ${mk ? `<div class="card"><div class="ov-h">${t('Weekly HSE report')}</div>
         ${last ? `<div class="kvrow"><span>${t('Last issued')}</span><b dir="ltr">${esc(last.report_no)} · ${fmt(last.cutoff)}</b></div>
           <button class="btn block" style="margin-top:10px" onclick="location.hash='#/safety'">${t('Create {n} (cut-off {d})', { n: esc(nextNo), d: fmt(nextCut) })}</button>`
         : `<p class="small muted" style="margin-top:0">${t('First time only: issue last week’s final report below. From then on the app creates each new report from the last issued one.')}</p>`}
@@ -650,13 +665,13 @@
         <p class="small muted" style="margin-top:0">${t('After completing the report in Excel and saving it, drop it here. It becomes the official copy and the base for next week’s report.')}</p>
         <label class="drop" for="hif">${I.upload}<div><b>${t('Choose or drop the final HSE report (.xlsx)')}</b></div></label>
         <input type="file" id="hif" accept=".xlsx" class="hidden"><div id="hir"></div>
-      </div>
+      </div>` : ''}
       <div class="section-h"><h2>${t('Issued HSE reports')}</h2><span class="muted small">${list.length}</span></div>
       <div class="list">${list.length ? list.map(r => `<div class="item" data-open="reports|${esc(r.file_path)}|${esc(r.file_name || r.report_no + '.xlsx')}" style="cursor:pointer"><div class="main"><div class="nm" dir="ltr">${esc(r.report_no)}</div>
         <div class="meta">${t('Cut-off {d}', { d: fmt(r.cutoff) })}${r.summary?.manhours_to_date != null ? ' · ' + t('{n} man-hours to date', { n: Math.round(r.summary.manhours_to_date).toLocaleString('en-US') }) : ''}${r.summary?.lti_to_date != null ? ' · LTI ' + r.summary.lti_to_date : ''}</div></div><span class="chev">›</span></div>`).join('')
         : `<div class="empty">${t('No HSE report issued yet.')}</div>`}</div>`, { back: true });
     $$('main [data-open]').forEach(b => b.onclick = () => { const [bk, p, n] = b.dataset.open.split('|'); openFile(bk, p, n); });
-    $('#hif').onchange = async e => {
+    if ($('#hif')) $('#hif').onchange = async e => {
       const f = e.target.files[0]; if (!f) return; e.target.value = '';
       const box = $('#hir'); box.innerHTML = `<p class="muted">${t('Reading…')}</p>`;
       try {
@@ -1493,12 +1508,13 @@
   // ------------------------------------------------------------ DAILY
   const D = { day: null, tab: 'labour' };
   async function renderDaily() {
-    if (!can('daily')) return renderHome();
+    if (!can('daily') && !can('view_progress')) return renderHome();
+    const ro = !can('daily');
     D.day = D.day || today();
     shell('Daily manpower & equipment', `<div class="empty">${t('Loading…')}</div>`);
     S.res = S.res || await api.resources(S.project.id);
     const cur = await api.daily(S.project.id, D.day);
-    const prev = (!cur.manpower.length && !cur.equipment.length) ? await api.lastDailyBefore(S.project.id, D.day) : null;
+    const prev = (!ro && !cur.manpower.length && !cur.equipment.length) ? await api.lastDailyBefore(S.project.id, D.day) : null;
     const src = prev || cur;
     const val = (arr, code, k) => (arr.find(r => r.resource_code === code) || {})[k] || 0;
     const lab = S.res.filter(r => r.kind === 'labour'), eq = S.res.filter(r => r.kind === 'equipment');
@@ -1524,7 +1540,8 @@
         <tbody>${rowsL}<tr class="total"><td>${t('Total')}</td><td id="tm"></td><td id="ts"></td><td id="tt"></td></tr></tbody></table></div>
       <div id="te" class="${D.tab === 'equip' ? '' : 'hidden'}"><table class="grid-table"><thead><tr><th>${t('Equipment')}</th><th>${t('Qty')}</th></tr></thead><tbody>${rowsE}</tbody></table></div>
       <div style="height:84px"></div>
-      <div class="savebar"><div class="inner"><div class="small" style="flex:1"><b id="sum"></b></div><button class="btn" id="save">${t('Save day')}</button></div></div>`);
+      ${ro ? `<p class="small muted" style="margin-top:10px">${t('View only – the site engineer enters the daily manpower.')}</p>` : `<div class="savebar"><div class="inner"><div class="small" style="flex:1"><b id="sum"></b></div><button class="btn" id="save">${t('Save day')}</button></div></div>`}`);
+    if (ro) $$('main input.num').forEach(i => { i.readOnly = true; i.tabIndex = -1; });
     const recalc = () => {
       let m = 0, s = 0;
       lab.forEach(r => {
@@ -1532,14 +1549,14 @@
         m += a; s += b; $(`[data-t="${r.code}"]`).textContent = a + b || '–';
       });
       $('#tm').textContent = m; $('#ts').textContent = s; $('#tt').textContent = m + s;
-      $('#sum').textContent = t('{t} workers (Mabani {m} · Sub {s})', { t: m + s, m, s });
+      if ($('#sum')) $('#sum').textContent = t('{t} workers (Mabani {m} · Sub {s})', { t: m + s, m, s });
       $$('.num').forEach(i => i.classList.toggle('zero', !+i.value));
     };
     $$('.num').forEach(i => { i.onfocus = () => i.select(); i.oninput = () => { i.value = i.value.replace(/\D/g, '').slice(0, 4); recalc(); }; });
     recalc();
     $('#day').onchange = e => { D.day = e.target.value; renderDaily(); };
     $$('[data-tab]').forEach(b => b.onclick = () => { D.tab = b.dataset.tab; $('#tl').classList.toggle('hidden', D.tab !== 'labour'); $('#te').classList.toggle('hidden', D.tab !== 'equip'); $$('[data-tab]').forEach(x => x.classList.toggle('on', x === b)); });
-    $('#save').onclick = async () => {
+    if ($('#save')) $('#save').onclick = async () => {
       const mp = lab.map(r => ({ resource_code: r.code, mabani: +$(`[data-c="${r.code}"][data-k=mabani]`).value || 0, subcontractor: +$(`[data-c="${r.code}"][data-k=subcontractor]`).value || 0 }));
       const eqp = eq.map(r => ({ resource_code: r.code, qty: +$(`[data-c="${r.code}"][data-k=qty]`).value || 0 }));
       try { await api.saveDaily(S.project.id, D.day, mp, eqp); toast(t('Saved for {d}', { d: fmt(D.day) })); renderDaily(); } catch (err) { toast(err.message, true); }
@@ -1749,7 +1766,10 @@
       <div id="dashbox"><div class="section-h" style="margin-top:22px"><h2>${t('Issued reports – separate from P6')}</h2></div>
       <div class="card"><h2 style="margin-top:0">${t('Overview – issued reports')}</h2><p class="small muted" style="margin-top:0">${t('Upload the Progress Dashboard workbook after "Save to log". Every row of its Log sheet becomes an issued report in the app (existing dates are updated).')}</p>
       <label class="drop" for="df">${I.upload}<div><b>${t('Choose Progress Dashboard (.xlsm)')}</b></div><div class="small muted">P241 - Al Sader Mosque - Progress Dashboard.xlsm</div></label>
-      <input type="file" id="df" accept=".xlsm,.xlsx" class="hidden"><div id="dr"></div></div></div>`, { back: true });
+      <input type="file" id="df" accept=".xlsm,.xlsx" class="hidden">
+      <label class="drop" for="dpf" style="margin-top:8px;padding:10px">${I.upload}<div class="small"><b id="dpfn">${t('Issued PDF of the latest report (optional)')}</b></div></label><input type="file" id="dpf" accept=".pdf" class="hidden">
+      <div id="dr"></div></div></div>`, { back: true });
+    let issuedPdf = null; $('#dpf').onchange = e => { issuedPdf = e.target.files[0] || null; $('#dpfn').textContent = issuedPdf ? issuedPdf.name : t('Issued PDF of the latest report (optional)'); };
     $('#df').onchange = async e => {
       const file = e.target.files[0]; if (!file) return;
       $('#dr').innerHTML = `<p class="muted">${t('Reading…')}</p>`;
@@ -1773,7 +1793,13 @@
               $('#dstep').textContent = t('Uploading {a} of {b}…', { a: i + 1, b: pics.length });
               const meta = (snap.data.photos || [])[ph.slot - 1] || {};
               await api.saveReportPhoto(S.project.id, input.data_date, ph.slot, await shrink(ph.blob, 1600), { area: meta.area || null, caption: meta.caption || null, taken_on: meta.date || input.data_date });
-            } toast(t('{n} reports published', { n })); location.hash = '#/overview'; }
+            }
+            // keep the workbook as issued (all formulas and macros) and the PDF with the report(s) of this data date
+            const fresh = await api.reports(S.project.id), mine = fresh.filter(r => r.data_date === input.data_date), main = mine.find(r => r.report_type === 'Weekly') || mine[0];
+            if (main) { $('#dstep').textContent = t('Keeping the workbook…');
+              await api.saveIssuedFile(S.project.id, mine.map(r => r.id), 'xlsm', file, issuedName(main, file.name.toLowerCase().endsWith('.xlsx') ? 'xlsx' : 'xlsm'));
+              if (issuedPdf) await api.saveIssuedFile(S.project.id, mine.map(r => r.id), 'pdf', issuedPdf, issuedName(main, 'pdf')); }
+            S.reports = null; toast(t('{n} reports published', { n })); location.hash = '#/overview'; }
           catch (err) { $('#dsave').disabled = false; toast(err.message, true); }
         };
       } catch (err) { $('#dr').innerHTML = `<p class="err">${esc(err.message)}</p>`; }
