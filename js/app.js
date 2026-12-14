@@ -1980,7 +1980,10 @@
         <div id="pend"></div>
       </div>
       <div class="section-h"><h2>${t('Recent')}</h2><span class="small muted">${t('{n} photos', { n: photos.length })}</span></div>
-      ${photos.length ? `<div class="photo-grid">${photos.map(p => `<div class="ph" data-ph="${p.id}" style="cursor:pointer"><img src="${esc(p.url)}" loading="lazy" alt="">${purposeTag(p)}<span>${esc(p.item ? p.item + ' – ' : '')}${esc(p.caption || '')} · ${fmt(p.taken_on)}</span></div>`).join('')}</div>` : `<div class="empty">${t('No photos yet.')}</div>`}`);
+      ${photos.length ? (() => { const byD = {}; photos.forEach(p => (byD[p.taken_on] = byD[p.taken_on] || []).push(p));
+        return Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd)}</h2><span class="muted small">${byD[dd].length}</span></div>
+          ${PURPOSES.filter(([k]) => byD[dd].some(p => purposeOf(p) === k)).map(([k, l]) => { const g = byD[dd].filter(p => purposeOf(p) === k);
+            return `<div class="galcat"><span class="pp-tag ${k}">${t(l)}</span> <span class="muted small">${g.length}</span></div><div class="photo-grid">${g.map(p => `<div class="ph" data-ph="${p.id}" style="cursor:pointer"><img src="${esc(p.url)}" loading="lazy" alt=""><span>${esc(p.item ? p.item + ' – ' : '')}${esc(p.caption || '')}</span></div>`).join('')}</div>`; }).join('')}`).join(''); })() : `<div class="empty">${t('No photos yet.')}</div>`}`);
     $$('[data-pu]').forEach(b => b.onclick = () => { U.purpose = b.dataset.pu; renderPhotos(); });
     if ($('#item')) $('#item').onchange = $('#item').oninput = () => { if (U.purpose === 'closeout') U.item = $('#item').value; else U.ref = $('#item').value; };
     $$('[data-ph]').forEach(el => el.onclick = () => photoSheet(photos.find(x => String(x.id) === el.dataset.ph), renderPhotos));
