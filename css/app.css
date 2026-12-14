@@ -374,3 +374,22 @@ label.drop.dragon { outline: 3px solid var(--slate) !important; background: #d6e
 .hgroup .tiles .tile { min-height: 96px; }
 @media (min-width: 700px) { .tiles { grid-template-columns: repeat(3, 1fr); } }
 @media (min-width: 1000px) { .tiles { grid-template-columns: repeat(4, 1fr); } }
+/* v2.1 – activity bell and feed */
+.bell-btn { position: relative; background: none; border: 0; color: var(--slate); padding: 6px; display: grid; place-items: center; cursor: pointer; margin-inline-start: auto; }
+.bell-btn svg { width: 22px; height: 22px; }
+.bell-btn.on { color: var(--teal); }
+.bell-btn + .me-btn { margin-inline-start: 0; }
+.bell-n { position: absolute; top: 1px; inset-inline-end: 0; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--late); color: #fff; font-size: 10.5px; font-weight: 700; line-height: 17px; text-align: center; }
+.bell-n[hidden] { display: none; }
+.feed-day { font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--grey); margin: 14px 4px 6px; }
+.feed-day:first-child { margin-top: 0; }
+.feed .item { align-items: center; }
+.feed .item .nm { font-weight: 400; font-size: 14px; line-height: 1.4; }
+.feed .item .nm b { font-weight: 700; }
+.feed .item.new { background: var(--lteal); }
+.feed .fic { flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--cream); color: var(--slate); display: grid; place-items: center; }
+.feed .item.new .fic { background: var(--white); }
+.feed .fic svg { width: 18px; height: 18px; }
+.feed .chev svg { width: 16px; height: 16px; color: var(--grey); }
+.nw { white-space: nowrap; }
+[dir="rtl"] .feed .chev svg { transform: scaleX(-1); }
