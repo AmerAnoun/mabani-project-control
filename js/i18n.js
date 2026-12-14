@@ -626,6 +626,7 @@
     'items': 'بنود',
     'Load from Baseline Supporting Data (.xlsx)': 'تحميل من بيانات دعم البرنامج الأساسي (.xlsx)',
     'Open': 'مفتوحة',
+    'Payment status – note': 'حالة الدفعات – ملاحظة',
   };
   let lang = 'en';
   function t(s, v) { let out = (lang === 'ar' && AR[s]) || s; if (v) for (const k in v) out = out.split('{' + k + '}').join(v[k]); return out; }

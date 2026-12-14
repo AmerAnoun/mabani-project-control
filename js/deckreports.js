@@ -126,7 +126,15 @@
     returned.sort((x, y) => x.date.localeCompare(y.date)).forEach(r => { const t = `${r.label} ${CODE[r.code]} on ${d4(r.date)}.`; hl.push({ text: t, why: r.log }); eng.push({ text: t, why: r.log }); });
     if (submitted.length) { const t = `Submitted ${submitted.length === 1 ? 'on ' + d4(submitted[0].date) : 'in the period'}: ${submitted.map(s => s.label).join(', ')}.`; hl.push({ text: t, why: 'Submittal log' }); eng.push({ text: t, why: 'Submittal log' }); }
     hl.push({ text: `Overall progress: planned ${pc(M.planned)}, actual ${pc(M.actual)} (SPI ${M.spi.toFixed(2)}); forecast completion ${d4(M.forecast)}.`, why: 'Calculated' });
-    return { highlights: hl, eng, con: conL };
+    // payment status note (slide "Payment Status Summary"): from Ahmed's finance update
+    const pay = [], F = inp.finance, fs0 = F?.summary || {};
+    if (fs0.contract_sum) pay.push({ text: `Contract Value: AED ${money(fs0.contract_sum)}.`, why: 'Finance update' });
+    (F?.register || []).forEach(g => {
+      const amt = Object.entries(g).filter(([k, v]) => typeof v === 'number' && !/date|period|no\.?$/i.test(k) && v).map(([k, v]) => `${k} AED ${money(v)}`);
+      if (g['Payment Type']) pay.push({ text: `${g['Payment Type']}${g.Date ? ' – ' + d4(String(g.Date).slice(0, 10)) : ''}${amt.length ? ': ' + amt.join('; ') : ''}.`, why: 'Payment Register' });
+    });
+    if (F) pay.push({ text: `Certified to date AED ${money(fs0.certified || 0)}; paid AED ${money(fs0.paid || 0)} (finance update ${d4(F.as_of)}).`, why: 'Finance update' });
+    return { highlights: hl, eng, con: conL, pay };
   }
 
   // ---------------------------------------------------------------- histogram picture (the dashboard's manpower chart, with a legend)
@@ -261,6 +269,10 @@
         return o;
       });
     }
+    if (s4) {
+      await deck.shape(s4, s => s.kind === 'graphicFrame', gx => gx.replace(/Date: \d{2}-[A-Za-z]{3}-\d{4}/, `Date: ${d4(M.cutoff)}`));
+      if (nar.pay && nar.pay.length) await deck.shape(s4, s => s.kind === 'sp' && /^Contract Value/.test(D.textOf(s.xml)), sx => { const ps = D.paras(sx); return D.setParas(sx, nar.pay.map((t, i) => ({ tpl: ps[Math.min(i, ps.length - 1)], text: t }))); }).catch(() => {});
+    }
     // 5 submittals
     const s5 = await slideOf(deck, /Status of Submittals/);
     if (s5) {
@@ -291,6 +303,9 @@
       }
       return o;
     });
+    if (s6) await deck.shape(s6, s => s.kind === 'sp' && /^Notes:/.test(D.textOf(s.xml)), sx => { const ps = D.paras(sx);
+      return D.setParas(sx, [{ tpl: ps[0], text: 'Notes:' }, { tpl: ps[1] || ps[0], text: `Total manhours = ${n0(M.manpower.manDays)} man-days from the Daily records × 8 hrs/day (${M.manpower.days} working days, ${period}) = ${n0(M.manpower.hours)}.` },
+        { tpl: ps[1] || ps[0], text: 'LTIFR = (No. of LTI × 200,000) ÷ Total Manhours.' }]); }).catch(() => {});
     // 7 NOC / permit tracker (Authority Matrix Rev.01, updated weekly)
     const s7 = await slideOf(deck, /NOC\/? ?Permit Tracker/);
     if (s7 && M.registers.authority) {
@@ -358,9 +373,13 @@
     for (const [re, key] of [[/Manpower Histogram/, 'manpower'], [/Equipment Histogram/, 'equipment']]) {
       const im = M.hist && M.hist[key]; if (!im) continue;
       const n = await slideOf(deck, re); if (!n) continue;
-      const x = await deck.get(n); const t = D.shapes(x).find(s => s.kind === 'graphicFrame');
-      const off = /<a:off x="(\d+)" y="(\d+)"\/>\s*<a:ext cx="(\d+)" cy="(\d+)"/.exec(t.xml);
-      const top = +off[2] + +off[4] + 250000, left = +off[1], w = Math.min(10360000, 12192000 - left - 900000), h = Math.min(6858000 - top - 750000, w * im.h / im.w);
+      let x = await deck.get(n); const all = D.shapes(x);
+      const ch = all.find(s => s.kind === 'graphicFrame' && /<c:chart /.test(s.xml)), t = all.find(s => s.kind === 'graphicFrame' && /<a:tbl>/.test(s.xml));
+      const box = re0 => /<a:off x="(\d+)" y="(\d+)"\/>\s*<a:ext cx="(\d+)" cy="(\d+)"/.exec(re0.xml).slice(1).map(Number);
+      let left, top, w, hmax;
+      if (ch) { [left, top, w, hmax] = box(ch); x = x.slice(0, ch.start) + x.slice(ch.end); deck.set(n, x); if (t) { const b = box(t), tb = b[1] + b[3] + 150000; if (tb > top) { hmax -= tb - top; top = tb; } } }   // the template's own daily chart is replaced by the dashboard-style histogram
+      else { const b = box(t); left = b[0]; top = b[1] + b[3] + 250000; w = Math.min(10360000, 12192000 - left - 900000); hmax = 6858000 - top - 750000; }
+      const h = Math.min(hmax, w * im.h / im.w);
       await deck.addPicture(n, im.bytes, im.ext || 'png', left + (w - h * im.w / im.h) / 2, top, h * im.w / im.h, h, key === 'manpower' ? 'App manpower histogram' : 'App equipment histogram');
     }
     // photos

@@ -806,7 +806,7 @@
       const box = $('#pptbox'); if (!box) return;
       const miss = DECKS.filter(([k]) => !tplFor(k));
       let inp; try { inp = await deckInputs(); } catch (e) { box.innerHTML = `<div class="card">${esc(e.message)}</div>`; return; }
-      if (!P.nar) { P.model = window.DeckReports.model(inp); const d = window.DeckReports.draft(P.model, inp); P.nar = { highlights: d.highlights.map(x => ({ ...x, on: true })), eng: d.eng.map(x => ({ ...x, on: true })), con: d.con.map(x => ({ ...x, on: true })) }; }
+      if (!P.nar) { P.model = window.DeckReports.model(inp); const d = window.DeckReports.draft(P.model, inp); P.nar = { highlights: d.highlights.map(x => ({ ...x, on: true })), eng: d.eng.map(x => ({ ...x, on: true })), con: d.con.map(x => ({ ...x, on: true })), pay: (d.pay || []).map(x => ({ ...x, on: true })) }; }
       const props = inp.registers.risks ? window.Registers.proposeRisks({ calc, prog: IS.prog, cutoff: dd, log: inp.log, entries: inp.entries, issues: IS.issues, finance: IS.fin, rows: inp.registers.risks.rows || [], declined: inp.registers.risks.declined || [] }) : [];
       const noc = inp.registers.authority ? window.Registers.nocRows(inp.registers.authority, pfrom, dd) : [];
       const sec = (key, title) => `<div class="small" style="margin:10px 0 4px"><b>${t(title)}</b></div>${P.nar[key].map((x, i) => `<label class="switch-row" style="align-items:flex-start;gap:8px"><input type="checkbox" data-nk="${key}" data-ni="${i}" ${x.on ? 'checked' : ''} style="margin-top:10px">
@@ -817,7 +817,7 @@
         ${miss.length ? `<div class="card"><b>${t('Template needed once')}</b><p class="small muted" style="margin:4px 0 8px">${t('Choose the last issued deck. After this, each issued deck becomes the template for the next one.')}</p>
           ${miss.map(([k, l]) => `<label class="drop" style="margin-top:6px"><div><b>${t(l)}</b> (.pptx)</div><input type="file" accept=".pptx" data-tpl="${k}" style="display:none"></label>`).join('')}</div>` :
           `<div class="card flat small">${DECKS.map(([k, l]) => `${t(l)}: ${t('template')} = ${t('report of')} ${fmt(tplFor(k).data_date)}`).join('<br>')}</div>`}
-        <div class="card"><b>${t('Narrative – approve or decline each line')}</b>${sec('highlights', 'Reporting period highlights')}${sec('eng', 'Key activities – Engineering')}${sec('con', 'Key activities – Construction')}
+        <div class="card"><b>${t('Narrative – approve or decline each line')}</b>${sec('highlights', 'Reporting period highlights')}${sec('eng', 'Key activities – Engineering')}${sec('con', 'Key activities – Construction')}${sec('pay', 'Payment status – note')}
           <p class="small muted" style="margin:8px 0 0">${t('Material and shop drawing counts are filled from the log (rejected not counted).')}</p></div>
         <div class="card"><b>${t('HSE this period')}</b><p class="small muted" style="margin:4px 0 8px">${t('Manhours = man-days × 8 from Daily: {h}. Enter incidents if any.', { h: Math.round(P.model.manpower.hours).toLocaleString('en-US') })}</p>
           <div class="two">${H.map(([k, l]) => `<div class="field" style="margin:0 0 6px"><label class="small">${t(l)}</label><input class="input num" inputmode="numeric" data-hse="${k}" value="${P.hse[k] || 0}"></div>`).join('')}</div></div>
@@ -841,7 +841,7 @@
       await loadScriptOnce(JSZIP[0], () => window.JSZip, JSZIP[1]);
       const inp = await deckInputs(); inp.hse = P.hse; inp.hist = await histograms(inp);
       const M = window.DeckReports.model(inp);
-      const nar = { highlights: P.nar.highlights.filter(x => x.on && x.text.trim()).map(x => x.text.trim()), eng: P.nar.eng.filter(x => x.on && x.text.trim()).map(x => x.text.trim()), con: P.nar.con.filter(x => x.on && x.text.trim()).map(x => x.text.trim()) };
+      const nar = { highlights: P.nar.highlights.filter(x => x.on && x.text.trim()).map(x => x.text.trim()), eng: P.nar.eng.filter(x => x.on && x.text.trim()).map(x => x.text.trim()), con: P.nar.con.filter(x => x.on && x.text.trim()).map(x => x.text.trim()), pay: (P.nar.pay || []).filter(x => x.on && x.text.trim()).map(x => x.text.trim()) };
       const ph = [];
       for (const x of b.photos) { if (!x._p) continue; const blob = await api.photoBlob(x._p.file_path); const bm = await createImageBitmap(blob); ph.push({ bytes: new Uint8Array(await blob.arrayBuffer()), w: bm.width, h: bm.height, caption: x.caption || x.area, date: x.date }); }
       const out = [];
