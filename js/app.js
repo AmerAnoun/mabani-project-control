@@ -1725,7 +1725,10 @@
       };
     });
   }
-  const dropBoxes = () => { const sh = document.querySelector('.sheet'); return [...(sh || document.querySelector('main') || document).querySelectorAll('label.drop')].filter(l => l.offsetParent && document.getElementById(l.htmlFor)); };
+  const inputOf = l => (l.htmlFor && document.getElementById(l.htmlFor)) || l.querySelector('input[type=file]');
+  const dropBoxes = () => { const sh = document.querySelector('.sheet'); return [...(sh || document.querySelector('main') || document).querySelectorAll('label.drop')].filter(l => l.offsetParent && inputOf(l)); };
+  // PowerPoint templates dropped anywhere on the Issue screen: the deck is recognised from its file name
+  const tplKey = name => /monthly/i.test(name) ? 'mon' : /detailed/i.test(name) ? 'det' : /weekly/i.test(name) ? 'hm' : null;
   const dropBoxFor = target => target?.closest?.('label.drop') || (dropBoxes().length === 1 ? dropBoxes()[0] : null);
   const accepts = (inp, f) => { const a = (inp.accept || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean); if (!a.length) return true;
     return a.some(x => x.startsWith('.') ? f.name.toLowerCase().endsWith(x) : x.endsWith('/*') ? (f.type || '').startsWith(x.slice(0, -1)) : f.type === x); };
@@ -1736,8 +1739,13 @@
   document.addEventListener('dragover', e => { if (!e.dataTransfer?.types?.includes('Files') || !dropBoxes().length) return; e.preventDefault(); const z = dropBoxFor(e.target); $$('label.drop.dragon').forEach(x => x !== z && x.classList.remove('dragon')); z?.classList.add('dragon'); e.dataTransfer.dropEffect = z ? 'copy' : 'none'; });
   document.addEventListener('drop', e => {
     if (!e.dataTransfer?.files?.length) return; e.preventDefault(); dragDepth = 0; clearDrag();
-    const z = dropBoxFor(e.target); if (!z) { if (dropBoxes().length) toast(t('Drop the file on one of the upload boxes.'), true); return; }
-    const inp = document.getElementById(z.htmlFor); let files = [...e.dataTransfer.files].filter(f => accepts(inp, f));
+    const z = dropBoxFor(e.target);
+    if (!z) {
+      const tpl = [...e.dataTransfer.files].map(f => [f, document.querySelector(`input[data-tpl="${tplKey(f.name)}"]`)]).filter(([, i]) => i);
+      if (tpl.length) { for (const [f, i] of tpl) { const dt = new DataTransfer(); dt.items.add(f); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })); } return; }
+      if (dropBoxes().length) toast(t('Drop the file on one of the upload boxes.'), true); return;
+    }
+    const inp = inputOf(z); let files = [...e.dataTransfer.files].filter(f => accepts(inp, f));
     if (!files.length) return toast(t('This file type is not accepted here.'), true);
     if (!inp.multiple) files = files.slice(0, 1);
     const dt = new DataTransfer(); files.forEach(f => dt.items.add(f)); inp.files = dt.files; inp.dispatchEvent(new Event('change', { bubbles: true }));

@@ -197,6 +197,12 @@
         order.splice(n - 1, 1); d.count = order.length;
       },
       async save() {
+        // slide-number fields: write the real number into each field's stored text (previews and PDF tools show the stored text)
+        for (let n = 1; n <= order.length; n++) {
+          const x = await d.get(n);
+          const y = x.replace(/(<a:fld [^>]*type="slidenum"[^>]*>[\s\S]*?<a:t>)[^<]*(<\/a:t>)/g, `$1${n}$2`);
+          if (y !== x) d.set(n, y);
+        }
         for (const [p, xml] of Object.entries(cache)) zip.file(p, xml, NOF);
         // media and embeddings no longer referenced by any part are dropped (keeps the file small)
         const used = new Set();
