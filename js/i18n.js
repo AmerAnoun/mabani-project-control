@@ -151,6 +151,8 @@
     'Download the latest log': 'تنزيل آخر سجل',
     '{s} submittals · {r} log rows – rows with the same reference are one submittal (e.g. several drawings in one submission).': '{s} تقديمات · {r} صف في السجل – الصفوف بنفس المرجع تقديم واحد (مثل عدة مخططات في تقديم واحد).',
     'This week': 'هذا الأسبوع', '{n} per day': '{n} يومياً', 'Mabani / Subcontractor': 'مباني / مقاول باطن', 'Average of {n} day(s) with manpower entered.': 'متوسط {n} يوم تم إدخال العمالة فيها.', 'No manpower entered this week yet.': 'لم تُدخل عمالة هذا الأسبوع بعد.',
+    'Archive to the laptop': 'الأرشفة على الحاسوب', 'Saves each completed week in its own folder (WR-xx, Monday – Sunday). Choose the project folder once; the app creates "{f}" inside it. The files also stay in the app.': 'يحفظ كل أسبوع مكتمل في مجلد خاص (WR-xx، الاثنين – الأحد). اختر مجلد المشروع مرة واحدة؛ ينشئ التطبيق "{f}" بداخله. تبقى الملفات أيضاً في التطبيق.',
+    'Archive {n} file(s) up to {d}': 'أرشفة {n} ملف حتى {d}', '{n} already archived.': 'تمت أرشفة {n} مسبقاً.', '{n} file(s) archived in "{d}"': 'تمت أرشفة {n} ملف في "{d}"', 'Nothing was marked as archived.': 'لم يُعلَّم أي ملف كمؤرشف.',
     // v1.7 – review & approve
     'Created {d}': 'أُنشئ {d}', 'Create again': 'إنشاء مرة أخرى', 'Create again rebuilds the file for an approved period from its approved values, with the latest version of the app – nothing is approved again.': 'إعادة الإنشاء تبني ملف الفترة المعتمدة من قيمها المعتمدة بأحدث إصدار من التطبيق – دون اعتماد جديد.',
     'The P6 export this period was written into is not kept – load it in Programme (P6) first.': 'تصدير P6 الذي كُتبت فيه هذه الفترة غير محفوظ – حمّله في البرنامج (P6) أولاً.', '{f} created ({n} activities)': 'تم إنشاء {f} ({n} نشاط)',

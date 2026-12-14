@@ -938,6 +938,38 @@
       ${dn.map(d => `<button class="btn ghost block" style="margin-top:8px" data-open="delivery-notes|${esc(d.file_path)}">${t('Delivery note')} ${esc(d.dn_number || '')} · ${fmt(d.received_date)}</button>`).join('')}`,
       el => $$('[data-open]', el).forEach(b => b.onclick = () => { const [bk, p] = b.dataset.open.split('|'); openFile(bk, p); }));
   }
+
+  // ------------------------------------------------------------ ARCHIVE delivery notes / LPOs to the laptop, one folder per reporting week (files stay in the app)
+  const weekEnd = d => { const w = new Date(d + 'T00:00:00Z').getUTCDay(); return addDays(d, (7 - w) % 7); };   // Sunday cut-off on or after the date
+  function docArchiveCard(kind, rows) {
+    if (!can('review')) return '';
+    const dd = S.project.data_date, due = rows.filter(r => !r.archived && r.date && dd && r.date <= dd);
+    return `<div class="card" style="margin-top:16px"><div class="ov-h">${t('Archive to the laptop')}</div>
+      <p class="small muted" style="margin-top:0">${t('Saves each completed week in its own folder (WR-xx, Monday – Sunday). Choose the project folder once; the app creates "{f}" inside it. The files also stay in the app.', { f: kind === 'dn' ? 'Delivery Notes' : 'LPOs' })}</p>
+      <button class="btn ghost block" id="docarch" ${window.showDirectoryPicker && due.length ? '' : 'disabled'}>${t('Archive {n} file(s) up to {d}', { n: due.length, d: fmt(dd) })}</button>
+      <p class="small muted" id="docst">${window.showDirectoryPicker ? (rows.some(r => r.archived) ? t('{n} already archived.', { n: rows.filter(r => r.archived).length }) : '') : t('Saving to a folder needs Chrome or Edge on the laptop.')}</p></div>`;
+  }
+  function bindDocArchive(kind, rows) {
+    const b = $('#docarch'); if (!b) return;
+    b.onclick = async () => {
+      const dd = S.project.data_date, due = rows.filter(r => !r.archived && r.date && dd && r.date <= dd);
+      if (!due.length) return;
+      b.disabled = true;
+      try {
+        const reps = (S.reports || await api.reports(S.project.id)).filter(r => r.report_type === 'Weekly' && r.report_no);
+        const ref = reps.sort((a, c) => c.data_date.localeCompare(a.data_date))[0];
+        const wr = cut => { if (!ref) return ''; const n = ref.report_no + Math.round((new Date(cut) - new Date(ref.data_date)) / 6048e5); return 'WR-' + String(n).padStart(2, '0') + ' '; };
+        const clean = s => fmt(s).replace(/[⁦⁩]/g, '');
+        const items = due.map(r => { const cut = weekEnd(r.date);
+          return { dir: [kind === 'dn' ? 'Delivery Notes' : 'LPOs', `${wr(cut)}${clean(addDays(cut, -6))} to ${clean(cut)}`], name: r.name, blob: () => api.fileBlob(r.bucket, r.path),
+            onStep: i => $('#docst').textContent = t('Saving {a} of {b}…', { a: i + 1, b: due.length }) }; });
+        const where = await writeFiles('pmcs-docs', items);
+        await api.markArchived(kind, due.map(r => r.id));
+        toast(t('{n} file(s) archived in "{d}"', { n: due.length, d: where })); kind === 'dn' ? renderDelivery() : renderProcurement();
+      } catch (err) { if (err.name !== 'AbortError') toast(err.message, true); b.disabled = false; $('#docst').textContent = t('Nothing was marked as archived.'); }
+    };
+  }
+
   async function renderProcurement() {
     if (!can('po_dates') && !can('view_status') && !can('delivery_notes')) return renderHome();
     shell('Procurement', `<div class="empty">${t('Loading…')}</div>`, { back: true });
@@ -958,6 +990,8 @@
         <div class="meta">${esc(r.discipline || '')}${r.longLead ? ' · <b>' + t('Long lead') + '</b>' : ''} · ${r.po ? t('PO {d}', { d: fmt(r.po) }) : t('latest PO {d}', { d: fmt(r.L.po_latest) })}${r.del ? ' · ' + t('delivered {d}', { d: fmt(r.del) }) : r.po ? ' · ' + t('delivery by {d}', { d: fmt(r.L.delivery_latest) }) : ''}</div></div>
         <div style="text-align:end"><span class="sb ${PST[r.state][0]}">${t(PST[r.state][1])}</span>${r.mism.length ? `<div class="small" style="color:var(--warn);font-weight:700">${t('Differs from log')}</div>` : ''}</div></div>`).join('') : `<div class="empty">${t('Nothing in this filter.')}</div>`}</div>
       ${D.lpos.length ? `<div class="section-h"><h2>${t('LPOs')}</h2><span class="muted small">${D.lpos.length}</span></div><div class="list">${D.lpos.slice(0, 30).map(l => `<div class="item" data-open="lpos|${esc(l.file_path)}" style="cursor:pointer"><div class="main"><div class="nm" dir="ltr">${esc(l.po_number)}</div><div class="meta">${esc(l.supplier || '')} · ${fmt(l.po_date)} · ${t('{n} item(s)', { n: R.filter(r => r.lpo_id === l.id).length })}</div></div><span class="chev">›</span></div>`).join('')}</div>` : ''}`, { back: true });
+    const lpoRows = D.lpos.map(l => ({ id: l.id, archived: l.archived, date: l.po_date, bucket: 'lpos', path: l.file_path, name: `${l.po_date} LPO ${safeName(l.po_number)}${l.supplier ? ' - ' + safeName(l.supplier) : ''} (${l.id}).${(l.file_path.split('.').pop() || 'pdf').toLowerCase()}` }));
+    if (can('review')) { $('main').insertAdjacentHTML('beforeend', docArchiveCard('lpo', lpoRows)); bindDocArchive('lpo', lpoRows); }
     $$('[data-f]').forEach(b => b.onclick = () => { P.f = P.f === b.dataset.f && b.dataset.f !== 'attention' ? 'all' : b.dataset.f; renderProcurement(); });
     $$('[data-lead]').forEach(b => b.onclick = () => { P.lead = b.dataset.lead; renderProcurement(); });
     $('#pq').oninput = e => { P.q = e.target.value; clearTimeout(P.tq); P.tq = setTimeout(() => renderProcurement().then(() => { const q = $('#pq'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }), 350); };
@@ -1020,6 +1054,9 @@
       <div class="section-h"><h2>${t('Delivery notes')}</h2><span class="muted small">${D.dns.length}</span></div>
       <div class="list">${D.dns.length ? D.dns.slice(0, 60).map(d => `<div class="item" data-open="delivery-notes|${esc(d.file_path)}" style="cursor:pointer"><div class="main"><div class="nm">${esc(d.record_only ? t('Record only') : byId[d.procurement_item_id]?.material || '–')}</div>
         <div class="meta">${fmt(d.received_date)} · <span dir="ltr">${esc(d.dn_number || '–')}</span>${d.supplier ? ' · ' + esc(d.supplier) : ''}${d.order_ref ? ' · <span dir="ltr">' + esc(d.order_ref) + '</span>' : ''}</div></div><span class="chev">›</span></div>`).join('') : `<div class="empty">${t('No delivery notes yet.')}</div>`}</div>`, { back: true });
+    const dnRows = D.dns.map(d => ({ id: d.id, archived: d.archived, date: d.received_date, bucket: 'delivery-notes', path: d.file_path,
+      name: `${d.received_date} DN ${safeName(d.dn_number || 'no number')}${d.supplier ? ' - ' + safeName(d.supplier) : ''} - ${safeName(d.record_only ? 'Record only' : byId[d.procurement_item_id]?.material || '')} (${d.id}).pdf` }));
+    if (can('review')) { $('main').insertAdjacentHTML('beforeend', docArchiveCard('dn', dnRows)); bindDocArchive('dn', dnRows); }
     $$('main [data-open]').forEach(b => b.onclick = () => { const [bk, p] = b.dataset.open.split('|'); openFile(bk, p); });
     if (!canAdd) return;
     let files = [];

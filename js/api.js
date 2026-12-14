@@ -153,6 +153,7 @@
         const d = await sb.storage.from('reports').download(r.file_path); if (d.error) throw new Error(d.error.message);
         return { name: r.file_path.split('/').pop(), issued_at: r.issued_at, bytes: new Uint8Array(await d.data.arrayBuffer()) };
       },
+      async markArchived(kind, ids) { const tb = kind === 'dn' ? 'delivery_notes' : 'lpos'; for (let k = 0; k < ids.length; k += 200) chk(await sb.from(tb).update({ archived: true, archived_at: new Date().toISOString() }).in('id', ids.slice(k, k + 200))); },
       async periodUpdates(periodId) { return chk(await sb.from('activity_updates').select('activity_id, final_status, final_start, final_finish, final_rem').eq('period_id', periodId)); },
       async p6ExportBefore(pid, date) {   // the kept P6 export the period was written into (latest one with an earlier data date)
         const rows = chk(await sb.from('reports').select('*').eq('project_id', pid).eq('kind', 'P6 export').order('issued_at', { ascending: false }));
