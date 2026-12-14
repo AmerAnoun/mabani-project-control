@@ -88,7 +88,10 @@
 
   // filters re-draw the page from the data already loaded (no "Loading…", no new download) and keep the scroll position
   const soft = async (fn) => { const y = window.scrollY; await fn(true); window.scrollTo(0, y); };
+  // after a save or upload: the page reloads its data in the background and is re-drawn in place (no "Loading…" screen, same scroll position)
+  const quiet = async (fn, ...a) => { const y = window.scrollY; S.quiet = true; try { await fn(...a); } finally { S.quiet = false; } window.scrollTo(0, y); };
   function shell(title, body, opts = {}) {
+    if (S.quiet && body === `<div class="empty">${t('Loading…')}</div>` && $('main')) return;
     const tabs = tabList();
     const cur = location.hash.split('?')[0] || '#/overview';
     const multi = S.projects.length > 1;
@@ -504,7 +507,7 @@
       ${!list.length ? `<div class="empty">${t('No key issues yet.')}</div>` : ''}
       <div id="riskbox"></div>`, { back: true });
     renderRiskBox();
-    if ($('#nadd')) $('#nadd').onclick = async () => { const v = $('#ni').value.trim(); if (!v) return; $('#nadd').disabled = true; try { await api.addIssue(pid, v, rv ? 'active' : null); toast(t('Saved')); renderIssues(); } catch (e) { toast(e.message, true); $('#nadd').disabled = false; } };
+    if ($('#nadd')) $('#nadd').onclick = async () => { const v = $('#ni').value.trim(); if (!v) return; $('#nadd').disabled = true; try { await api.addIssue(pid, v, rv ? 'active' : null); toast(t('Saved')); quiet(renderIssues); } catch (e) { toast(e.message, true); $('#nadd').disabled = false; } };
     $$('[data-i]').forEach(el => el.onclick = () => {
       const x = list.find(i => String(i.id) === el.dataset.i), canEdit = rv || (mine(x) && x.status === 'proposed'), canClose = (rv || site) && x.status !== 'closed';
       sheet(`<h2>${t('Key issue')}</h2><div class="field"><textarea class="input" id="et" rows="3" maxlength="160" ${canEdit ? '' : 'readonly'}>${esc(x.text)}</textarea></div>
@@ -513,7 +516,7 @@
         ${canClose ? `<button class="btn ghost block" id="ec" style="margin-top:8px">${t('Close – resolved')}</button>` : ''}
         ${rv && x.status === 'closed' ? `<button class="btn ghost block" id="eo" style="margin-top:8px">${t('Reopen')}</button>` : ''}
         ${(rv || (mine(x) && x.status === 'proposed')) ? `<button class="btn ghost block" id="ed" style="margin-top:8px;color:var(--late)">${t('Delete')}</button>` : ''}`, (el2, close) => {
-        const go = async f => { try { await f(); close(); renderIssues(); } catch (e) { toast(e.message, true); } };
+        const go = async f => { try { await f(); close(); quiet(renderIssues); } catch (e) { toast(e.message, true); } };
         if ($('#es', el2)) $('#es', el2).onclick = () => go(() => api.updateIssue(x.id, { text: $('#et', el2).value.trim() }));
         if ($('#ea', el2)) $('#ea', el2).onclick = () => go(() => api.updateIssue(x.id, { text: $('#et', el2).value.trim(), status: 'active' }));
         if ($('#ec', el2)) $('#ec', el2).onclick = () => go(() => api.updateIssue(x.id, { status: 'closed' }));
@@ -604,7 +607,7 @@
             const path = await api.uploadAuthority(pid, file);
             reg.file = { path, name: file.name, at: new Date().toISOString(), by: S.me.id, by_name: S.me.full_name || S.me.email || '' };
             await api.saveRegister(pid, 'authority', reg, `${file.name} – uploaded by ${reg.file.by_name}`);
-            toast(t('Saved')); renderAuthorities();
+            toast(t('Saved')); quiet(renderAuthorities);
           } catch (err) { toast(err.message, true); $('#asv').disabled = false; }
         };
       } catch (err) { $('#ar').innerHTML = `<p class="small" style="color:var(--late)">${esc(err.message)}</p>`; }
@@ -1059,15 +1062,15 @@
         <div class="chips" style="margin-bottom:10px">${PURPOSES.map(([k, l]) => `<button class="chip ${A[k] && cnt(k) ? 'on' : ''}" data-ar="${k}" ${cnt(k) ? '' : 'disabled'}>${t(l)}<span class="n">${cnt(k)}</span></button>`).join('')}</div>
         ${cnt('safety') && !A.safety ? `<p class="small muted" style="margin-top:0">${t('Safety photos stay until the safety report is issued.')}</p>` : ''}
         <button class="btn ghost block" id="rparch" ${fsOK && toArchive.length ? '' : 'disabled'}>${t('Archive {n} photos', { n: toArchive.length })}</button><p class="small muted" id="arst"></p></div>` : ''}`);
-    $$('[data-f]').forEach(el => el.onclick = e => { if (e.target.tagName === 'INPUT' || e.target.dataset.fx) return; R.active = +el.dataset.f; renderReportPhotos(); });
-    $$('[data-fx]').forEach(b => b.onclick = e => { e.stopPropagation(); const n = +b.dataset.fx; delete R.pick[n]; delete R.cap[n]; R.active = n; renderReportPhotos(); });
-    if ($('#rpclr')) $('#rpclr').onclick = () => { if (!confirm(t('Remove all selected photos?'))) return; R.pick = {}; R.cap = {}; R.active = 1; renderReportPhotos(); };
+    $$('[data-f]').forEach(el => el.onclick = e => { if (e.target.tagName === 'INPUT' || e.target.dataset.fx) return; R.active = +el.dataset.f; soft(renderReportPhotos); });
+    $$('[data-fx]').forEach(b => b.onclick = e => { e.stopPropagation(); const n = +b.dataset.fx; delete R.pick[n]; delete R.cap[n]; R.active = n; soft(renderReportPhotos); });
+    if ($('#rpclr')) $('#rpclr').onclick = () => { if (!confirm(t('Remove all selected photos?'))) return; R.pick = {}; R.cap = {}; R.active = 1; soft(renderReportPhotos); };
     $$('[data-c]').forEach(el => el.oninput = () => { R.cap[el.dataset.c] = el.value; });
     $$('[data-p]').forEach(b => b.onclick = () => { const id = +b.dataset.p;
       if (R.pick[R.active] === id) { delete R.pick[R.active]; delete R.cap[R.active]; return renderReportPhotos(); }
       for (const k of Object.keys(R.pick)) if (R.pick[k] === id) delete R.pick[k];
       R.pick[R.active] = id; const ph = photos.find(p => p.id === id); if (R.cap[R.active] === undefined && ph?.caption) R.cap[R.active] = ph.caption;
-      R.active = Math.min(6, R.active + 1); renderReportPhotos(); });
+      R.active = Math.min(6, R.active + 1); soft(renderReportPhotos); });
     if (fsOK && frames.length) $('#rpsave').onclick = async () => {
       const slots = Object.keys(R.pick).map(Number).sort();
       if (!slots.length) return toast(t('Choose at least one photo.'), true);
@@ -1298,7 +1301,7 @@
           ${same ? `<div class="warnline">${t('{n} was already issued – this file will replace it.', { n: esc(same.report_no) })}</div>` : ''}
           <button class="btn block" id="higo" style="margin-top:10px">${t('Issue {n}', { n: esc(r.report_no) })}</button></div>`;
         $('#higo').onclick = async () => { $('#higo').disabled = true;
-          try { await api.issueHse(S.project.id, f, { report_no: r.report_no, week: +r.week || null, cutoff: r.cutoff, file_name: f.name, summary: r.stats }); toast(t('{n} issued', { n: r.report_no })); renderMakeReports(); }
+          try { await api.issueHse(S.project.id, f, { report_no: r.report_no, week: +r.week || null, cutoff: r.cutoff, file_name: f.name, summary: r.stats }); toast(t('{n} issued', { n: r.report_no })); quiet(renderMakeReports); }
           catch (err) { toast(err.message, true); $('#higo').disabled = false; } };
       } catch (err) { box.innerHTML = `<div class="warnline">${esc(err.message)}</div>`; }
     };
@@ -1374,12 +1377,12 @@
     if ($('#hf')) $('#hf').onchange = async e => {
       const f = e.target.files[0]; if (!f) return;
       try { H.buf = await f.arrayBuffer(); H.prev = await HseReport.read(H.buf); H.fileName = f.name; H.fromIssued = false; H.cutoff = HseReport.addDays(H.prev.cutoff, 7); H.autoPicked = false;
-        if (!H.prev.layoutOK) throw new Error(t('The Site Photos sheet is not in the usual format.')); renderSafety(); }
+        if (!H.prev.layoutOK) throw new Error(t('The Site Photos sheet is not in the usual format.')); quiet(renderSafety); }
       catch (err) { H.prev = null; toast(err.message, true); }
     };
-    if ($('#hc')) $('#hc').onchange = () => { H.cutoff = $('#hc').value; renderSafety(); };
+    if ($('#hc')) $('#hc').onchange = () => { H.cutoff = $('#hc').value; quiet(renderSafety); };
     $$('[data-p]').forEach(b => b.onclick = () => { const id = +b.dataset.p, i = H.pick.indexOf(id);
-      if (i >= 0) H.pick.splice(i, 1); else if (H.pick.length < 6) H.pick.push(id); else return toast(t('6 photos maximum.'), true); renderSafety(); });
+      if (i >= 0) H.pick.splice(i, 1); else if (H.pick.length < 6) H.pick.push(id); else return toast(t('6 photos maximum.'), true); quiet(renderSafety); });
     $$('[data-d]').forEach(el => el.oninput = () => { (H.txt[el.dataset.d] = H.txt[el.dataset.d] || {}).d = el.value; });
     $$('[data-l]').forEach(el => el.oninput = () => { (H.txt[el.dataset.l] = H.txt[el.dataset.l] || {}).l = el.value; });
     $('#hgo').onclick = async () => {
@@ -1516,7 +1519,7 @@
         if (!older) $('#sgo').onclick = async () => {
           $('#sgo').disabled = true; $('#sgo').textContent = t('Uploading…');
           try { await api.saveSubLog(S.project.id, file, parsed, { file_name: file.name, logs: parsed.logs, summary: sm, procurement: parsed.procurement, long_lead: parsed.long_lead, unlinked: unl.map(i => ({ log: i.log_name, sn: i.sn, description: i.description })) });
-            toast(t('Submittal log uploaded')); E.st = 'attention'; renderEngineering(); }
+            toast(t('Submittal log uploaded')); E.st = 'attention'; quiet(renderEngineering); }
           catch (err) { toast(err.message, true); $('#sgo').disabled = false; $('#sgo').textContent = t('Confirm and upload'); }
         };
       } catch (err) { $('#sr').innerHTML = `<div class="warnline">${esc(err.message)}</div>`; }
@@ -1595,7 +1598,7 @@
             onStep: i => $('#docst').textContent = t('Saving {a} of {b}…', { a: i + 1, b: due.length }) }; });
         const where = await writeFiles('pmcs-docs', items);
         await api.markArchived(kind, due.map(r => r.id));
-        toast(t('{n} file(s) archived in "{d}"', { n: due.length, d: where })); kind === 'dn' ? renderDelivery() : renderProcurement();
+        toast(t('{n} file(s) archived in "{d}"', { n: due.length, d: where })); quiet(kind === 'dn' ? renderDelivery : renderProcurement);
       } catch (err) { if (err.name !== 'AbortError') toast(err.message, true); b.disabled = false; $('#docst').textContent = t('Nothing was marked as archived.'); }
     };
   }
@@ -1657,7 +1660,7 @@
         const b = $('#lgo', el); b.disabled = true; b.textContent = t('Saving…');
         try { const doc = await docFromFiles(files); const ext = /pdf$/i.test(doc.type) || /\.pdf$/i.test(doc.name || '') ? 'pdf' : 'pdf';
           await api.saveLpo(S.project.id, doc, ext, { po_number: no, po_date: dt, supplier: su || null, remarks: $('#lre', el).value.trim() || null, by: S.me.id }, [...pick]);
-          toast(t('LPO saved')); close(); renderProcurement(); }
+          toast(t('LPO saved')); close(); quiet(renderProcurement); }
         catch (err) { toast(err.message, true); b.disabled = false; b.textContent = t('Save LPO'); }
       };
     });
@@ -1704,7 +1707,7 @@
       const b = $('#dgo'); b.disabled = true; b.textContent = t('Saving…');
       try { const doc = await docFromFiles(files);
         await api.saveDn(S.project.id, doc, { procurement_item_id: rec ? null : item, record_only: rec, dn_number: $('#dno').value.trim() || null, supplier: $('#dsu').value.trim() || null, order_ref: $('#dor').value.trim() || null, received_date: dt });
-        toast(t('Delivery note saved')); renderDelivery(); }
+        toast(t('Delivery note saved')); quiet(renderDelivery); }
       catch (err) { toast(err.message, true); b.disabled = false; b.textContent = t('Save delivery note'); }
     };
   }
@@ -1774,7 +1777,7 @@
       : `<div class="empty">${t('No site photos yet.')}</div>`}`, { back: true });
     $$('[data-a]').forEach(b => b.onclick = () => { G.area = b.dataset.a; soft(renderGallery); });
     $$('[data-u]').forEach(b => b.onclick = () => { G.purpose = b.dataset.u; soft(renderGallery); });
-    $$('[data-p]').forEach(b => b.onclick = () => photoSheet(photos.find(x => String(x.id) === b.dataset.p), renderGallery));
+    $$('[data-p]').forEach(b => b.onclick = () => photoSheet(photos.find(x => String(x.id) === b.dataset.p), () => soft(renderGallery)));
   }
 
 
@@ -2032,7 +2035,7 @@
           <button class="btn block" id="fconf" style="margin-top:14px">${t('Confirm and submit')}</button>`;
         $('#fconf').onclick = async () => {
           $('#fconf').disabled = true;
-          try { await api.saveFinance(S.project.id, file, parsed); toast(t('Finance update submitted')); renderPayments(); }
+          try { await api.saveFinance(S.project.id, file, parsed); toast(t('Finance update submitted')); quiet(renderPayments); }
           catch (err) { $('#fconf').disabled = false; toast(err.message, true); }
         };
       } catch (err) { $('#fr').innerHTML = `<p class="err">${esc(err.message)}</p>`; }
@@ -2124,8 +2127,8 @@
         if (errs.length) { const pe = $('#perr', el); pe.innerHTML = errs.map(esc).join('<br>'); pe.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
         try {
           await api.saveProgress({ project_id: S.project.id, activity_id: a.activity_id, pct: v, act_start: as, act_finish: af, remark: rm || null });
-          const y = window.scrollY; S.acts = null; close(); toast(t('Submitted – the administrator will review it'));
-          await renderProgress(); window.scrollTo(0, y);   // stay at the same place in the list for the next activity
+          S.acts = null; close(); toast(t('Submitted – the administrator will review it'));
+          await quiet(renderProgress);   // stay at the same place in the list for the next activity
         } catch (err) { toast(err.message, true); }
       };
     });
@@ -2186,17 +2189,17 @@
     };
     $$('.num').forEach(i => { i.onfocus = () => i.select(); i.oninput = () => { i.value = i.value.replace(/\D/g, '').slice(0, 4); recalc(); }; });
     recalc();
-    $('#day').onchange = e => { D.day = e.target.value; renderDaily(); };
+    $('#day').onchange = e => { D.day = e.target.value; quiet(renderDaily); };
     if ($('#xadd')) $('#xadd').onclick = () => {
       const n = $('#xeq').value.trim().replace(/\s+/g, ' '); if (!n) return;
       const same = eq.find(r => r.name.toLowerCase() === n.toLowerCase()); if (same) { toast(t('Already in the list: {n}', { n: same.name }), true); return; }
-      D.extra.push('X:' + n); D.tab = 'equip'; renderDaily();
+      D.extra.push('X:' + n); D.tab = 'equip'; quiet(renderDaily);
     };
     $$('[data-tab]').forEach(b => b.onclick = () => { D.tab = b.dataset.tab; $('#tl').classList.toggle('hidden', D.tab !== 'labour'); $('#te').classList.toggle('hidden', D.tab !== 'equip'); $$('[data-tab]').forEach(x => x.classList.toggle('on', x === b)); });
     if ($('#save')) $('#save').onclick = async () => {
       const mp = lab.map(r => ({ resource_code: r.code, mabani: +$(`[data-c="${r.code}"][data-k=mabani]`).value || 0, subcontractor: +$(`[data-c="${r.code}"][data-k=subcontractor]`).value || 0 }));
       const eqp = eq.map(r => ({ resource_code: r.code, qty: +$(`[data-c="${r.code}"][data-k=qty]`).value || 0 }));
-      try { await api.saveDaily(S.project.id, D.day, mp, eqp); toast(t('Saved for {d}', { d: fmt(D.day) })); renderDaily(); } catch (err) { toast(err.message, true); }
+      try { await api.saveDaily(S.project.id, D.day, mp, eqp); toast(t('Saved for {d}', { d: fmt(D.day) })); quiet(renderDaily); } catch (err) { toast(err.message, true); }
     };
   }
 
@@ -2246,7 +2249,7 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
     $$('[data-fu]').forEach(b => b.onclick = () => { S.phf.purpose = b.dataset.fu; soft(renderPhotos); });
     $$('[data-fa]').forEach(b => b.onclick = () => { S.phf.area = b.dataset.fa; soft(renderPhotos); });
     if ($('#item')) $('#item').onchange = $('#item').oninput = () => { if (U.purpose === 'closeout') U.item = $('#item').value; else U.ref = $('#item').value; };
-    $$('[data-ph]').forEach(el => el.onclick = () => photoSheet(photos.find(x => String(x.id) === el.dataset.ph), renderPhotos));
+    $$('[data-ph]').forEach(el => el.onclick = () => photoSheet(photos.find(x => String(x.id) === el.dataset.ph), () => soft(renderPhotos)));
     // photos wait here until "Upload" is tapped
     U.pending = U.pending || [];
     $('#area').onchange = e => { U.area = e.target.value; };
@@ -2269,7 +2272,7 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
         }
         const left = P.filter(f => !f.done); P.filter(f => f.done).forEach(f => URL.revokeObjectURL(f.url)); U.pending = left;
         if (n) { toast(t('{n} photo(s) uploaded', { n })); U.cap = ''; }
-        renderPhotos();
+        quiet(renderPhotos);
       };
     };
     drawPend();
