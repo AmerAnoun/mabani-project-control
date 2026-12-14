@@ -61,8 +61,8 @@
     const eqByCode = {}; Object.values(eqDays).forEach(o => Object.entries(o).forEach(([c, q]) => { eqByCode[c] = Math.max(eqByCode[c] || 0, q); }));
     const eqRows = Object.entries(eqByCode).map(([c, q]) => ({ name: c.startsWith('X:') ? c.slice(2) : (eqNames[c] || c), qty: q }));
     const eqActual = Object.keys(eqDays).length ? Math.max(...Object.values(eqDays).map(o => Object.values(o).reduce((s, q) => s + q, 0))) : 0;
-    // planned equipment = Baseline Rev.01 submission, sheet "Equipment" (maximum units per month)
-    const ym = dd.slice(0, 7), EP = inp.registers?.equipment_plan;
+    // planned equipment = Baseline Rev.01 submission, sheet "Equipment" (maximum units per month), kept in the plan set-up
+    const ym = dd.slice(0, 7), EP = setup.equipment_plan;   // saved with the plan set-up, like the planned manpower
     const eqPlanned = EP ? (EP.total?.[ym] ?? EP.items.reduce((t, i) => t + (i.months[ym] || 0), 0)) : null;
     const eqPlanByName = {}; (EP?.items || []).forEach(i => { if (i.months[ym]) eqPlanByName[i.name.toLowerCase()] = i.months[ym]; });
     // submittals (as at the cut-off): one per reference, latest revision

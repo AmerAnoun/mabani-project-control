@@ -282,9 +282,9 @@
     if (can('view_reports')) { T('rep', '#/reports', I.rep, 'Issued reports', ns('Weekly and monthly')); T('rep', '#/compare', I.chart, 'Compare reports', ns('Two periods side by side')); }
     if (can('review')) T('task', '#/review', I.check, 'Review & approve', ns('Weekly P6 update'));
     if (can('review')) T('task', '#/issue', I.rep, 'Issue the report', ns('PDF, Excel backup and Overview'));
-    if (can('review') || can('authority')) T('task', '#/registers', I.doc, 'Registers', ns(can('review') ? 'Authorities, risks, PC/PS' : 'Authority approvals (NOC)'));
-    else if (can('view_reports')) T('rep', '#/registers', I.doc, 'Registers', ns('Authorities, risks, PC/PS'));
-    if (can('site_progress') || can('review') || can('view_progress')) T(mine('site_progress') ? 'task' : 'site', '#/issues', I.info, 'Key issues', ns(mine('site_progress') ? 'Raise issues for the report' : 'Raised by the site'));
+    if (can('authority') || can('review')) T('task', '#/authorities', I.doc, 'Authorities', ns('Upload the Authority Matrix'));
+    else T('eng', '#/authorities', I.doc, 'Authorities', ns('NOC / permits – download the matrix'));
+    if (can('site_progress') || can('review') || can('view_progress')) T(mine('site_progress') ? 'task' : 'site', '#/issues', I.info, 'Key issues', ns(mine('site_progress') ? 'Raise issues for the report' : can('review') ? 'Issues and risks' : 'Raised by the site'));
     if (isAdmin()) { T('task', '#/admin/import', I.upload, 'Programme (P6)', ns('Import XER')); T('task', '#/admin/users', I.users, 'Users & permissions', ns('Give access')); }
     const GROUPS = [['task', 'Your tasks'], ['site', 'Site'], ['eng', 'Engineering & commercial'], ['rep', 'Reports']];
     const tileHtml = x => `<button class="tile" onclick="location.hash='${x.h}'"><div class="ic">${x.ic}</div><div class="t">${t(x.tt)}</div>${x.sub}</button>`;
@@ -499,7 +499,9 @@
       ${rv || site ? `<div class="card"><div class="field" style="margin:0"><label>${t('New key issue')}</label><textarea class="input" id="ni" rows="2" maxlength="160" placeholder="${t('e.g. HVAC units Code C – resubmission due 20-Dec')}"></textarea></div>
       <p class="small muted" style="margin:6px 0 0">${t('Short and factual (one line on the report). The planner approves it when he issues the weekly report.')}</p><button class="btn block" id="nadd" style="margin-top:10px">${t('Add')}</button></div>` : ''}
       ${sec('Waiting for the planner', grp('proposed'))}${sec('On the report', grp('active'))}${sec('Closed', grp('closed').slice(0, 15))}
-      ${!list.length ? `<div class="empty">${t('No key issues yet.')}</div>` : ''}`, { back: true });
+      ${!list.length ? `<div class="empty">${t('No key issues yet.')}</div>` : ''}
+      <div id="riskbox"></div>`, { back: true });
+    renderRiskBox();
     if ($('#nadd')) $('#nadd').onclick = async () => { const v = $('#ni').value.trim(); if (!v) return; $('#nadd').disabled = true; try { await api.addIssue(pid, v, rv ? 'active' : null); toast(t('Saved')); renderIssues(); } catch (e) { toast(e.message, true); $('#nadd').disabled = false; } };
     $$('[data-i]').forEach(el => el.onclick = () => {
       const x = list.find(i => String(i.id) === el.dataset.i), canEdit = rv || (mine(x) && x.status === 'proposed'), canClose = (rv || site) && x.status !== 'closed';
@@ -519,104 +521,105 @@
     });
   }
 
-  // ------------------------------------------------------------ REGISTERS (Rev.01 submission): Authority Matrix, risks, PC/PS, equipment plan
-  const RGS = { tab: 'authority' };
+  // ------------------------------------------------------------ RISKS (on the Key issues page): register + the app's proposals for the planner
   const STAGES = [['drawings', 'Drawing approval / permit'], ['stage', 'Stage inspection'], ['final', 'Final inspection']];
-  async function renderRegisters() {
-    if (!can('review') && !can('authority') && !can('view_reports')) return renderHome();
-    const pid = S.project.id, rv = can('review'), au = rv || can('authority');
-    shell('Registers', `<div class="empty">${t('Loading…')}</div>`, { back: true });
-    const R = await api.registers(pid);
-    const tabs = [['authority', 'Authorities (NOC)'], ['risks', 'Risks'], ['pcps', 'PC / PS'], ['equipment_plan', 'Equipment plan']];
-    const seg = `<div class="chips" style="margin-bottom:12px">${tabs.map(([k, l]) => `<button class="chip ${RGS.tab === k ? 'on' : ''}" data-rt="${k}">${t(l)}</button>`).join('')}</div>`;
-    const src = k => R[k] ? `<p class="small muted" style="margin:0 0 10px">${esc(R[k].source || '')} · ${t('updated')} ${fmt(String(R[k].updated_at).slice(0, 10))}</p>` : `<div class="card">${t('Not loaded yet.')}</div>`;
-    let body = '';
-    const today0 = today();
-    if (RGS.tab === 'authority' && R.authority) {
-      const A = R.authority.data; let grp = '';
-      const st = s => !s ? '' : /approved/i.test(s.status) || s.app_act ? 'ok' : s.sub_act ? '' : (s.app_plan && s.app_plan < today0) ? 'late' : '';
-      body = src('authority') + (rv ? `<button class="btn ghost block" id="rsync" style="margin-bottom:10px">${t('Update actual dates from the latest P6 update')}</button>` : '') +
-        A.items.map((it, i) => { const head = it.authority !== grp ? `<div class="section-h"><h2>${esc((grp = it.authority).replace(/\s*\(.*\)$/, ''))}</h2></div>` : '';
-          return head + `<div class="item" data-ai="${i}"><div class="main"><div class="nm">${esc(it.ref.replace(/^P\d+-/, ''))} · ${esc(it.item)}</div>
-            <div class="meta">${STAGES.filter(([k]) => it[k]).map(([k, l]) => { const s = it[k]; return `<span class="badge ${st(s)}">${t(l)}: ${esc(s.status)}${s.app_act ? ' ' + fmt(s.app_act) : s.sub_act ? ' · ' + t('submitted') + ' ' + fmt(s.sub_act) : ' · ' + t('plan') + ' ' + fmt(s.app_plan || s.sub_plan)}</span>`; }).join(' ')}</div></div></div>`; }).join('');
-    }
-    if (RGS.tab === 'risks' && R.risks) {
-      const rows = R.risks.data.rows || [];
-      let props = [];
-      if (rv) { try { props = await riskProposals(R.risks.data); } catch (e) { console.warn(e); } }
-      body = src('risks') + (rv && props.length ? `<div class="section-h"><h2>${t('Proposed by the app')}</h2><span class="small muted">${props.length}</span></div>
-        <div class="list">${props.map((p, i) => `<div class="item"><div class="main"><div class="nm" style="font-weight:400">${esc(p.description)}</div><div class="meta">${esc(p.why)} · P${p.prob} × I${p.impact} = ${p.prob * p.impact}</div>
-          <div class="row2" style="margin-top:6px"><button class="btn" data-pa="${i}" style="flex:1">${t('Add to register')}</button><button class="btn ghost" data-pd="${i}" style="flex:1">${t('Decline')}</button></div></div></div>`).join('')}</div>` : '') +
-        `<div class="section-h"><h2>${t('Risk register')}</h2>${rv ? `<button class="linkbtn" id="radd">${t('Add a risk')}</button>` : ''}</div>
-        <div class="list">${rows.map((r, i) => `<div class="item" data-ri="${i}"><div class="main"><div class="nm" style="font-weight:400">${esc(r.description)}</div>
-          <div class="meta"><span class="badge ${r.status === 'Closed' ? 'ok' : r.prob * r.impact >= 9 ? 'late' : ''}">${esc(r.status)}</span> P${r.prob} × I${r.impact} = ${r.prob * r.impact} · ${esc(r.mitigation || '')}</div></div></div>`).join('') || `<div class="empty">${t('No risks.')}</div>`}</div>`;
-      RGS.props = props;
-    }
-    if (RGS.tab === 'pcps' && R.pcps) {
-      let st = []; try { const lg = await latestLog(); st = window.Registers.pcpsStatus(R.pcps.data, lg); } catch (e) { console.warn(e); }
-      const S2 = { NS: 'Not submitted', UR: 'Under review', A: 'Approved', B: 'Approved as noted', C: 'Revise & resubmit', D: 'Rejected' };
-      body = src('pcps') + (R.pcps.data.nil_ps ? `<div class="card flat small">${t('Provisional sums: nil (no PS items in the Contract BOQ).')}</div>` : '') +
-        `<div class="list">${st.map(r => `<div class="item"><div class="main"><div class="nm">${esc(r.material)}</div><div class="meta">${esc(r.boq.join(', '))} · ⁦AED ${Math.round(r.amount).toLocaleString('en-US')}⁩</div>
-          <div class="meta">${t('Material')}: ${t(S2[r.material_status] || r.material_status)} · ${t('Sample')}: ${t(S2[r.sample_status] || r.sample_status)} · ${t('Quotation submitted')}: ${t(r.quotation)} · ${t('Target (latest PO)')}: ${fmt(r.target)}</div></div></div>`).join('')}</div>`;
-    }
-    if (RGS.tab === 'equipment_plan' && R.equipment_plan) {
-      const E = R.equipment_plan.data, ms = E.months; const MN = m => ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+m.slice(5) - 1] + '-' + m.slice(2, 4);
-      body = src('equipment_plan') + `<div style="overflow-x:auto"><table class="grid-table"><thead><tr><th>${t('Equipment')}</th>${ms.map(m => `<th>${MN(m)}</th>`).join('')}</tr></thead><tbody>
-        ${E.items.map(i => `<tr><td dir="ltr">${esc(i.name)}</td>${ms.map(m => `<td>${i.months[m] || ''}</td>`).join('')}</tr>`).join('')}
-        <tr class="total"><td>${t('Total')}</td>${ms.map(m => `<td>${E.total[m] || 0}</td>`).join('')}</tr></tbody></table></div>`;
-    }
-    shell('Registers', seg + (body || `<div class="card">${t('Not loaded yet.')}</div>`), { back: true });
-    $$('[data-rt]').forEach(b => b.onclick = () => { RGS.tab = b.dataset.rt; renderRegisters(); });
-    // authority: edit a stage
-    $$('[data-ai]').forEach(el => el.onclick = () => {
-      const A = R.authority.data, it = A.items[+el.dataset.ai];
-      const f = (k, n) => it[k] ? `<div class="card flat" style="margin:8px 0;padding:10px"><b>${t(n)}</b>
-        <div class="two" style="margin-top:6px"><div class="field" style="margin:0"><label>${t('Submitted')} <span class="muted small">(${t('plan')} ${fmt(it[k].sub_plan)})</span></label><input class="input" type="date" data-k="${k}" data-f="sub_act" value="${it[k].sub_act || ''}" ${au ? '' : 'disabled'}></div>
-        <div class="field" style="margin:0"><label>${t('Approved')} <span class="muted small">(${t('plan')} ${fmt(it[k].app_plan)})</span></label><input class="input" type="date" data-k="${k}" data-f="app_act" value="${it[k].app_act || ''}" ${au ? '' : 'disabled'}></div></div>
-        <div class="field" style="margin:6px 0 0"><label>${t('Status')}</label><select class="input" data-k="${k}" data-f="status" ${au ? '' : 'disabled'}>${['Not Started', 'Submitted', 'Under Review', 'Comments', 'Resubmitted', 'Approved', 'Rejected'].map(o => `<option ${it[k].status === o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>
-        ${it[k].sub_src === 'P6' || it[k].app_src === 'P6' ? `<p class="small muted" style="margin:6px 0 0">${t('Dates from the P6 update.')}</p>` : ''}</div>` : '';
-      sheet(`<h2>${esc(it.item)}</h2><p class="small muted">${esc(it.ref)} · ${esc(it.authority)}<br>${esc(it.gate || '')}</p>${STAGES.map(([k, n]) => f(k, n)).join('')}
-        <div class="field"><label>${t('Remarks')}</label><input class="input" id="arm" value="${esc(it.remarks || '')}" ${au ? '' : 'disabled'}></div>
-        ${au ? `<button class="btn block" id="asv">${t('Save')}</button>` : ''}`, (el2, close) => {
-        if (!$('#asv', el2)) return;
-        $('#asv', el2).onclick = async () => {
-          $$('[data-k]', el2).forEach(x => { const s = it[x.dataset.k], v = x.value || null; if (x.dataset.f === 'status') s.status = v || 'Not Started'; else if ((s[x.dataset.f] || null) !== v) { s[x.dataset.f] = v; s[x.dataset.f === 'sub_act' ? 'sub_src' : 'app_src'] = 'app'; } });
-          STAGES.forEach(([k]) => { const s = it[k]; if (s && s.app_act && !/approved|rejected/i.test(s.status)) s.status = 'Approved'; if (s && !s.app_act && s.sub_act && /not started/i.test(s.status)) s.status = 'Submitted'; });
-          it.remarks = $('#arm', el2).value.trim() || null;
-          try { await api.saveRegister(pid, 'authority', A); toast(t('Saved')); close(); renderRegisters(); } catch (e) { toast(e.message, true); }
-        };
-      });
-    });
-    if ($('#rsync')) $('#rsync').onclick = async () => {
-      try {
-        const exp = await api.latestP6Export(pid); if (!exp) throw new Error(t('Load the P6 update export in Programme (P6) first.'));
-        const prog = window.DashCalc.progressFromXER(window.XER, new TextDecoder('latin1').decode(exp.bytes));
-        const A = R.authority.data, n = window.Registers.syncAuthority(A, prog.acts);
-        await api.saveRegister(pid, 'authority', A, (R.authority.source || '').replace(/; actual dates from the P6 update.*$/, '') + `; actual dates from the P6 update ${fmt(prog.dataDate).replace(/[⁦⁩]/g, '')}`);
-        toast(t('{n} dates updated from P6', { n })); renderRegisters();
-      } catch (e) { toast(e.message, true); }
-    };
-    // risks
-    const saveRisks = async d => { await api.saveRegister(pid, 'risks', d); renderRegisters(); };
-    $$('[data-pa]').forEach(b => b.onclick = async () => { const p = RGS.props[+b.dataset.pa], d = R.risks.data; const id = Math.max(0, ...d.rows.map(r => r.id || 0)) + 1;
-      d.rows.push({ id, key: p.key, description: p.description, prob: p.prob, impact: p.impact, mitigation: p.mitigation, status: 'Open', source: p.why, updated: today() }); try { await saveRisks(d); toast(t('Added')); } catch (e) { toast(e.message, true); } });
-    $$('[data-pd]').forEach(b => b.onclick = async () => { const p = RGS.props[+b.dataset.pd], d = R.risks.data; (d.declined = d.declined || []).push(p.key); try { await saveRisks(d); } catch (e) { toast(e.message, true); } });
-    const riskSheet = (d, i) => { const r = i === null ? { description: '', prob: 2, impact: 3, mitigation: '', status: 'Open' } : d.rows[i];
+  async function renderRiskBox() {
+    const box = $('#riskbox'); if (!box) return;
+    const pid = S.project.id, rv = can('review');
+    const R = await api.registers(pid).catch(() => ({}));
+    const d = R.risks?.data || { rows: [] }; d.rows = d.rows || [];
+    let props = [];
+    if (rv) { try { props = await riskProposals(d); } catch (e) { console.warn(e); } }
+    if (!$('#riskbox')) return;
+    box.innerHTML = `<div class="section-h" style="margin-top:22px"><h2>${t('Risks')}</h2>${rv ? `<button class="linkbtn" id="radd">${t('Add a risk')}</button>` : ''}</div>
+      ${rv && props.length ? `<p class="small muted" style="margin:0 2px 6px">${t('Proposed by the app from the dashboard, the P6 update, the submittal log, Tareef’s remarks on late activities and the key issues.')}</p>
+      <div class="list">${props.map((p, i) => `<div class="item"><div class="main"><div class="nm" style="font-weight:400">${esc(p.description)}</div><div class="meta">${esc(p.why)} · P${p.prob} × I${p.impact} = ${p.prob * p.impact}</div>
+        <div class="row2" style="margin-top:6px"><button class="btn" data-pa="${i}" style="flex:1">${t('Add to the risks')}</button><button class="btn ghost" data-pd="${i}" style="flex:1">${t('Decline')}</button></div></div></div>`).join('')}</div>` : ''}
+      <div class="list" style="margin-top:8px">${d.rows.map((r, i) => `<div class="item" data-ri="${i}"><div class="main"><div class="nm" style="font-weight:400">${esc(r.description)}</div>
+        <div class="meta"><span class="badge ${r.status === 'Closed' ? 'ok' : r.prob * r.impact >= 9 ? 'late' : ''}">${esc(t(r.status))}</span> P${r.prob} × I${r.impact} = ${r.prob * r.impact} · ${esc(r.mitigation || '')}</div></div></div>`).join('') || `<div class="empty">${t('No risks.')}</div>`}</div>`;
+    const save = async () => { await api.saveRegister(pid, 'risks', d); renderRiskBox(); };
+    $$('[data-pa]', box).forEach(b => b.onclick = async () => { const p = props[+b.dataset.pa]; const id = Math.max(0, ...d.rows.map(r => r.id || 0)) + 1;
+      d.rows.push({ id, key: p.key, description: p.description, prob: p.prob, impact: p.impact, mitigation: p.mitigation, status: 'Open', source: p.why, updated: today() }); try { await save(); toast(t('Added')); } catch (e) { toast(e.message, true); } });
+    $$('[data-pd]', box).forEach(b => b.onclick = async () => { (d.declined = d.declined || []).push(props[+b.dataset.pd].key); try { await save(); } catch (e) { toast(e.message, true); } });
+    const riskSheet = i => { const r = i === null ? { description: '', prob: 2, impact: 3, mitigation: '', status: 'Open' } : d.rows[i];
       sheet(`<h2>${t(i === null ? 'Add a risk' : 'Risk')}</h2>
         <div class="field"><label>${t('Risk description')}</label><textarea class="input" id="rd" rows="2" ${rv ? '' : 'readonly'}>${esc(r.description)}</textarea></div>
         <div class="two"><div class="field"><label>${t('Probability (1–4)')}</label><select class="input" id="rp" ${rv ? '' : 'disabled'}>${[1, 2, 3, 4].map(n => `<option ${r.prob === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
         <div class="field"><label>${t('Impact (1–4)')}</label><select class="input" id="ri" ${rv ? '' : 'disabled'}>${[1, 2, 3, 4].map(n => `<option ${r.impact === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
         <div class="field"><label>${t('Mitigation')}</label><textarea class="input" id="rm" rows="3" ${rv ? '' : 'readonly'}>${esc(r.mitigation || '')}</textarea></div>
-        <div class="field"><label>${t('Status')}</label><select class="input" id="rs" ${rv ? '' : 'disabled'}>${['Open', 'Closed'].map(o => `<option ${r.status === o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>
+        <div class="field"><label>${t('Status')}</label><select class="input" id="rs" ${rv ? '' : 'disabled'}>${['Open', 'Closed'].map(o => `<option value="${o}" ${r.status === o ? 'selected' : ''}>${t(o)}</option>`).join('')}</select></div>
         ${rv ? `<button class="btn block" id="rsv">${t('Save')}</button>` : ''}`, (el2, close) => {
         if (!$('#rsv', el2)) return;
         $('#rsv', el2).onclick = async () => { const v = { ...r, description: $('#rd', el2).value.trim(), prob: +$('#rp', el2).value, impact: +$('#ri', el2).value, mitigation: $('#rm', el2).value.trim(), status: $('#rs', el2).value, updated: today() };
           if (!v.description) return; if (v.status === 'Closed' && r.status !== 'Closed') v.closed_on = today();
           if (i === null) { v.id = Math.max(0, ...d.rows.map(x => x.id || 0)) + 1; d.rows.push(v); } else d.rows[i] = v;
-          try { await api.saveRegister(pid, 'risks', d); toast(t('Saved')); close(); renderRegisters(); } catch (e) { toast(e.message, true); } };
+          try { await api.saveRegister(pid, 'risks', d); toast(t('Saved')); close(); renderRiskBox(); } catch (e) { toast(e.message, true); } };
       }); };
-    $$('[data-ri]').forEach(el => el.onclick = () => riskSheet(R.risks.data, +el.dataset.ri));
-    if ($('#radd')) $('#radd').onclick = () => riskSheet(R.risks.data, null);
+    $$('[data-ri]', box).forEach(el => el.onclick = () => riskSheet(+el.dataset.ri));
+    if ($('#radd')) $('#radd').onclick = () => riskSheet(null);
+  }
+
+  // ------------------------------------------------------------ AUTHORITIES: the Authority Matrix (Excel) kept by Dunia / Tareef / Amer
+  // upload → the app reads it (NOC slide), links each stage to its P6 activities and lists the dates to enter at the next P6 update; everyone can download the latest file
+  async function renderAuthorities() {
+    const pid = S.project.id, up = can('authority') || can('review'), rv = can('review');
+    shell('Authorities', `<div class="empty">${t('Loading…')}</div>`, { back: true });
+    const [R, setupRow] = await Promise.all([api.registers(pid), api.dashSetup(pid).catch(() => null)]);
+    const A = R.authority?.data, F = A?.file, today0 = today();
+    let feed = null;
+    if (rv && A) { try { const exp = await api.latestP6Export(pid); if (exp) { const prog = window.DashCalc.progressFromXER(window.XER, new TextDecoder('latin1').decode(exp.bytes)); feed = { rows: window.Registers.p6Feed(A, prog.acts), dd: prog.dataDate }; } } catch (e) { console.warn(e); } }
+    const st = s => !s ? '' : s.app_act || /approved/i.test(s.status) ? 'ok' : s.sub_act ? '' : (s.app_plan && s.app_plan < today0) ? 'late' : '';
+    let grp = '';
+    const list = A ? A.items.map(it => { const head = it.authority !== grp ? `<div class="section-h"><h2>${esc((grp = it.authority).replace(/\s*\(.*\)$/, ''))}</h2></div>` : '';
+      return head + `<div class="item"><div class="main"><div class="nm">${esc(it.ref.replace(/^P\d+-/, ''))} · ${esc(it.item)}</div>
+        <div class="meta">${STAGES.filter(([k]) => it[k]).map(([k, l]) => { const s = it[k]; return `<span class="badge ${st(s)}">${t(l)}: ${esc(s.status)}${s.app_act ? ' ' + fmt(s.app_act) : s.sub_act ? ' · ' + t('submitted') + ' ' + fmt(s.sub_act) : ' · ' + t('plan') + ' ' + fmt(s.app_plan || s.sub_plan)}</span>`; }).join(' ')}</div></div></div>`; }).join('') : '';
+    shell('Authorities', `
+      <div class="card"><div class="ov-h">${t('Authority Matrix')}</div>
+        ${F ? `<p class="small muted" style="margin:0 0 8px">${esc(F.name)} · ${t('uploaded by {n} on {d}', { n: F.by_name || '–', d: fmt(String(F.at).slice(0, 10)) })}</p><button class="btn ghost block" id="adl">${I.doc} ${t('Download the latest matrix')}</button>`
+          : `<p class="small muted" style="margin:0">${A ? t('No file uploaded yet – the items below are from the Baseline Rev.01 submission.') : t('No Authority Matrix uploaded yet.')}</p>`}
+        ${up ? `<p class="small muted" style="margin:12px 0 6px">${t('Update the dates and status in the Excel matrix, then upload it here. It replaces the previous version and everyone can download it.')}</p>
+          <label class="drop" for="af">${I.upload}<div><b>${t('Upload the updated matrix (.xlsx)')}</b></div><div class="small muted">${esc(S.project.code)} - Authority Matrix Rev.01.xlsx</div></label><input type="file" id="af" accept=".xlsx" class="hidden"><div id="ar"></div>` : ''}</div>
+      ${feed ? `<div class="card"><div class="ov-h">${t('For the next P6 update')}</div>
+        ${feed.rows.length ? `<p class="small muted" style="margin:0 0 8px">${t('Actual dates in the matrix that the P6 update of {d} does not show yet.', { d: fmt(feed.dd) })}</p>
+          <div class="list">${feed.rows.map(r => `<div class="item"><div class="main"><div class="nm" dir="ltr">${r.act ? esc(r.act) : `<span style="color:var(--late)">${t('No P6 activity linked')}</span>`} · ${t(r.field)} ${fmt(r.date)}</div>
+            <div class="meta">${esc(r.item)}${r.p6 ? ' · ' + t('P6 shows {d}', { d: fmt(r.p6) }) : ''}</div></div></div>`).join('')}</div>
+          <button class="btn ghost block" id="acp" style="margin-top:8px">${t('Copy the list')}</button>` : `<p class="small muted" style="margin:0">${t('P6 already shows every actual date of the matrix.')}</p>`}</div>` : ''}
+      ${list || ''}`, { back: true });
+    if ($('#adl')) $('#adl').onclick = () => openFile('logs', F.path, F.name);
+    if ($('#acp')) $('#acp').onclick = async () => { const txt = feed.rows.map(r => `${r.act || '(no P6 activity)'}\t${r.field}\t${fmt(r.date).replace(/[⁦⁩]/g, '')}\t${r.item}`).join('\n'); try { await navigator.clipboard.writeText(txt); toast(t('Copied')); } catch (e) { toast(e.message, true); } };
+    if ($('#af')) $('#af').onchange = async e => {
+      const file = e.target.files[0]; if (!file) return;
+      $('#ar').innerHTML = `<p class="muted">${t('Reading…')}</p>`;
+      try {
+        const XLSX = await loadXLSX();
+        const reg = window.Registers.authority(XLSX, XLSX.read(await file.arrayBuffer(), { type: 'array' }));
+        if (setupRow?.data?.baseline?.length) window.Registers.linkAuthority(reg, setupRow.data.baseline);
+        const n = reg.items.length, appr = reg.items.reduce((c, it) => c + STAGES.filter(([k]) => it[k] && (it[k].app_act || /approved/i.test(it[k].status))).length, 0);
+        $('#ar').innerHTML = `<div class="kv" style="margin:10px 0"><span>${t('Items')}</span><b>${n}</b><span>${t('Stages approved')}</span><b>${appr}</b></div><button class="btn block" id="asv">${t('Upload and replace the matrix')}</button>`;
+        $('#asv').onclick = async () => {
+          $('#asv').disabled = true;
+          try {
+            const path = await api.uploadAuthority(pid, file);
+            reg.file = { path, name: file.name, at: new Date().toISOString(), by: S.me.id, by_name: S.me.full_name || S.me.email || '' };
+            await api.saveRegister(pid, 'authority', reg, `${file.name} – uploaded by ${reg.file.by_name}`);
+            toast(t('Saved')); renderAuthorities();
+          } catch (err) { toast(err.message, true); $('#asv').disabled = false; }
+        };
+      } catch (err) { $('#ar').innerHTML = `<p class="small" style="color:var(--late)">${esc(err.message)}</p>`; }
+      e.target.value = '';
+    };
+  }
+  // PC / PS items (Engineering page): PC & PS Items Log Rev.01, status from Roma's log
+  async function renderPCPS() {
+    const box = $('#pcpsbox'); if (!box) return;
+    const R = await api.registers(S.project.id).catch(() => ({})); if (!R.pcps || !$('#pcpsbox')) return;
+    let st = []; try { st = window.Registers.pcpsStatus(R.pcps.data, await latestLog()); } catch (e) { console.warn(e); }
+    const S2 = { NS: 'Not submitted', UR: 'Under review', A: 'Approved', B: 'Approved as noted', C: 'Revise & resubmit', D: 'Rejected' };
+    box.innerHTML = `<div class="section-h" style="margin-top:22px"><h2>${t('PC / PS items')}</h2><span class="small muted">${st.length}</span></div>
+      ${R.pcps.data.nil_ps ? `<div class="card flat small">${t('Provisional sums: nil (no PS items in the Contract BOQ).')}</div>` : ''}
+      <div class="list">${st.map(r => `<div class="item"><div class="main"><div class="nm">${esc(r.material)}</div><div class="meta">${esc(r.boq.join(', '))} · ⁦AED ${Math.round(r.amount).toLocaleString('en-US')}⁩</div>
+        <div class="meta">${t('Material')}: ${t(S2[r.material_status] || r.material_status)} · ${t('Sample')}: ${t(S2[r.sample_status] || r.sample_status)} · ${t('Quotation submitted')}: ${t(r.quotation)} · ${t('Target (latest PO)')}: ${fmt(r.target)}</div></div></div>`).join('')}</div>
+      <p class="small muted">${t('From the PC & PS Items Log (Baseline Rev.01); status from the latest submittal log.')}</p>`;
   }
   // the latest submittal log as parsed by SubLog (items with revisions + procurement)
   async function latestLog() {
@@ -777,7 +780,6 @@
       const [log, R, days, eqRows, res, entries] = await Promise.all([latestLog().catch(() => null), api.registers(pid), api.dailyRange(pid, pfrom, dd).catch(() => []), api.dailyEquipRange(pid, addDays(dd, -200), dd).catch(() => []), S.res ? S.res : api.resources(pid), api.progressEntries(pid).catch(() => [])]);
       S.res = res;
       const regs = {}; Object.entries(R).forEach(([k, v]) => regs[k] = JSON.parse(JSON.stringify(v.data)));
-      if (regs.authority) P.authSynced = window.Registers.syncAuthority(regs.authority, IS.prog.acts);
       const byDay = {}; days.forEach(r => { byDay[r.day] = (byDay[r.day] || 0) + (+r.mabani || 0) + (+r.subcontractor || 0); });
       P.inp = { DC: window.DashCalc, setup: IS.setup, prog: IS.prog, T, calc, type: IS.type, no, cutoff: dd, from: pfrom, reportDate: today(), log, finance: IS.fin, res,
         daily: { days: Object.entries(byDay).map(([day, total]) => ({ day, total })), equipment: eqRows.filter(r => r.day >= pfrom) }, eqAll: eqRows, registers: regs, entries, hse: P.hse };
@@ -791,7 +793,7 @@
       const comm = IS.setup.commencement, wk = IS.reps.filter(r => r.report_type === 'Weekly' && r.data_date < dd).map(r => [r.data_date, r.data?.manpower?.actual]).concat([[dd, mp ? mp.avg : null]]);
       const mpRows = months.map(m => { const v = wk.filter(([d, x]) => d.slice(0, 7) === m.slice(0, 7) && x !== null && x !== undefined).map(x => x[1]);
         return { label: MON[+m.slice(5, 7) - 1], planned: m < comm ? null : ((IS.setup.manpower_plan.find(x => x[0] === m) || [])[1] ?? null), actual: m <= eom(0) && v.length ? v.reduce((a, x) => a + x, 0) / v.length : null, future: m > eom(0) }; });
-      const EP = inp.registers.equipment_plan, perDay = {}; (inp.eqAll || []).forEach(r => { perDay[r.day] = (perDay[r.day] || 0) + (+r.qty || 0); });
+      const EP = IS.setup.equipment_plan, perDay = {}; (inp.eqAll || []).forEach(r => { perDay[r.day] = (perDay[r.day] || 0) + (+r.qty || 0); });
       const eqRows = months.map(m => { const v = Object.entries(perDay).filter(([d]) => d.slice(0, 7) === m.slice(0, 7)).map(x => x[1]);
         return { label: MON[+m.slice(5, 7) - 1], planned: m < comm || !EP ? null : (EP.total[m.slice(0, 7)] ?? 0), actual: m <= eom(0) && m >= comm ? (v.length ? Math.max(...v) : 0) : null, future: m > eom(0) }; });
       const png = async svg => { const img = new Image(); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); await img.decode();
@@ -819,8 +821,8 @@
           <p class="small muted" style="margin:8px 0 0">${t('Material and shop drawing counts are filled from the log (rejected not counted).')}</p></div>
         <div class="card"><b>${t('HSE this period')}</b><p class="small muted" style="margin:4px 0 8px">${t('Manhours = man-days × 8 from Daily: {h}. Enter incidents if any.', { h: Math.round(P.model.manpower.hours).toLocaleString('en-US') })}</p>
           <div class="two">${H.map(([k, l]) => `<div class="field" style="margin:0 0 6px"><label class="small">${t(l)}</label><input class="input num" inputmode="numeric" data-hse="${k}" value="${P.hse[k] || 0}"></div>`).join('')}</div></div>
-        <div class="card flat small">${t('Risks')}: ${props.length ? `<b>${t('{n} proposals waiting', { n: props.length })}</b> · ` : ''}<a href="#/registers" onclick="RGS_TAB('risks')">${t('Review in Registers')}</a><br>
-          ${t('NOC / permits on the report')}: ${noc.length} (${noc.filter(r => r.overdue).length} ${t('overdue')}) · <a href="#/registers" onclick="RGS_TAB('authority')">${t('Authority Matrix')}</a></div>
+        <div class="card flat small">${t('Risks')}: ${props.length ? `<b>${t('{n} proposals waiting', { n: props.length })}</b> · ` : ''}<a href="#/issues">${t('Review in Key issues')}</a><br>
+          ${t('NOC / permits on the report')}: ${noc.length} (${noc.filter(r => r.overdue).length} ${t('overdue')}) · <a href="#/authorities">${t('Authority Matrix')}</a></div>
         <button class="btn ghost block" id="pptdry" ${miss.length ? 'disabled' : ''}>${t('Download PowerPoint only (not issued)')}</button>`;
       $$('[data-nk]', box).forEach(c => c.onchange = () => { P.nar[c.dataset.nk][+c.dataset.ni].on = c.checked; });
       $$('[data-nt]', box).forEach(c => c.oninput = () => { P.nar[c.dataset.nt][+c.dataset.ni].text = c.value; });
@@ -835,7 +837,6 @@
       if ($('#pptdry')) $('#pptdry').onclick = async () => { const st = $('#isst'); $('#pptdry').disabled = true; st.textContent = t('Making the PowerPoint reports…');
         try { for (const d of await makeDecks(await build())) save(d.blob, d.name); st.textContent = ''; } catch (e) { console.error(e); toast(e.message, true); st.textContent = e.message; } $('#pptdry').disabled = false; };
     }
-    window.RGS_TAB = k => { RGS.tab = k; };
     async function makeDecks(b) {
       await loadScriptOnce(JSZIP[0], () => window.JSZip, JSZIP[1]);
       const inp = await deckInputs(); inp.hse = P.hse; inp.hist = await histograms(inp);
@@ -887,7 +888,6 @@
           st.textContent = t('Making the PowerPoint reports…');
           decks = await makeDecks(b);
           for (const d of decks) await api.saveDeck(pid, [snapRow.id], d.kind, d.blob, d.name);
-          if (P.inp?.registers?.authority && P.authSynced) await api.saveRegister(pid, 'authority', P.inp.registers.authority).catch(() => {});
         }
         S.reports = null; S.curve = null; IS.pid = null;
         st.textContent = '';
@@ -1453,7 +1453,9 @@
           <div class="meta">${esc(t(short(i.log_name)))}${i.ref ? ' · <span dir="ltr">' + esc(i.ref) + '</span>' : ''}${i.extra?.planned_approval ? ' · ' + t('planned approval') + ' ' + fmt(i.extra.planned_approval) : ''}</div></div>
           <div style="text-align:end">${badge(i.status)}${od(i) ? `<div class="small" style="color:var(--late);font-weight:700">${t(i.status === 'NS' ? 'Submission overdue' : 'Approval overdue')}</div>` : ''}</div></div>`).join('') : `<div class="empty">${t('Nothing in this filter.')}</div>`}</div>
         ${filt.length > 200 ? `<p class="small muted">${t('Showing the first 200 – narrow the filter.')}</p>` : ''}`
-      : `<div class="empty">${t('No submittal log uploaded yet.')}</div>`}`, { back: true });
+      : `<div class="empty">${t('No submittal log uploaded yet.')}</div>`}
+      <div id="pcpsbox"></div>`, { back: true });
+    renderPCPS();
     $$('[data-k]').forEach(b => b.onclick = () => { E.st = E.st === b.dataset.k && b.dataset.k !== 'attention' ? 'all' : b.dataset.k; renderEngineering(); });
     $$('[data-l]').forEach(b => b.onclick = () => { E.log = b.dataset.l; if (E.st === 'attention' && b.dataset.l) E.st = 'all'; renderEngineering(); });
     if ($('#eq')) $('#eq').oninput = e => { E.q = e.target.value; clearTimeout(E.tq); E.tq = setTimeout(() => { renderEngineering().then(() => { const q = $('#eq'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }); }, 350); };
@@ -2407,6 +2409,29 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
     });
   }
 
+  // ------------------------------------------------------------ PLAN SET-UP: planned manpower (dashboard workbook) and planned equipment (Baseline Rev.01, sheet Equipment)
+  async function renderPlanBox() {
+    const box = $('#planbox'); if (!box) return;
+    const row = await api.dashSetup(S.project.id).catch(() => null), su = row?.data; if (!$('#planbox')) return;
+    const MN = m => ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+m.slice(5, 7) - 1] + '-' + m.slice(2, 4);
+    const mp = su?.manpower_plan || [], E = su?.equipment_plan;
+    const tbl = (hd, cells) => `<div style="overflow-x:auto"><table class="grid-table"><thead><tr>${hd.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody><tr>${cells.map(c => `<td>${c}</td>`).join('')}</tr></tbody></table></div>`;
+    box.innerHTML = `<div class="section-h" style="margin-top:22px"><h2>${t('Planned manpower and equipment')}</h2></div>
+      <div class="card"><b>${t('Planned manpower')}</b><p class="small muted" style="margin:4px 0 8px">${t('From the dashboard workbook (Input › Monthly data, Baseline Rev.01 histogram). Updated each time the dashboard is published.')}</p>
+        ${mp.length ? tbl([t('Month'), ...mp.map(x => MN(x[0]))], [t('Avg daily'), ...mp.map(x => x[1])]) : `<p class="small muted">${t('Not loaded yet.')}</p>`}</div>
+      <div class="card"><b>${t('Planned equipment')}</b><p class="small muted" style="margin:4px 0 8px">${t('From the Baseline Supporting Data Rev.01, sheet Equipment (maximum units per month). The reports and the equipment histogram read it from here.')}</p>
+        ${E ? tbl([t('Month'), ...E.months.map(MN)], [t('Total units'), ...E.months.map(m => E.total[m] ?? 0)]) + `<p class="small muted" style="margin:6px 0 0">${E.items.length} ${t('items')}</p>` : `<p class="small muted">${t('Not loaded yet.')}</p>`}
+        ${isAdmin() || can('review') ? `<label class="drop" for="eqf" style="margin-top:10px;padding:10px">${I.upload}<div class="small"><b>${t('Load from Baseline Supporting Data (.xlsx)')}</b></div></label><input type="file" id="eqf" accept=".xlsx,.xlsm" class="hidden">` : ''}</div>`;
+    if ($('#eqf')) $('#eqf').onchange = async e => {
+      const f = e.target.files[0]; if (!f) return;
+      try {
+        if (!su) throw new Error(t('The plan set-up is missing. Publish the dashboard workbook once (Programme (P6) page).'));
+        const XLSX = await loadXLSX(); const ep = window.Registers.equipmentPlan(XLSX, XLSX.read(await f.arrayBuffer(), { type: 'array' }));
+        ep.source = f.name; await api.saveDashSetup(S.project.id, { ...su, equipment_plan: ep }); toast(t('Saved')); renderPlanBox();
+      } catch (err) { toast(err.message, true); }
+    };
+  }
+
   // ------------------------------------------------------------ ADMIN: IMPORT
   async function renderImport() {
     if (!isAdmin()) return renderHome();
@@ -2424,8 +2449,8 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
       <label class="drop" for="df">${I.upload}<div><b>${t('Choose Progress Dashboard (.xlsm)')}</b></div><div class="small muted">P241 - Al Sader Mosque - Progress Dashboard.xlsm</div></label>
       <input type="file" id="df" accept=".xlsm,.xlsx" class="hidden">
       <label class="drop" for="dpf" style="margin-top:8px;padding:10px">${I.upload}<div class="small"><b id="dpfn">${t('Issued PDF of the latest report (optional)')}</b></div></label><input type="file" id="dpf" accept=".pdf" class="hidden">
-      <div id="dr"></div></div></div>`, { back: true });
-    prepDashWorkbook();
+      <div id="dr"></div></div></div><div id="planbox"></div>`, { back: true });
+    prepDashWorkbook(); renderPlanBox();
     let issuedPdf = null; $('#dpf').onchange = e => { issuedPdf = e.target.files[0] || null; $('#dpfn').textContent = issuedPdf ? issuedPdf.name : t('Issued PDF of the latest report (optional)'); };
     $('#df').onchange = async e => {
       const file = e.target.files[0]; if (!file) return;
@@ -2444,7 +2469,9 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
         $('#dsave').onclick = async () => {
           $('#dsave').disabled = true;
           try { const n = await api.saveReports(S.project.id, snapshots); await api.saveCurve(S.project.id, curve);
-            try { await api.saveDashSetup(S.project.id, window.DashCalc.setupFromWorkbook(window.XLSX, wb)); } catch (e) { console.warn('dashboard set-up', e); }
+            try { const ns0 = window.DashCalc.setupFromWorkbook(window.XLSX, wb), old = await api.dashSetup(S.project.id).catch(() => null);
+              if (old?.data?.equipment_plan) ns0.equipment_plan = old.data.equipment_plan;
+              await api.saveDashSetup(S.project.id, ns0); } catch (e) { console.warn('dashboard set-up', e); }
             if (input.frames?.length) { await api.saveFrames(S.project.id, input.frames); S.project.info = { ...(S.project.info || {}), photo_frames: input.frames }; } S.reports = null; S.curve = null;
             const snap = snapshots.find(x => x.data_date === input.data_date && x.report_type === 'Weekly') || snapshots.find(x => x.data_date === input.data_date);
             if (pics.length && snap) for (const [i, ph] of pics.entries()) {
@@ -2517,7 +2544,7 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
 
   // ------------------------------------------------------------ ROUTER / BOOT
   const routes = { '#/home': renderHome, '#/progress': renderProgress, '#/daily': renderDaily, '#/photos': renderPhotos, '#/account': renderAccount,
-    '#/settings': renderSettings, '#/overview': renderOverview, '#/reports': renderReports, '#/compare': renderCompare, '#/engineering': renderEngineering, '#/procurement': renderProcurement, '#/delivery': renderDelivery, '#/project': renderProject, '#/payments': renderPayments, '#/gallery': renderGallery, '#/reportphotos': renderReportPhotos, '#/safety': renderSafety, '#/makereports': renderMakeReports, '#/review': renderReview, '#/activity': renderActivity, '#/issues': renderIssues, '#/issue': renderIssue, '#/registers': renderRegisters, '#/admin/import': renderImport, '#/admin/users': renderUsers };
+    '#/settings': renderSettings, '#/overview': renderOverview, '#/reports': renderReports, '#/compare': renderCompare, '#/engineering': renderEngineering, '#/procurement': renderProcurement, '#/delivery': renderDelivery, '#/project': renderProject, '#/payments': renderPayments, '#/gallery': renderGallery, '#/reportphotos': renderReportPhotos, '#/safety': renderSafety, '#/makereports': renderMakeReports, '#/review': renderReview, '#/activity': renderActivity, '#/issues': renderIssues, '#/issue': renderIssue, '#/registers': renderIssues, '#/authorities': renderAuthorities, '#/admin/import': renderImport, '#/admin/users': renderUsers };
   async function route() {
     $$('.sheet-bg').forEach(x => x.remove());
     if (!S.me) return;

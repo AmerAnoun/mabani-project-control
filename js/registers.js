@@ -3,7 +3,8 @@
    pcps()          : P241 - PC & PS Items Log Rev.01.xlsx  → PC supply-rate items and PS items
    equipmentPlan() : P241 - Baseline Supporting Data Rev.01.xlsx, sheet "Equipment" → maximum units per item per month
    pcpsStatus()    : each PC material's status from Roma's submittal log (sample, material approval, latest PO)
-   nocRows()       : the NOC / permit tracker rows for a report period */
+   nocRows()       : the NOC / permit tracker rows for a report period
+   p6Feed()        : actual dates in the uploaded matrix that the linked P6 activities do not show yet (for the planner's next P6 update) */
 (function (root) {
   const txt = v => v === null || v === undefined ? '' : String(v).replace(/\s+/g, ' ').trim();
   const iso = v => {
@@ -149,6 +150,23 @@
     return n;
   }
 
+  // the uploaded matrix feeds the P6 update: actual dates in the matrix that the linked P6 activity does not have (or has differently)
+  function p6Feed(reg, acts) {
+    const NAMES = { drawings: 'Drawing approval / permit', stage: 'Stage inspection', final: 'Final inspection' };
+    const out = [];
+    for (const it of reg?.items || []) for (const k of ['drawings', 'stage', 'final']) {
+      const s = it[k], l = (it.links && it.links[k]) || {}; if (!s) continue;
+      const add = (date, id, field) => {
+        if (!date) return; const a = id && acts[id]; const p6 = a ? (field === 'Actual start' ? a.act_start : a.act_finish) : null;
+        if (p6 === date) return;
+        out.push({ ref: it.ref, item: `${it.item} – ${NAMES[k]}`, act: id || null, name: a ? a.name : null, field, date, p6: p6 || null });
+      };
+      if (l.single) { add(s.sub_act, l.sub, 'Actual start'); add(s.app_act, l.app, 'Actual finish'); }
+      else { add(s.sub_act, l.sub, 'Actual finish'); add(s.app_act, l.app, 'Actual finish'); }
+    }
+    return out;
+  }
+
   // risks the app proposes from the period's data; each has a stable key so a declined proposal is not offered again
   // inp: { calc, prog, cutoff, log, entries (progress entries), issues, finance, rows (current register) }
   function proposeRisks(inp) {
@@ -176,6 +194,6 @@
     return out.filter(p => !known.has(p.key));
   }
 
-  const api = { authority, pcps, equipmentPlan, pcpsStatus, nocRows, linkAuthority, syncAuthority, proposeRisks };
+  const api = { authority, pcps, equipmentPlan, pcpsStatus, nocRows, linkAuthority, syncAuthority, p6Feed, proposeRisks };
   if (typeof module !== 'undefined') module.exports = api; else root.Registers = api;
 })(this);

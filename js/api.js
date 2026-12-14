@@ -71,6 +71,7 @@
       async dailyEquipRange(pid, from, to) { return chk(await sb.from('daily_equipment').select('day, resource_code, qty').eq('project_id', pid).gte('day', from).lte('day', to)); },
       // registers (Authority Matrix, PC/PS, equipment plan, risks): { kind: { data, source, updated_at } }
       async registers(pid) { const out = {}; chk(await sb.from('project_registers').select('kind, data, source, updated_at').eq('project_id', pid)).forEach(r => out[r.kind] = r); return out; },
+      async uploadAuthority(pid, file) { const path = `${pid}/authority/${Date.now()}-${file.name.replace(/[^\w. -]+/g, '_')}`; chk(await sb.storage.from('logs').upload(path, file, { contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); return path; },
       async saveRegister(pid, kind, data, source) { const row = { project_id: pid, kind, data }; if (source !== undefined) row.source = source; chk(await sb.from('project_registers').upsert(row)); },
       // issued PowerPoint reports: kind 'hm' | 'det' | 'mon' → report_snapshots.pptx_<kind>_path
       async saveDeck(pid, snapIds, kind, blob, name) {
