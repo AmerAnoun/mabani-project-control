@@ -3,7 +3,7 @@
   const CFG = window.PC_CONFIG;
   const todayISO = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 
-  const PERMS = ['site_progress', 'view_progress', 'daily', 'photos', 'delivery_notes', 'submittal_upload', 'po_dates', 'payments',
+  const PERMS = ['site_progress', 'view_progress', 'daily', 'photos', 'delivery_notes', 'submittal_upload', 'po_dates', 'payments', 'authority',
     'view_reports', 'view_status', 'view_commercial', 'review', 'manage_users'];
   const PRESETS = {
     'Administrator': PERMS.slice(),
@@ -13,6 +13,7 @@
     'Procurement': ['view_progress', 'view_reports', 'view_status', 'view_commercial', 'po_dates'],
     'Finance': ['view_progress', 'view_reports', 'view_status', 'view_commercial', 'payments'],
     'Management': ['view_progress', 'view_reports', 'view_commercial', 'view_status'],
+    'Authority Coordinator': ['view_progress', 'view_reports', 'view_status', 'view_commercial', 'authority'],
   };
 
   // ---------------------------------------------------------------- LIVE
@@ -67,6 +68,16 @@
         return r[0] ? this.daily(pid, r[0].day).then(d => ({ day: r[0].day, ...d })) : null;
       },
       async dailyRange(pid, from, to) { return chk(await sb.from('daily_manpower').select('day, resource_code, mabani, subcontractor').eq('project_id', pid).gte('day', from).lte('day', to)); },
+      async dailyEquipRange(pid, from, to) { return chk(await sb.from('daily_equipment').select('day, resource_code, qty').eq('project_id', pid).gte('day', from).lte('day', to)); },
+      // registers (Authority Matrix, PC/PS, equipment plan, risks): { kind: { data, source, updated_at } }
+      async registers(pid) { const out = {}; chk(await sb.from('project_registers').select('kind, data, source, updated_at').eq('project_id', pid)).forEach(r => out[r.kind] = r); return out; },
+      async saveRegister(pid, kind, data, source) { const row = { project_id: pid, kind, data }; if (source !== undefined) row.source = source; chk(await sb.from('project_registers').upsert(row)); },
+      // issued PowerPoint reports: kind 'hm' | 'det' | 'mon' → report_snapshots.pptx_<kind>_path
+      async saveDeck(pid, snapIds, kind, blob, name) {
+        const path = `${pid}/decks/${Date.now()}/${name.replace(/[^\w. ()-]+/g, '_')}`;
+        chk(await sb.storage.from('reports').upload(path, blob, { contentType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' }));
+        chk(await sb.from('report_snapshots').update({ ['pptx_' + kind + '_path']: path }).in('id', snapIds)); return path;
+      },
       async dailyDays(pid) { return chk(await sb.from('daily_manpower').select('day').eq('project_id', pid).gte('day', todayISO())).map(r => r.day); },
       async saveDaily(pid, day, manpower, equipment) {
         if (manpower.length) chk(await sb.from('daily_manpower').upsert(manpower.map(r => ({ project_id: pid, day, ...r })), { onConflict: 'project_id,day,resource_code' }));
@@ -205,7 +216,7 @@
       },
       // ---- administrator
       async reports(pid) {
-        return chk(await sb.from('report_snapshots').select('id, data_date, report_type, report_no, data, updated_at, xlsm_path, pdf_path').eq('project_id', pid).order('data_date', { ascending: false }));
+        return chk(await sb.from('report_snapshots').select('id, data_date, report_type, report_no, data, updated_at, xlsm_path, pdf_path, pptx_hm_path, pptx_det_path, pptx_mon_path').eq('project_id', pid).order('data_date', { ascending: false }));
       },
       async planCurve(pid) { return chk(await sb.from('plan_curves').select('points').eq('project_id', pid).maybeSingle())?.points || []; },
       async saveCurve(pid, points) { if (points?.length) chk(await sb.from('plan_curves').upsert({ project_id: pid, points, source: 'Progress Dashboard – Plan_Baseline', updated_at: new Date().toISOString() })); },

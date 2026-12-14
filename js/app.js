@@ -36,7 +36,7 @@
   };
   const PERM_LABEL = { site_progress: 'Site progress', view_progress: 'View construction progress', daily: 'Daily manpower & equipment', photos: 'Site photos', delivery_notes: 'Delivery notes',
     submittal_upload: 'Upload submittal log', po_dates: 'Enter PO dates', payments: 'Enter payments', view_reports: 'View dashboard & issued reports',
-    view_status: 'View submittal & procurement status', view_commercial: 'View commercial figures', review: 'Review & approve', manage_users: 'Manage users' };
+    view_status: 'View submittal & procurement status', view_commercial: 'View commercial figures', review: 'Review & approve', manage_users: 'Manage users', authority: 'Authority approvals (NOC)' };
 
   const S = { me: null, projects: [], project: null, perms: [], access: null, acts: null, entries: null, res: null };
 
@@ -120,6 +120,7 @@
     hse: [I.rep, '{by} issued HSE report {no}'],
     report: [I.donut, '{by} published the {no} report', '{by} published {n} reports'],
     issue: [I.info, '{by} raised {n} key issues', '{by} raised a key issue'],
+    register: [I.doc, '{by} updated a project register'],
   };
   function feedText(x) {
     const f = FEED[x.kind] || [I.info, x.kind];
@@ -281,6 +282,8 @@
     if (can('view_reports')) { T('rep', '#/reports', I.rep, 'Issued reports', ns('Weekly and monthly')); T('rep', '#/compare', I.chart, 'Compare reports', ns('Two periods side by side')); }
     if (can('review')) T('task', '#/review', I.check, 'Review & approve', ns('Weekly P6 update'));
     if (can('review')) T('task', '#/issue', I.rep, 'Issue the report', ns('PDF, Excel backup and Overview'));
+    if (can('review') || can('authority')) T('task', '#/registers', I.doc, 'Registers', ns(can('review') ? 'Authorities, risks, PC/PS' : 'Authority approvals (NOC)'));
+    else if (can('view_reports')) T('rep', '#/registers', I.doc, 'Registers', ns('Authorities, risks, PC/PS'));
     if (can('site_progress') || can('review') || can('view_progress')) T(mine('site_progress') ? 'task' : 'site', '#/issues', I.info, 'Key issues', ns(mine('site_progress') ? 'Raise issues for the report' : 'Raised by the site'));
     if (isAdmin()) { T('task', '#/admin/import', I.upload, 'Programme (P6)', ns('Import XER')); T('task', '#/admin/users', I.users, 'Users & permissions', ns('Give access')); }
     const GROUPS = [['task', 'Your tasks'], ['site', 'Site'], ['eng', 'Engineering & commercial'], ['rep', 'Reports']];
@@ -516,6 +519,122 @@
     });
   }
 
+  // ------------------------------------------------------------ REGISTERS (Rev.01 submission): Authority Matrix, risks, PC/PS, equipment plan
+  const RGS = { tab: 'authority' };
+  const STAGES = [['drawings', 'Drawing approval / permit'], ['stage', 'Stage inspection'], ['final', 'Final inspection']];
+  async function renderRegisters() {
+    if (!can('review') && !can('authority') && !can('view_reports')) return renderHome();
+    const pid = S.project.id, rv = can('review'), au = rv || can('authority');
+    shell('Registers', `<div class="empty">${t('Loading…')}</div>`, { back: true });
+    const R = await api.registers(pid);
+    const tabs = [['authority', 'Authorities (NOC)'], ['risks', 'Risks'], ['pcps', 'PC / PS'], ['equipment_plan', 'Equipment plan']];
+    const seg = `<div class="chips" style="margin-bottom:12px">${tabs.map(([k, l]) => `<button class="chip ${RGS.tab === k ? 'on' : ''}" data-rt="${k}">${t(l)}</button>`).join('')}</div>`;
+    const src = k => R[k] ? `<p class="small muted" style="margin:0 0 10px">${esc(R[k].source || '')} · ${t('updated')} ${fmt(String(R[k].updated_at).slice(0, 10))}</p>` : `<div class="card">${t('Not loaded yet.')}</div>`;
+    let body = '';
+    const today0 = today();
+    if (RGS.tab === 'authority' && R.authority) {
+      const A = R.authority.data; let grp = '';
+      const st = s => !s ? '' : /approved/i.test(s.status) || s.app_act ? 'ok' : s.sub_act ? '' : (s.app_plan && s.app_plan < today0) ? 'late' : '';
+      body = src('authority') + (rv ? `<button class="btn ghost block" id="rsync" style="margin-bottom:10px">${t('Update actual dates from the latest P6 update')}</button>` : '') +
+        A.items.map((it, i) => { const head = it.authority !== grp ? `<div class="section-h"><h2>${esc((grp = it.authority).replace(/\s*\(.*\)$/, ''))}</h2></div>` : '';
+          return head + `<div class="item" data-ai="${i}"><div class="main"><div class="nm">${esc(it.ref.replace(/^P\d+-/, ''))} · ${esc(it.item)}</div>
+            <div class="meta">${STAGES.filter(([k]) => it[k]).map(([k, l]) => { const s = it[k]; return `<span class="badge ${st(s)}">${t(l)}: ${esc(s.status)}${s.app_act ? ' ' + fmt(s.app_act) : s.sub_act ? ' · ' + t('submitted') + ' ' + fmt(s.sub_act) : ' · ' + t('plan') + ' ' + fmt(s.app_plan || s.sub_plan)}</span>`; }).join(' ')}</div></div></div>`; }).join('');
+    }
+    if (RGS.tab === 'risks' && R.risks) {
+      const rows = R.risks.data.rows || [];
+      let props = [];
+      if (rv) { try { props = await riskProposals(R.risks.data); } catch (e) { console.warn(e); } }
+      body = src('risks') + (rv && props.length ? `<div class="section-h"><h2>${t('Proposed by the app')}</h2><span class="small muted">${props.length}</span></div>
+        <div class="list">${props.map((p, i) => `<div class="item"><div class="main"><div class="nm" style="font-weight:400">${esc(p.description)}</div><div class="meta">${esc(p.why)} · P${p.prob} × I${p.impact} = ${p.prob * p.impact}</div>
+          <div class="row2" style="margin-top:6px"><button class="btn" data-pa="${i}" style="flex:1">${t('Add to register')}</button><button class="btn ghost" data-pd="${i}" style="flex:1">${t('Decline')}</button></div></div></div>`).join('')}</div>` : '') +
+        `<div class="section-h"><h2>${t('Risk register')}</h2>${rv ? `<button class="linkbtn" id="radd">${t('Add a risk')}</button>` : ''}</div>
+        <div class="list">${rows.map((r, i) => `<div class="item" data-ri="${i}"><div class="main"><div class="nm" style="font-weight:400">${esc(r.description)}</div>
+          <div class="meta"><span class="badge ${r.status === 'Closed' ? 'ok' : r.prob * r.impact >= 9 ? 'late' : ''}">${esc(r.status)}</span> P${r.prob} × I${r.impact} = ${r.prob * r.impact} · ${esc(r.mitigation || '')}</div></div></div>`).join('') || `<div class="empty">${t('No risks.')}</div>`}</div>`;
+      RGS.props = props;
+    }
+    if (RGS.tab === 'pcps' && R.pcps) {
+      let st = []; try { const lg = await latestLog(); st = window.Registers.pcpsStatus(R.pcps.data, lg); } catch (e) { console.warn(e); }
+      const S2 = { NS: 'Not submitted', UR: 'Under review', A: 'Approved', B: 'Approved as noted', C: 'Revise & resubmit', D: 'Rejected' };
+      body = src('pcps') + (R.pcps.data.nil_ps ? `<div class="card flat small">${t('Provisional sums: nil (no PS items in the Contract BOQ).')}</div>` : '') +
+        `<div class="list">${st.map(r => `<div class="item"><div class="main"><div class="nm">${esc(r.material)}</div><div class="meta">${esc(r.boq.join(', '))} · ⁦AED ${Math.round(r.amount).toLocaleString('en-US')}⁩</div>
+          <div class="meta">${t('Material')}: ${t(S2[r.material_status] || r.material_status)} · ${t('Sample')}: ${t(S2[r.sample_status] || r.sample_status)} · ${t('Quotation submitted')}: ${t(r.quotation)} · ${t('Target (latest PO)')}: ${fmt(r.target)}</div></div></div>`).join('')}</div>`;
+    }
+    if (RGS.tab === 'equipment_plan' && R.equipment_plan) {
+      const E = R.equipment_plan.data, ms = E.months; const MN = m => ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+m.slice(5) - 1] + '-' + m.slice(2, 4);
+      body = src('equipment_plan') + `<div style="overflow-x:auto"><table class="grid-table"><thead><tr><th>${t('Equipment')}</th>${ms.map(m => `<th>${MN(m)}</th>`).join('')}</tr></thead><tbody>
+        ${E.items.map(i => `<tr><td dir="ltr">${esc(i.name)}</td>${ms.map(m => `<td>${i.months[m] || ''}</td>`).join('')}</tr>`).join('')}
+        <tr class="total"><td>${t('Total')}</td>${ms.map(m => `<td>${E.total[m] || 0}</td>`).join('')}</tr></tbody></table></div>`;
+    }
+    shell('Registers', seg + (body || `<div class="card">${t('Not loaded yet.')}</div>`), { back: true });
+    $$('[data-rt]').forEach(b => b.onclick = () => { RGS.tab = b.dataset.rt; renderRegisters(); });
+    // authority: edit a stage
+    $$('[data-ai]').forEach(el => el.onclick = () => {
+      const A = R.authority.data, it = A.items[+el.dataset.ai];
+      const f = (k, n) => it[k] ? `<div class="card flat" style="margin:8px 0;padding:10px"><b>${t(n)}</b>
+        <div class="two" style="margin-top:6px"><div class="field" style="margin:0"><label>${t('Submitted')} <span class="muted small">(${t('plan')} ${fmt(it[k].sub_plan)})</span></label><input class="input" type="date" data-k="${k}" data-f="sub_act" value="${it[k].sub_act || ''}" ${au ? '' : 'disabled'}></div>
+        <div class="field" style="margin:0"><label>${t('Approved')} <span class="muted small">(${t('plan')} ${fmt(it[k].app_plan)})</span></label><input class="input" type="date" data-k="${k}" data-f="app_act" value="${it[k].app_act || ''}" ${au ? '' : 'disabled'}></div></div>
+        <div class="field" style="margin:6px 0 0"><label>${t('Status')}</label><select class="input" data-k="${k}" data-f="status" ${au ? '' : 'disabled'}>${['Not Started', 'Submitted', 'Under Review', 'Comments', 'Resubmitted', 'Approved', 'Rejected'].map(o => `<option ${it[k].status === o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>
+        ${it[k].sub_src === 'P6' || it[k].app_src === 'P6' ? `<p class="small muted" style="margin:6px 0 0">${t('Dates from the P6 update.')}</p>` : ''}</div>` : '';
+      sheet(`<h2>${esc(it.item)}</h2><p class="small muted">${esc(it.ref)} · ${esc(it.authority)}<br>${esc(it.gate || '')}</p>${STAGES.map(([k, n]) => f(k, n)).join('')}
+        <div class="field"><label>${t('Remarks')}</label><input class="input" id="arm" value="${esc(it.remarks || '')}" ${au ? '' : 'disabled'}></div>
+        ${au ? `<button class="btn block" id="asv">${t('Save')}</button>` : ''}`, (el2, close) => {
+        if (!$('#asv', el2)) return;
+        $('#asv', el2).onclick = async () => {
+          $$('[data-k]', el2).forEach(x => { const s = it[x.dataset.k], v = x.value || null; if (x.dataset.f === 'status') s.status = v || 'Not Started'; else if ((s[x.dataset.f] || null) !== v) { s[x.dataset.f] = v; s[x.dataset.f === 'sub_act' ? 'sub_src' : 'app_src'] = 'app'; } });
+          STAGES.forEach(([k]) => { const s = it[k]; if (s && s.app_act && !/approved|rejected/i.test(s.status)) s.status = 'Approved'; if (s && !s.app_act && s.sub_act && /not started/i.test(s.status)) s.status = 'Submitted'; });
+          it.remarks = $('#arm', el2).value.trim() || null;
+          try { await api.saveRegister(pid, 'authority', A); toast(t('Saved')); close(); renderRegisters(); } catch (e) { toast(e.message, true); }
+        };
+      });
+    });
+    if ($('#rsync')) $('#rsync').onclick = async () => {
+      try {
+        const exp = await api.latestP6Export(pid); if (!exp) throw new Error(t('Load the P6 update export in Programme (P6) first.'));
+        const prog = window.DashCalc.progressFromXER(window.XER, new TextDecoder('latin1').decode(exp.bytes));
+        const A = R.authority.data, n = window.Registers.syncAuthority(A, prog.acts);
+        await api.saveRegister(pid, 'authority', A, (R.authority.source || '').replace(/; actual dates from the P6 update.*$/, '') + `; actual dates from the P6 update ${fmt(prog.dataDate).replace(/[⁦⁩]/g, '')}`);
+        toast(t('{n} dates updated from P6', { n })); renderRegisters();
+      } catch (e) { toast(e.message, true); }
+    };
+    // risks
+    const saveRisks = async d => { await api.saveRegister(pid, 'risks', d); renderRegisters(); };
+    $$('[data-pa]').forEach(b => b.onclick = async () => { const p = RGS.props[+b.dataset.pa], d = R.risks.data; const id = Math.max(0, ...d.rows.map(r => r.id || 0)) + 1;
+      d.rows.push({ id, key: p.key, description: p.description, prob: p.prob, impact: p.impact, mitigation: p.mitigation, status: 'Open', source: p.why, updated: today() }); try { await saveRisks(d); toast(t('Added')); } catch (e) { toast(e.message, true); } });
+    $$('[data-pd]').forEach(b => b.onclick = async () => { const p = RGS.props[+b.dataset.pd], d = R.risks.data; (d.declined = d.declined || []).push(p.key); try { await saveRisks(d); } catch (e) { toast(e.message, true); } });
+    const riskSheet = (d, i) => { const r = i === null ? { description: '', prob: 2, impact: 3, mitigation: '', status: 'Open' } : d.rows[i];
+      sheet(`<h2>${t(i === null ? 'Add a risk' : 'Risk')}</h2>
+        <div class="field"><label>${t('Risk description')}</label><textarea class="input" id="rd" rows="2" ${rv ? '' : 'readonly'}>${esc(r.description)}</textarea></div>
+        <div class="two"><div class="field"><label>${t('Probability (1–4)')}</label><select class="input" id="rp" ${rv ? '' : 'disabled'}>${[1, 2, 3, 4].map(n => `<option ${r.prob === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+        <div class="field"><label>${t('Impact (1–4)')}</label><select class="input" id="ri" ${rv ? '' : 'disabled'}>${[1, 2, 3, 4].map(n => `<option ${r.impact === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
+        <div class="field"><label>${t('Mitigation')}</label><textarea class="input" id="rm" rows="3" ${rv ? '' : 'readonly'}>${esc(r.mitigation || '')}</textarea></div>
+        <div class="field"><label>${t('Status')}</label><select class="input" id="rs" ${rv ? '' : 'disabled'}>${['Open', 'Closed'].map(o => `<option ${r.status === o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>
+        ${rv ? `<button class="btn block" id="rsv">${t('Save')}</button>` : ''}`, (el2, close) => {
+        if (!$('#rsv', el2)) return;
+        $('#rsv', el2).onclick = async () => { const v = { ...r, description: $('#rd', el2).value.trim(), prob: +$('#rp', el2).value, impact: +$('#ri', el2).value, mitigation: $('#rm', el2).value.trim(), status: $('#rs', el2).value, updated: today() };
+          if (!v.description) return; if (v.status === 'Closed' && r.status !== 'Closed') v.closed_on = today();
+          if (i === null) { v.id = Math.max(0, ...d.rows.map(x => x.id || 0)) + 1; d.rows.push(v); } else d.rows[i] = v;
+          try { await api.saveRegister(pid, 'risks', d); toast(t('Saved')); close(); renderRegisters(); } catch (e) { toast(e.message, true); } };
+      }); };
+    $$('[data-ri]').forEach(el => el.onclick = () => riskSheet(R.risks.data, +el.dataset.ri));
+    if ($('#radd')) $('#radd').onclick = () => riskSheet(R.risks.data, null);
+  }
+  // the latest submittal log as parsed by SubLog (items with revisions + procurement)
+  async function latestLog() {
+    const up = await api.subLatest(S.project.id); if (!up?.file_path) return null;
+    if (S.logCache?.id === up.id) return S.logCache.log;
+    const XLSX = await loadXLSX(), blob = await api.fileBlob('logs', up.file_path);
+    const log = window.SubLog.fromWorkbook(XLSX, XLSX.read(await blob.arrayBuffer(), { type: 'array' }));
+    S.logCache = { id: up.id, log }; return log;
+  }
+  async function riskProposals(reg) {
+    const pid = S.project.id;
+    const [setupRow, exp, entries, issues, fin, log] = await Promise.all([api.dashSetup(pid), api.latestP6Export(pid), api.progressEntries(pid).catch(() => []), api.issues(pid).catch(() => []), api.financeLatest(pid).catch(() => null), latestLog().catch(() => null)]);
+    if (!setupRow?.data || !exp) return [];
+    const prog = window.DashCalc.progressFromXER(window.XER, new TextDecoder('latin1').decode(exp.bytes));
+    const calc = window.DashCalc.calc(setupRow.data, prog, { dataDate: prog.dataDate });
+    return window.Registers.proposeRisks({ calc, prog, cutoff: prog.dataDate, log, entries, issues, finance: fin, rows: reg.rows || [], declined: reg.declined || [] });
+  }
+
   // ------------------------------------------------------------ ISSUE THE REPORT (planner): figures, issues, look-ahead, photos → snapshot + A3 PDF + Excel backup
   const IS = { pid: null };
   const LIBS = {
@@ -600,6 +719,8 @@
       <div class="isph">${frames.map((f, i) => { const p = ph(IS.pick[i]); return `<div class="card flat isf"><div class="small"><b>${esc((f.area || '').toUpperCase())}</b></div>
         <button class="isimg" data-pp="${i}">${p ? `<img src="${esc(p.url)}" alt="">` : `<span class="small muted">${t('Choose photo')}</span>`}</button>
         <input class="input" data-cap="${i}" value="${esc(IS.caps[i] || '')}" maxlength="60" placeholder="${t('Caption')}"></div>`; }).join('')}</div>
+      <div class="section-h"><h2>${t('PowerPoint reports')}</h2><span class="small muted">${weekly ? t('High Management + Detailed') : t('Monthly report')}</span></div>
+      <div id="pptbox"><div class="card flat small muted">${t('Loading…')}</div></div>
       <div class="section-h"><h2>${t('Preview')}</h2><button class="linkbtn" id="pvr">${t('Update preview')}</button></div>
       <div class="dpwrap" id="pvw"><div id="pv"></div></div>
       <button class="btn block" id="iss" style="margin-top:14px">${exists ? t('Issue again (replace)') : t('Issue {r}', { r: weekly ? 'WR-' + String(no).padStart(2, '0') : 'MR-' + String(no).padStart(2, '0') })}</button>
@@ -644,6 +765,94 @@
       try { return await window.DashPage.pdf(window.html2canvas, window.jspdf.jsPDF, host.querySelector('.dp')); } finally { host.remove(); }
     };
     const fileName = ext => `${weekly ? 'Weekly' : 'Monthly'} Progress Dashboard ${String(no).padStart(2, '0')}_${(S.project.name || '').split(' with ')[0]}_CutOff_${fmt(dd).replace(/[⁦⁩]/g, '').replace(/-(\d\d)$/, '-20$1')}.${ext}`;
+    // ---------------- PowerPoint reports (last issued deck = template; registers; narrative approved by the planner)
+    const DECKS = weekly ? [['hm', 'High Management weekly report', n => `Weekly Report ${n}`], ['det', 'Detailed weekly report', n => `Detailed Weekly Report ${n}`]] : [['mon', 'Monthly report', n => `Monthly Report ${n}`]];
+    const deckName = (k, nm) => `${nm(String(no).padStart(2, '0'))}_${(S.project.name || '').split(' with ')[0]}_CutOff_${fmt(dd).replace(/[⁦⁩]/g, '').replace(/-(\d\d)$/, '-20$1')}.pptx`;
+    const tplFor = k => IS.reps.filter(r => r[`pptx_${k}_path`] && r.data_date <= dd).sort((x, y) => y.data_date.localeCompare(x.data_date))[0] || null;
+    const P = IS.ppt = IS.ppt && IS.ppt.key === IS.type + dd ? IS.ppt : { key: IS.type + dd, nar: null, hse: {}, regs: null, model: null };
+    const pfrom = weekly ? addDays(dd, -6) : addDays(prevDate, 1);
+    async function deckInputs() {
+      if (P.inp) return P.inp;
+      const T = window.XER.parseXER(IS.text);
+      const [log, R, days, eqRows, res, entries] = await Promise.all([latestLog().catch(() => null), api.registers(pid), api.dailyRange(pid, pfrom, dd).catch(() => []), api.dailyEquipRange(pid, addDays(dd, -200), dd).catch(() => []), S.res ? S.res : api.resources(pid), api.progressEntries(pid).catch(() => [])]);
+      S.res = res;
+      const regs = {}; Object.entries(R).forEach(([k, v]) => regs[k] = JSON.parse(JSON.stringify(v.data)));
+      if (regs.authority) P.authSynced = window.Registers.syncAuthority(regs.authority, IS.prog.acts);
+      const byDay = {}; days.forEach(r => { byDay[r.day] = (byDay[r.day] || 0) + (+r.mabani || 0) + (+r.subcontractor || 0); });
+      P.inp = { DC: window.DashCalc, setup: IS.setup, prog: IS.prog, T, calc, type: IS.type, no, cutoff: dd, from: pfrom, reportDate: today(), log, finance: IS.fin, res,
+        daily: { days: Object.entries(byDay).map(([day, total]) => ({ day, total })), equipment: eqRows.filter(r => r.day >= pfrom) }, eqAll: eqRows, registers: regs, entries, hse: P.hse };
+      return P.inp;
+    }
+    // the two histograms (dashboard style) as PNG pictures
+    async function histograms(inp) {
+      const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      const eom = k => { const x = new Date(dd + 'T00:00:00Z'); return new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + k + 1, 0)).toISOString().slice(0, 10); };
+      const months = []; for (let k = -5; k <= 3; k++) months.push(eom(k));
+      const comm = IS.setup.commencement, wk = IS.reps.filter(r => r.report_type === 'Weekly' && r.data_date < dd).map(r => [r.data_date, r.data?.manpower?.actual]).concat([[dd, mp ? mp.avg : null]]);
+      const mpRows = months.map(m => { const v = wk.filter(([d, x]) => d.slice(0, 7) === m.slice(0, 7) && x !== null && x !== undefined).map(x => x[1]);
+        return { label: MON[+m.slice(5, 7) - 1], planned: m < comm ? null : ((IS.setup.manpower_plan.find(x => x[0] === m) || [])[1] ?? null), actual: m <= eom(0) && v.length ? v.reduce((a, x) => a + x, 0) / v.length : null, future: m > eom(0) }; });
+      const EP = inp.registers.equipment_plan, perDay = {}; (inp.eqAll || []).forEach(r => { perDay[r.day] = (perDay[r.day] || 0) + (+r.qty || 0); });
+      const eqRows = months.map(m => { const v = Object.entries(perDay).filter(([d]) => d.slice(0, 7) === m.slice(0, 7)).map(x => x[1]);
+        return { label: MON[+m.slice(5, 7) - 1], planned: m < comm || !EP ? null : (EP.total[m.slice(0, 7)] ?? 0), actual: m <= eom(0) && m >= comm ? (v.length ? Math.max(...v) : 0) : null, future: m > eom(0) }; });
+      const png = async svg => { const img = new Image(); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); await img.decode();
+        const c = document.createElement('canvas'); c.width = 1600; c.height = 660; const g = c.getContext('2d'); g.drawImage(img, 0, 0, 1600, 660);
+        const blob = await new Promise(r => c.toBlob(r, 'image/png')); return { bytes: new Uint8Array(await blob.arrayBuffer()), w: 800, h: 330, ext: 'png' }; };
+      return { manpower: await png(window.DeckReports.histSvg(window.DashPage, mpRows, 'Manpower – average daily headcount per month', 'Avg. daily headcount')),
+        equipment: EP ? await png(window.DeckReports.histSvg(window.DashPage, eqRows, 'Equipment – maximum units on site per month', 'Units')) : null };
+    }
+    async function renderPPT() {
+      const box = $('#pptbox'); if (!box) return;
+      const miss = DECKS.filter(([k]) => !tplFor(k));
+      let inp; try { inp = await deckInputs(); } catch (e) { box.innerHTML = `<div class="card">${esc(e.message)}</div>`; return; }
+      if (!P.nar) { P.model = window.DeckReports.model(inp); const d = window.DeckReports.draft(P.model, inp); P.nar = { highlights: d.highlights.map(x => ({ ...x, on: true })), eng: d.eng.map(x => ({ ...x, on: true })), con: d.con.map(x => ({ ...x, on: true })) }; }
+      const props = inp.registers.risks ? window.Registers.proposeRisks({ calc, prog: IS.prog, cutoff: dd, log: inp.log, entries: inp.entries, issues: IS.issues, finance: IS.fin, rows: inp.registers.risks.rows || [], declined: inp.registers.risks.declined || [] }) : [];
+      const noc = inp.registers.authority ? window.Registers.nocRows(inp.registers.authority, pfrom, dd) : [];
+      const sec = (key, title) => `<div class="small" style="margin:10px 0 4px"><b>${t(title)}</b></div>${P.nar[key].map((x, i) => `<label class="switch-row" style="align-items:flex-start;gap:8px"><input type="checkbox" data-nk="${key}" data-ni="${i}" ${x.on ? 'checked' : ''} style="margin-top:10px">
+        <div style="flex:1"><textarea class="input" rows="2" data-nt="${key}" data-ni="${i}">${esc(x.text)}</textarea><div class="small muted">${esc(x.why || t('Added by you'))}</div></div></label>`).join('')}
+        <button class="linkbtn" data-nadd="${key}">${t('Add a line')}</button>`;
+      const H = [['lti', 'Lost Time Injury'], ['rwc', 'Restricted Work Case'], ['mtc', 'Medical Treatment'], ['fac', 'First Aid Case'], ['nm', 'Near Miss'], ['pd', 'Property Damage'], ['envMinor', 'Environment Minor'], ['envMajor', 'Environment Major']];
+      box.innerHTML = `
+        ${miss.length ? `<div class="card"><b>${t('Template needed once')}</b><p class="small muted" style="margin:4px 0 8px">${t('Choose the last issued deck. After this, each issued deck becomes the template for the next one.')}</p>
+          ${miss.map(([k, l]) => `<label class="drop" style="margin-top:6px"><div><b>${t(l)}</b> (.pptx)</div><input type="file" accept=".pptx" data-tpl="${k}" style="display:none"></label>`).join('')}</div>` :
+          `<div class="card flat small">${DECKS.map(([k, l]) => `${t(l)}: ${t('template')} = ${t('report of')} ${fmt(tplFor(k).data_date)}`).join('<br>')}</div>`}
+        <div class="card"><b>${t('Narrative – approve or decline each line')}</b>${sec('highlights', 'Reporting period highlights')}${sec('eng', 'Key activities – Engineering')}${sec('con', 'Key activities – Construction')}
+          <p class="small muted" style="margin:8px 0 0">${t('Material and shop drawing counts are filled from the log (rejected not counted).')}</p></div>
+        <div class="card"><b>${t('HSE this period')}</b><p class="small muted" style="margin:4px 0 8px">${t('Manhours = man-days × 8 from Daily: {h}. Enter incidents if any.', { h: Math.round(P.model.manpower.hours).toLocaleString('en-US') })}</p>
+          <div class="two">${H.map(([k, l]) => `<div class="field" style="margin:0 0 6px"><label class="small">${t(l)}</label><input class="input num" inputmode="numeric" data-hse="${k}" value="${P.hse[k] || 0}"></div>`).join('')}</div></div>
+        <div class="card flat small">${t('Risks')}: ${props.length ? `<b>${t('{n} proposals waiting', { n: props.length })}</b> · ` : ''}<a href="#/registers" onclick="RGS_TAB('risks')">${t('Review in Registers')}</a><br>
+          ${t('NOC / permits on the report')}: ${noc.length} (${noc.filter(r => r.overdue).length} ${t('overdue')}) · <a href="#/registers" onclick="RGS_TAB('authority')">${t('Authority Matrix')}</a></div>
+        <button class="btn ghost block" id="pptdry" ${miss.length ? 'disabled' : ''}>${t('Download PowerPoint only (not issued)')}</button>`;
+      $$('[data-nk]', box).forEach(c => c.onchange = () => { P.nar[c.dataset.nk][+c.dataset.ni].on = c.checked; });
+      $$('[data-nt]', box).forEach(c => c.oninput = () => { P.nar[c.dataset.nt][+c.dataset.ni].text = c.value; });
+      $$('[data-nadd]', box).forEach(b => b.onclick = () => { P.nar[b.dataset.nadd].push({ text: '', why: '', on: true }); renderPPT(); });
+      $$('[data-hse]', box).forEach(c => c.oninput = () => { c.value = c.value.replace(/\D/g, ''); P.hse[c.dataset.hse] = +c.value || 0; });
+      $$('[data-tpl]', box).forEach(inpEl => inpEl.onchange = async () => {
+        const f = inpEl.files[0]; if (!f) return; const k = inpEl.dataset.tpl;
+        const prev = IS.reps.filter(r => r.report_type === IS.type && r.data_date <= dd).sort((x, y) => y.data_date.localeCompare(x.data_date))[0];
+        if (!prev) { toast(t('No issued report to attach the template to.'), true); return; }
+        try { const path = await api.saveDeck(pid, [prev.id], k, f, f.name); prev[`pptx_${k}_path`] = path; toast(t('Template saved')); renderPPT(); } catch (e) { toast(e.message, true); }
+      });
+      if ($('#pptdry')) $('#pptdry').onclick = async () => { const st = $('#isst'); $('#pptdry').disabled = true; st.textContent = t('Making the PowerPoint reports…');
+        try { for (const d of await makeDecks(await build())) save(d.blob, d.name); st.textContent = ''; } catch (e) { console.error(e); toast(e.message, true); st.textContent = e.message; } $('#pptdry').disabled = false; };
+    }
+    window.RGS_TAB = k => { RGS.tab = k; };
+    async function makeDecks(b) {
+      await loadScriptOnce(JSZIP[0], () => window.JSZip, JSZIP[1]);
+      const inp = await deckInputs(); inp.hse = P.hse; inp.hist = await histograms(inp);
+      const M = window.DeckReports.model(inp);
+      const nar = { highlights: P.nar.highlights.filter(x => x.on && x.text.trim()).map(x => x.text.trim()), eng: P.nar.eng.filter(x => x.on && x.text.trim()).map(x => x.text.trim()), con: P.nar.con.filter(x => x.on && x.text.trim()).map(x => x.text.trim()) };
+      const ph = [];
+      for (const x of b.photos) { if (!x._p) continue; const blob = await api.photoBlob(x._p.file_path); const bm = await createImageBitmap(blob); ph.push({ bytes: new Uint8Array(await blob.arrayBuffer()), w: bm.width, h: bm.height, caption: x.caption || x.area, date: x.date }); }
+      const out = [];
+      for (const [k, l, nm] of DECKS) {
+        const tp = tplFor(k); if (!tp) throw new Error(t('Template needed once') + ': ' + t(l));
+        const deck = await window.DeckFill.open(window.JSZip, await (await api.fileBlob('reports', tp[`pptx_${k}_path`])).arrayBuffer());
+        if (k === 'hm') await window.DeckReports.fillHM(deck, M, nar, ph); else await window.DeckReports.fillDetailed(deck, M, nar, ph);
+        out.push({ kind: k, name: deckName(k, nm), blob: new Blob([await deck.save()], { type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' }) });
+      }
+      return out;
+    }
+    renderPPT();
     const save = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
     $('#dry').onclick = async () => { const st = $('#isst'); $('#dry').disabled = true; st.textContent = t('Making the PDF…'); try { save(await makePdf(await build()), fileName('pdf')); st.textContent = ''; } catch (e) { toast(e.message, true); st.textContent = e.message; } $('#dry').disabled = false; };
     $('#iss').onclick = async () => {
@@ -673,12 +882,21 @@
           xBlob = new Blob([r.bytes], { type: 'application/vnd.ms-excel.sheet.macroEnabled.12' });
           await api.saveIssuedFile(pid, [snapRow.id], 'xlsm', xBlob, fileName('xlsm'));
         }
+        let decks = [];
+        if (DECKS.every(([k]) => tplFor(k))) {
+          st.textContent = t('Making the PowerPoint reports…');
+          decks = await makeDecks(b);
+          for (const d of decks) await api.saveDeck(pid, [snapRow.id], d.kind, d.blob, d.name);
+          if (P.inp?.registers?.authority && P.authSynced) await api.saveRegister(pid, 'authority', P.inp.registers.authority).catch(() => {});
+        }
         S.reports = null; S.curve = null; IS.pid = null;
         st.textContent = '';
         sheet(`<h2>${t('Report issued')}</h2><p>${t('It is now the latest report in Overview. The PDF and the Excel backup are kept with it.')}</p>
+          ${decks.map((d, i) => `<button class="btn ghost block" data-dk="${i}" style="margin-bottom:8px">${t('Download')} ${esc(d.name)}</button>`).join('')}
           <button class="btn block" id="dlp">${t('Download the PDF')}</button>${xBlob ? `<button class="btn ghost block" id="dlx" style="margin-top:8px">${t('Download the Excel backup')}</button>` : `<p class="small muted">${t('No issued workbook to update – publish the dashboard workbook once to start the Excel backup.')}</p>`}
           <button class="btn ghost block" id="dlo" style="margin-top:8px">${t('Open Overview')}</button>`, (el, close) => {
           $('#dlp', el).onclick = () => save(pdfBlob, fileName('pdf')); if ($('#dlx', el)) $('#dlx', el).onclick = () => save(xBlob, fileName('xlsm'));
+          $$('[data-dk]', el).forEach(x => x.onclick = () => save(decks[+x.dataset.dk].blob, decks[+x.dataset.dk].name));
           $('#dlo', el).onclick = () => { close(); location.hash = '#/overview'; };
         });
       } catch (err) { toast(err.message, true); st.textContent = err.message; }
@@ -1980,11 +2198,20 @@
         <div id="pend"></div>
       </div>
       <div class="section-h"><h2>${t('Recent')}</h2><span class="small muted">${t('{n} photos', { n: photos.length })}</span></div>
-      ${photos.length ? (() => { const byD = {}; photos.forEach(p => (byD[p.taken_on] = byD[p.taken_on] || []).push(p));
-        return Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd)}</h2><span class="muted small">${byD[dd].length}</span></div>
+      ${photos.length ? (() => { const F = S.phf = S.phf || { area: '', purpose: '' };
+        const pAreas = [...new Set(photos.map(p => p.area).filter(Boolean))], pUsed = PURPOSES.filter(([k]) => photos.some(p => purposeOf(p) === k));
+        const fl = photos.filter(p => (!F.area || p.area === F.area) && (!F.purpose || purposeOf(p) === F.purpose));
+        const chips = `${pUsed.length > 1 ? `<div class="chips" style="margin-bottom:6px"><button class="chip ${!F.purpose ? 'on' : ''}" data-fu="">${t('All purposes')}</button>${pUsed.map(([k, l]) => `<button class="chip ${F.purpose === k ? 'on' : ''}" data-fu="${k}">${t(l)}</button>`).join('')}</div>` : ''}
+          ${pAreas.length > 1 ? `<div class="chips" style="margin-bottom:10px"><button class="chip ${!F.area ? 'on' : ''}" data-fa="">${t('All')}</button>${pAreas.map(a => `<button class="chip ${F.area === a ? 'on' : ''}" data-fa="${esc(a)}">${esc(areaLabel(a))}</button>`).join('')}</div>` : ''}`;
+        const byD = {}; fl.forEach(p => (byD[p.taken_on] = byD[p.taken_on] || []).push(p));
+        if (!fl.length) return chips + `<div class="empty">${t('Nothing in this filter.')}</div>`;
+        return chips + 
+Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd)}</h2><span class="muted small">${byD[dd].length}</span></div>
           ${PURPOSES.filter(([k]) => byD[dd].some(p => purposeOf(p) === k)).map(([k, l]) => { const g = byD[dd].filter(p => purposeOf(p) === k);
             return `<div class="galcat"><span class="pp-tag ${k}">${t(l)}</span> <span class="muted small">${g.length}</span></div><div class="photo-grid">${g.map(p => `<div class="ph" data-ph="${p.id}" style="cursor:pointer"><img src="${esc(p.url)}" loading="lazy" alt=""><span>${esc(p.item ? p.item + ' – ' : '')}${esc(p.caption || '')}</span></div>`).join('')}</div>`; }).join('')}`).join(''); })() : `<div class="empty">${t('No photos yet.')}</div>`}`);
     $$('[data-pu]').forEach(b => b.onclick = () => { U.purpose = b.dataset.pu; renderPhotos(); });
+    $$('[data-fu]').forEach(b => b.onclick = () => { S.phf.purpose = b.dataset.fu; renderPhotos(); });
+    $$('[data-fa]').forEach(b => b.onclick = () => { S.phf.area = b.dataset.fa; renderPhotos(); });
     if ($('#item')) $('#item').onchange = $('#item').oninput = () => { if (U.purpose === 'closeout') U.item = $('#item').value; else U.ref = $('#item').value; };
     $$('[data-ph]').forEach(el => el.onclick = () => photoSheet(photos.find(x => String(x.id) === el.dataset.ph), renderPhotos));
     // photos wait here until "Upload" is tapped
@@ -2290,7 +2517,7 @@
 
   // ------------------------------------------------------------ ROUTER / BOOT
   const routes = { '#/home': renderHome, '#/progress': renderProgress, '#/daily': renderDaily, '#/photos': renderPhotos, '#/account': renderAccount,
-    '#/settings': renderSettings, '#/overview': renderOverview, '#/reports': renderReports, '#/compare': renderCompare, '#/engineering': renderEngineering, '#/procurement': renderProcurement, '#/delivery': renderDelivery, '#/project': renderProject, '#/payments': renderPayments, '#/gallery': renderGallery, '#/reportphotos': renderReportPhotos, '#/safety': renderSafety, '#/makereports': renderMakeReports, '#/review': renderReview, '#/activity': renderActivity, '#/issues': renderIssues, '#/issue': renderIssue, '#/admin/import': renderImport, '#/admin/users': renderUsers };
+    '#/settings': renderSettings, '#/overview': renderOverview, '#/reports': renderReports, '#/compare': renderCompare, '#/engineering': renderEngineering, '#/procurement': renderProcurement, '#/delivery': renderDelivery, '#/project': renderProject, '#/payments': renderPayments, '#/gallery': renderGallery, '#/reportphotos': renderReportPhotos, '#/safety': renderSafety, '#/makereports': renderMakeReports, '#/review': renderReview, '#/activity': renderActivity, '#/issues': renderIssues, '#/issue': renderIssue, '#/registers': renderRegisters, '#/admin/import': renderImport, '#/admin/users': renderUsers };
   async function route() {
     $$('.sheet-bg').forEach(x => x.remove());
     if (!S.me) return;
