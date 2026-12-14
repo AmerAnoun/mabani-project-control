@@ -500,8 +500,8 @@
     // manpower: average of the days entered in Daily for the 7 days ending on the data date
     const rows = await api.dailyRange(S.project.id, addDays(pick.data_date, -6), pick.data_date).catch(() => []);
     const per = {}; rows.forEach(r => { per[r.day] = (per[r.day] || 0) + (r.mabani || 0) + (r.subcontractor || 0); });
-    const days = Object.keys(per).length;
-    const mpApp = days ? Math.round(Object.values(per).reduce((a, b) => a + b, 0) / days * 10) / 10 : null;
+    const worked = Object.values(per).filter(v => v > 0), days = worked.length;   // a day saved with zero (site closed, e.g. Friday) is not counted
+    const mpApp = days ? Math.round(worked.reduce((a, b) => a + b, 0) / days * 10) / 10 : null;
     const app = window.DashCalc.calc(setup, prog, { dataDate: pick.data_date, reportType: pick.report_type, prevActual: prevSnap ? prevSnap.data.actual : null, manpowerActual: mpApp });
     return { app, exp, prog, mpDays: days, prevSnap };
   }
@@ -520,7 +520,7 @@
         <p class="small muted" style="margin:8px 0">${t('Source: {f} · {n} activities ({m} in the baseline plan)', { f: esc(exp.name), n: prog.count, m: app.matched })}${app.checks.length ? ' · <b class="bad">' + app.checks.map(esc).join(' · ') + '</b>' : ''}</p>
         <div class="tbl-wrap"><table class="tbl actbl"><thead><tr><th>${t('Figure')}</th><th>${t('App')}</th><th>${t('Excel')}</th><th></th></tr></thead><tbody>
         ${rows.map(r => `<tr class="${r.ok ? '' : 'diff'}"><td>${esc(t(r.label))}</td><td>${f(r.app, r.kind)}</td><td>${f(r.excel, r.kind)}</td><td>${r.ok ? '✓' : '≠'}</td></tr>`).join('')}</tbody></table></div>
-        ${mpRow && !mpRow.ok ? `<p class="small muted" style="margin-top:8px">${t('Manpower actual in the app = average of the {n} day(s) entered in Daily for the week ending on the data date; Excel uses the figure typed on the Input sheet.', { n: mpDays })}</p>` : ''}`;
+        ${mpRow && !mpRow.ok ? `<p class="small muted" style="margin-top:8px">${t('Manpower actual in the app = average of the {n} working day(s) entered in Daily for the week ending on the data date (days saved with zero are not counted); Excel uses the figure typed on the Input sheet.', { n: mpDays })}</p>` : ''}`;
     } catch (err) { out.innerHTML = `<div class="warnline" style="margin-top:10px">${esc(err.message)}</div>`; }
     btn.disabled = false;
   }

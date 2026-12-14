@@ -442,7 +442,7 @@
     'Figure': 'البند',
     'App': 'التطبيق',
     'Excel': 'Excel',
-    'Manpower actual in the app = average of the {n} day(s) entered in Daily for the week ending on the data date; Excel uses the figure typed on the Input sheet.': 'العمالة الفعلية في التطبيق = متوسط {n} يوم مُدخل في اليومية للأسبوع المنتهي بتاريخ البيانات؛ بينما يستخدم Excel الرقم المكتوب في صفحة الإدخال.',
+    'Manpower actual in the app = average of the {n} working day(s) entered in Daily for the week ending on the data date (days saved with zero are not counted); Excel uses the figure typed on the Input sheet.': 'العمالة الفعلية في التطبيق = متوسط {n} يوم عمل مُدخل في اليومية للأسبوع المنتهي بتاريخ البيانات (الأيام المحفوظة بصفر لا تُحتسب)؛ بينما يستخدم Excel الرقم المكتوب في صفحة الإدخال.',
     'Planned cum %': 'المخطط التراكمي %',
     'Actual cum %': 'الفعلي التراكمي %',
     'Planned this period': 'المخطط لهذه الفترة',
