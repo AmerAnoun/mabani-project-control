@@ -119,6 +119,7 @@
     finance: [I.money, '{by} uploaded the finance update (as of {d})'],
     hse: [I.rep, '{by} issued HSE report {no}'],
     report: [I.donut, '{by} published the {no} report', '{by} published {n} reports'],
+    issue: [I.info, '{by} raised {n} key issues', '{by} raised a key issue'],
   };
   function feedText(x) {
     const f = FEED[x.kind] || [I.info, x.kind];
@@ -279,6 +280,8 @@
     T('rep', '#/overview', I.donut, 'Project overview', ns('Latest issued update'));
     if (can('view_reports')) { T('rep', '#/reports', I.rep, 'Issued reports', ns('Weekly and monthly')); T('rep', '#/compare', I.chart, 'Compare reports', ns('Two periods side by side')); }
     if (can('review')) T('task', '#/review', I.check, 'Review & approve', ns('Weekly P6 update'));
+    if (can('review')) T('task', '#/issue', I.rep, 'Issue the report', ns('PDF, Excel backup and Overview'));
+    if (can('site_progress') || can('review') || can('view_progress')) T(mine('site_progress') ? 'task' : 'site', '#/issues', I.info, 'Key issues', ns(mine('site_progress') ? 'Raise issues for the report' : 'Raised by the site'));
     if (isAdmin()) { T('task', '#/admin/import', I.upload, 'Programme (P6)', ns('Import XER')); T('task', '#/admin/users', I.users, 'Users & permissions', ns('Give access')); }
     const GROUPS = [['task', 'Your tasks'], ['site', 'Site'], ['eng', 'Engineering & commercial'], ['rep', 'Reports']];
     const tileHtml = x => `<button class="tile" onclick="location.hash='${x.h}'"><div class="ic">${x.ic}</div><div class="t">${t(x.tt)}</div>${x.sub}</button>`;
@@ -477,6 +480,210 @@
         <button class="btn ghost" style="flex:none" id="acgo">${t('Check')}</button></div><div id="acout"></div></div>`);
       $('#acgo').onclick = () => appCalcCheck(pick, reps);
     }
+  }
+
+  // ------------------------------------------------------------ KEY ISSUES (site raises, planner approves at issue)
+  async function renderIssues() {
+    const pid = S.project.id, rv = can('review'), site = can('site_progress') && !isAdmin();
+    shell('Key issues', `<div class="empty">${t('Loading…')}</div>`, { back: true });
+    const list = await api.issues(pid);
+    const mine = x => x.entered_by === S.me.id;
+    const grp = st => list.filter(x => x.status === st);
+    const item = x => `<div class="item" data-i="${x.id}"><div class="main"><div class="nm" style="font-weight:400">${esc(x.text)}</div>
+      <div class="meta">${x.status === 'proposed' ? `<span class="badge">${t('Waiting for the planner')}</span> ` : x.status === 'active' ? `<span class="badge ok">${t('On the report')}</span> ` : `<span class="badge">${t('Closed')}</span> `}${fmt(String(x.entered_at).slice(0, 10))}</div></div></div>`;
+    const sec = (title, arr) => arr.length ? `<div class="section-h"><h2>${t(title)}</h2></div><div class="list">${arr.map(item).join('')}</div>` : '';
+    shell('Key issues', `
+      ${rv || site ? `<div class="card"><div class="field" style="margin:0"><label>${t('New key issue')}</label><textarea class="input" id="ni" rows="2" maxlength="160" placeholder="${t('e.g. HVAC units Code C – resubmission due 20-Dec')}"></textarea></div>
+      <p class="small muted" style="margin:6px 0 0">${t('Short and factual (one line on the report). The planner approves it when he issues the weekly report.')}</p><button class="btn block" id="nadd" style="margin-top:10px">${t('Add')}</button></div>` : ''}
+      ${sec('Waiting for the planner', grp('proposed'))}${sec('On the report', grp('active'))}${sec('Closed', grp('closed').slice(0, 15))}
+      ${!list.length ? `<div class="empty">${t('No key issues yet.')}</div>` : ''}`, { back: true });
+    if ($('#nadd')) $('#nadd').onclick = async () => { const v = $('#ni').value.trim(); if (!v) return; $('#nadd').disabled = true; try { await api.addIssue(pid, v, rv ? 'active' : null); toast(t('Saved')); renderIssues(); } catch (e) { toast(e.message, true); $('#nadd').disabled = false; } };
+    $$('[data-i]').forEach(el => el.onclick = () => {
+      const x = list.find(i => String(i.id) === el.dataset.i), canEdit = rv || (mine(x) && x.status === 'proposed'), canClose = (rv || site) && x.status !== 'closed';
+      sheet(`<h2>${t('Key issue')}</h2><div class="field"><textarea class="input" id="et" rows="3" maxlength="160" ${canEdit ? '' : 'readonly'}>${esc(x.text)}</textarea></div>
+        ${canEdit ? `<button class="btn block" id="es">${t('Save')}</button>` : ''}
+        ${rv && x.status === 'proposed' ? `<button class="btn block" id="ea" style="margin-top:8px">${t('Approve – show on the report')}</button>` : ''}
+        ${canClose ? `<button class="btn ghost block" id="ec" style="margin-top:8px">${t('Close – resolved')}</button>` : ''}
+        ${rv && x.status === 'closed' ? `<button class="btn ghost block" id="eo" style="margin-top:8px">${t('Reopen')}</button>` : ''}
+        ${(rv || (mine(x) && x.status === 'proposed')) ? `<button class="btn ghost block" id="ed" style="margin-top:8px;color:var(--late)">${t('Delete')}</button>` : ''}`, (el2, close) => {
+        const go = async f => { try { await f(); close(); renderIssues(); } catch (e) { toast(e.message, true); } };
+        if ($('#es', el2)) $('#es', el2).onclick = () => go(() => api.updateIssue(x.id, { text: $('#et', el2).value.trim() }));
+        if ($('#ea', el2)) $('#ea', el2).onclick = () => go(() => api.updateIssue(x.id, { text: $('#et', el2).value.trim(), status: 'active' }));
+        if ($('#ec', el2)) $('#ec', el2).onclick = () => go(() => api.updateIssue(x.id, { status: 'closed' }));
+        if ($('#eo', el2)) $('#eo', el2).onclick = () => go(() => api.updateIssue(x.id, { status: 'active' }));
+        if ($('#ed', el2)) $('#ed', el2).onclick = () => { if (confirm(t('Delete this issue?'))) go(() => api.deleteIssue(x.id)); };
+      });
+    });
+  }
+
+  // ------------------------------------------------------------ ISSUE THE REPORT (planner): figures, issues, look-ahead, photos → snapshot + A3 PDF + Excel backup
+  const IS = { pid: null };
+  const LIBS = {
+    h2c: ['https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js', 'sha384-ZZ1pncU3bQe8y31yfZdMFdSpttDoPmOZg2wguVK9almUodir1PghgT0eY7Mrty8H'],
+    pdf: ['https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js', 'sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk'],
+  };
+  const AREA = { MSQ: 'Mosque', RES: 'Residence', EXT: 'External Works' };
+  // look-ahead from the P6 export: construction by area, then engineering and procurement counts
+  function autoLookahead(prog, dd, weekly) {
+    const end = weekly ? addDays(dd, 7) : (() => { const x = new Date(dd + 'T00:00:00Z'); return new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + 2, 0)).toISOString().slice(0, 10); })();
+    const A = Object.values(prog.acts), con = A.filter(a => a.id.startsWith('CON-'));
+    const short = n => n.replace(/Pile Caps & Ground Beams/gi, 'pile caps & GB').replace(/ - /g, ' – ').replace(/\b(Formwork|Reinforcement|Concrete|Casting|Deshuttering|Curing|Surface|Preparation|Installation|Works?)\b/g, w => w.toLowerCase());
+    const area = a => AREA[(a.wbs.split('.')[1] || '')] || '';
+    const lines = [], add = (verb, list) => {
+      const by = {}; list.forEach(a => { const k = short(a.name); (by[k] = by[k] || new Set()).add(area(a)); });
+      Object.entries(by).forEach(([n, ar]) => lines.push(`${verb} ${[...ar].filter(Boolean).join(' & ')} ${n}.`.replace(/\s+/g, ' ')));
+    };
+    add('Continue', con.filter(a => a.status === 'TK_Active' && a.finish > end));
+    add('Complete', con.filter(a => a.status === 'TK_Active' && a.finish <= end));
+    add('Start', con.filter(a => a.status === 'TK_NotStart' && a.start <= end));
+    const due = (re, f) => A.filter(a => re.test(a.id) && a.status !== 'TK_Complete' && f(a)).length;
+    const subs = due(/^ENG-.*-SUB-/, a => a.finish <= end), apps = due(/^ENG-.*-APP-/, a => a.finish <= end);
+    if (subs || apps) lines.push(`Engineering: ${subs ? `${subs} submissions` : ''}${subs && apps ? ' and ' : ''}${apps ? `${apps} approvals` : ''} due by ${fmt(end).replace(/[⁦⁩]/g, '')}.`);
+    const pos = due(/^PRO-.*-PO-/, a => a.finish <= end), dls = due(/^PRO-.*-DEL-/, a => a.finish <= end);
+    if (pos || dls) lines.push(`Procurement: ${pos ? `${pos} POs` : ''}${pos && dls ? ' and ' : ''}${dls ? `${dls} deliveries` : ''} due.`);
+    return lines.slice(0, 5);
+  }
+  async function renderIssue(rerun) {
+    if (!can('review')) return renderHome();
+    const pid = S.project.id;
+    if (IS.pid !== pid || rerun) {
+      shell('Issue the report', `<div class="empty">${t('Loading…')}</div>`, { back: true });
+      try {
+        const [setupRow, exp, reps, fin, issues, photos] = await Promise.all([api.dashSetup(pid), api.latestP6Export(pid), api.reports(pid), api.financeLatest(pid).catch(() => null), api.issues(pid).catch(() => []), api.photosAll(pid).catch(() => [])]);
+        if (!setupRow?.data?.baseline?.length) throw new Error(t('The plan set-up is missing. Publish the dashboard workbook once (Programme (P6) page).'));
+        if (!exp) throw new Error(t('Load the P6 update export in Programme (P6) first.'));
+        const text = new TextDecoder('latin1').decode(exp.bytes), prog = window.DashCalc.progressFromXER(window.XER, text);
+        Object.assign(IS, { pid, setup: setupRow.data, exp, text, prog, reps, fin, issues, photos, dd: prog.dataDate, type: 'Weekly', pick: null, look: null, sel: null, caps: null, built: null });
+      } catch (err) { shell('Issue the report', `<div class="card">${esc(err.message)}</div>`, { back: true }); IS.pid = null; return; }
+    }
+    const weekly = IS.type === 'Weekly', dd = IS.dd;
+    const same = IS.reps.filter(r => r.report_type === IS.type && r.data_date < dd).sort((a, b) => b.data_date.localeCompare(a.data_date));
+    const exists = IS.reps.find(r => r.report_type === IS.type && r.data_date === dd);
+    const comm = IS.setup.commencement;
+    const no = exists ? exists.report_no : weekly ? (same[0] ? same[0].report_no + Math.round((daysBetween(same[0].data_date, dd)) / 7) : 1)
+      : (+dd.slice(0, 4) - +comm.slice(0, 4)) * 12 + (+dd.slice(5, 7) - +comm.slice(5, 7)) + 1;
+    const prevDate = weekly ? addDays(dd, -7) : (() => { const x = new Date(dd + 'T00:00:00Z'); return new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth(), 0)).toISOString().slice(0, 10); })();
+    const prevSnap = IS.reps.find(r => r.data_date === prevDate && r.data?.actual !== null && r.data?.actual !== undefined);
+    const mp = await weekManpower(dd);
+    const calc = window.DashCalc.calc(IS.setup, IS.prog, { dataDate: dd, reportType: IS.type, prevActual: prevSnap ? prevSnap.data.actual : null, manpowerActual: mp ? mp.avg : null });
+    // issues: approved ones ticked; proposed ones unticked until the planner ticks them (= approves)
+    const open = IS.issues.filter(x => x.status !== 'closed');
+    if (!IS.sel) { IS.sel = {}; open.forEach(x => IS.sel[x.id] = x.status === 'active'); }
+    if (!IS.look) IS.look = autoLookahead(IS.prog, dd, weekly).join('\n');
+    // photos: one per frame from this period's site photos (area match first, then the latest not used)
+    const frames = (S.project.info?.photo_frames || []).slice(0, 6);
+    while (frames.length < 6) frames.push({ area: t('Photo') + ' ' + (frames.length + 1), caption: '' });
+    const from = weekly ? addDays(dd, -6) : addDays(prevDate, 1);
+    const week = IS.photos.filter(p => (p.taken_on || '') >= addDays(from, -1) && (p.taken_on || '') <= addDays(dd, 1));
+    if (!IS.pick) {
+      const used = new Set(); IS.pick = frames.map(f => { const k = (f.area || '').toLowerCase(); const m = week.find(p => !used.has(p.id) && (p.area || '').toLowerCase() === k) || week.find(p => !used.has(p.id) && (p.area || '').toLowerCase().includes(k.split(' ')[0])); if (m) used.add(m.id); return m ? m.id : null; });
+      IS.pick = IS.pick.map(id => id ?? (week.find(p => !used.has(p.id) && used.add(p.id)) || {}).id ?? null);
+      IS.caps = frames.map((f, i) => { const p = IS.photos.find(x => x.id === IS.pick[i]); return (p && p.caption) || f.caption || ''; });
+    }
+    const ph = id => IS.photos.find(p => p.id === id);
+    const c = IS.fin?.summary || {};
+    shell('Issue the report', `
+      <div class="seg" style="margin-bottom:12px"><button class="${weekly ? 'on' : ''}" data-ty="Weekly">${t('Weekly')}</button><button class="${!weekly ? 'on' : ''}" data-ty="Monthly">${t('Monthly')}</button></div>
+      <div class="card"><div class="kvrow"><span><b>${weekly ? t('Weekly report {n}', { n: String(no).padStart(2, '0') }) : t('Monthly report {n}', { n: String(no).padStart(2, '0') })}</b> · ${t('Data date')} ${fmt(dd)}</span>${exists ? `<span class="badge">${t('Already issued – issuing again replaces it')}</span>` : ''}</div>
+        <div class="small muted" style="margin-top:4px">${t('P6 export')}: ${esc(IS.exp.name)} · ${IS.prog.count} ${t('activities')}${calc.checks.length ? ` · <b class="bad">${calc.checks.map(esc).join(' · ')}</b>` : ''}</div>
+        <div class="kv" style="margin-top:10px"><span>${t('Planned / actual')}</span><b>${pctTxt(calc.planned)} / ${pctTxt(calc.actual)}</b><span>${t('This period')}</span><b>${pctTxt(calc.planned_period)} / ${calc.actual_period === null ? '–' : pctTxt(calc.actual_period)}</b>
+          <span>SPI · ${t('Slippage (days)')}</span><b>${calc.spi.toFixed(2)} · ${calc.slippage}</b><span>${t('Manpower this week')}</span><b>${mp ? t('{n} per day ({d} days in Daily)', { n: mp.avg, d: mp.days }) : '–'}</b>
+          <span>${t('Commercial')}</span><b>${IS.fin ? t('Finance update as of {d}', { d: fmt(IS.fin.as_of) }) : t('No finance update yet')}</b></div>
+        ${calc.actual_period === null ? `<div class="warnline">${t('No issued report on {d} – "actual this period" cannot be worked out.', { d: fmt(prevDate) })}</div>` : ''}</div>
+      <div class="section-h"><h2>${t('Key issues')}</h2><a class="linkbtn" href="#/issues">${t('Manage')}</a></div>
+      <div class="card">${open.length ? open.map(x => `<label class="switch-row" style="align-items:flex-start"><div><div>${esc(x.text)}</div><div class="small muted">${x.status === 'proposed' ? t('Raised by the site – tick to approve') : t('Approved')}</div></div><input type="checkbox" data-is="${x.id}" ${IS.sel[x.id] ? 'checked' : ''}></label>`).join('') : `<p class="small muted" style="margin:0">${t('No open key issues.')}</p>`}
+        <div class="row2" style="margin-top:8px"><input class="input" id="isn" maxlength="160" placeholder="${t('Add a key issue')}"><button class="btn ghost" id="isa" style="flex:none">${t('Add')}</button></div>
+        <p class="small muted" style="margin:6px 0 0">${t('The report shows up to 5; the Excel backup keeps the first 3.')}</p></div>
+      <div class="section-h"><h2>${t('Look-ahead')}</h2><button class="linkbtn" id="lre">${t('Rebuild from the programme')}</button></div>
+      <div class="card"><textarea class="input" id="lk" rows="5">${esc(IS.look)}</textarea><p class="small muted" style="margin:6px 0 0">${t('One line per point, from the P6 programme for the next period. Edit as needed.')}</p></div>
+      <div class="section-h"><h2>${t('Photos')}</h2><span class="small muted">${t('{n} site photos this period', { n: week.length })}</span></div>
+      <div class="isph">${frames.map((f, i) => { const p = ph(IS.pick[i]); return `<div class="card flat isf"><div class="small"><b>${esc((f.area || '').toUpperCase())}</b></div>
+        <button class="isimg" data-pp="${i}">${p ? `<img src="${esc(p.url)}" alt="">` : `<span class="small muted">${t('Choose photo')}</span>`}</button>
+        <input class="input" data-cap="${i}" value="${esc(IS.caps[i] || '')}" maxlength="60" placeholder="${t('Caption')}"></div>`; }).join('')}</div>
+      <div class="section-h"><h2>${t('Preview')}</h2><button class="linkbtn" id="pvr">${t('Update preview')}</button></div>
+      <div class="dpwrap" id="pvw"><div id="pv"></div></div>
+      <button class="btn block" id="iss" style="margin-top:14px">${exists ? t('Issue again (replace)') : t('Issue {r}', { r: weekly ? 'WR-' + String(no).padStart(2, '0') : 'MR-' + String(no).padStart(2, '0') })}</button>
+      <button class="btn ghost block" id="dry" style="margin-top:8px">${t('Download the PDF only (not issued)')}</button>
+      <div class="small muted" id="isst" style="margin-top:8px"></div>`, { back: true });
+    $$('[data-ty]').forEach(b => b.onclick = () => { IS.type = b.dataset.ty; IS.look = null; IS.pick = null; renderIssue(); });
+    $$('[data-is]').forEach(b => b.onchange = () => { IS.sel[b.dataset.is] = b.checked; });
+    $('#isa').onclick = async () => { const v = $('#isn').value.trim(); if (!v) return; try { const r = await api.addIssue(pid, v, 'active'); IS.issues.unshift(r); IS.sel[r.id] = true; renderIssue(); } catch (e) { toast(e.message, true); } };
+    $('#lk').oninput = e => { IS.look = e.target.value; };
+    $('#lre').onclick = () => { IS.look = autoLookahead(IS.prog, dd, weekly).join('\n'); $('#lk').value = IS.look; };
+    $$('[data-cap]').forEach(x => x.oninput = () => { IS.caps[+x.dataset.cap] = x.value; });
+    $$('[data-pp]').forEach(b => b.onclick = () => {
+      const i = +b.dataset.pp, pool = week.length ? week : IS.photos.slice(0, 60);
+      sheet(`<h2>${esc(frames[i].area)}</h2><p class="small muted">${t('Tap a photo for this frame.')}</p><div class="gal">${pool.map(p => `<button data-ch="${p.id}" class="${IS.pick[i] === p.id ? 'sel' : ''}"><img src="${esc(p.url)}" alt=""><em>${esc(p.area || '')} · ${esc(fmt(p.taken_on).replace(/[\u2066\u2069]/g, ''))}</em></button>`).join('')}</div>`,
+        (el, close) => $$('[data-ch]', el).forEach(x => x.onclick = () => { const id = +x.dataset.ch || x.dataset.ch; IS.pick[i] = id; const p = ph(id); if (p && p.caption) IS.caps[i] = p.caption; close(); renderIssue(); }));
+    });
+    // build the report (snapshot + page model) from what is on screen
+    const build = async () => {
+      const issues = IS.issues.filter(x => x.status !== 'closed' && IS.sel[x.id]).map(x => x.text).slice(0, 5);
+      const look = String(IS.look || '').split('\n').map(x => x.trim()).filter(Boolean).slice(0, 5);
+      const photos = frames.map((f, i) => { const p = ph(IS.pick[i]); return { area: f.area, caption: IS.caps[i] || '', date: p ? p.taken_on : null, file: p ? (p.file_path || '').split('/').pop() : '', _p: p }; });
+      const commercial = { contract_sum: c.contract_sum ?? IS.setup.contract_sum, ipc_no: c.ipc_no ?? 0, certified: c.certified ?? 0, paid: c.paid ?? 0, advance_pct: c.advance_pct ?? null, advance_recovered: c.advance_recovered ?? 0,
+        retention_pct: c.retention_pct ?? null, retention_held: c.retention_held ?? 0, vo_approved_no: c.vo_approved_no ?? 0, vo_approved_value: c.vo_approved_value ?? 0, vo_pending_no: c.vo_pending_no ?? 0, vo_pending_value: c.vo_pending_value ?? 0 };
+      const data = { ...calc, issues, lookahead: look, photos: photos.map(({ _p, ...x }) => x), commencement: IS.setup.commencement, completion: IS.setup.completion };
+      delete data.checks; delete data.activities; delete data.matched; delete data.planned_value; delete data.data_date;
+      return { snap: { data_date: dd, report_type: IS.type, report_no: no, data, commercial }, photos };
+    };
+    // the page with photos as same-origin blobs (needed for the PDF)
+    const page = async (b, forPdf) => {
+      const urls = await Promise.all(b.photos.map(async x => { if (!x._p) return null; if (!forPdf) return x._p.url; try { return URL.createObjectURL(await api.photoBlob(x._p.file_path)); } catch (e) { return null; } }));
+      const logo = forPdf ? await window.DashPage.rasterize('img/logo-dark.svg') : 'img/logo-dark.svg';
+      const m = window.DashPage.model({ ...b.snap.data, data_date: dd }, IS.setup, IS.reps.filter(r => r.data_date !== dd || r.report_type !== IS.type), S.project, b.snap.commercial, { reportType: IS.type, reportNo: no, photos: b.photos.map((x, i) => ({ title: x.area, url: urls[i], caption: x.caption, date: x.date })) });
+      return window.DashPage.html(m, logo);
+    };
+    const fit = () => { const w = $('#pvw'); if (!w) return; const sc = w.clientWidth / 1810; $('#pv').style.transform = `scale(${sc})`; w.style.height = Math.ceil(1280 * sc) + 'px'; };
+    const showPreview = async () => { $('#pv').innerHTML = await page(await build(), false); fit(); };
+    $('#pvr').onclick = showPreview; showPreview(); window.addEventListener('resize', fit, { once: true });
+    const makePdf = async b => {
+      await loadScriptOnce(LIBS.h2c[0], () => window.html2canvas, LIBS.h2c[1]); await loadScriptOnce(LIBS.pdf[0], () => window.jspdf, LIBS.pdf[1]);
+      const host = document.createElement('div'); host.style.cssText = 'position:fixed;left:-20000px;top:0;width:1810px;height:1280px;'; host.innerHTML = await page(b, true); document.body.appendChild(host);
+      await Promise.all([...host.querySelectorAll('img')].map(im => im.decode ? im.decode().catch(() => {}) : null));
+      try { return await window.DashPage.pdf(window.html2canvas, window.jspdf.jsPDF, host.querySelector('.dp')); } finally { host.remove(); }
+    };
+    const fileName = ext => `${weekly ? 'Weekly' : 'Monthly'} Progress Dashboard ${String(no).padStart(2, '0')}_${(S.project.name || '').split(' with ')[0]}_CutOff_${fmt(dd).replace(/[⁦⁩]/g, '').replace(/-(\d\d)$/, '-20$1')}.${ext}`;
+    const save = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
+    $('#dry').onclick = async () => { const st = $('#isst'); $('#dry').disabled = true; st.textContent = t('Making the PDF…'); try { save(await makePdf(await build()), fileName('pdf')); st.textContent = ''; } catch (e) { toast(e.message, true); st.textContent = e.message; } $('#dry').disabled = false; };
+    $('#iss').onclick = async () => {
+      if (!confirm(exists ? t('Issue again and replace {r}?', { r: fmt(dd).replace(/[⁦⁩]/g, '') }) : t('Issue the report now? It becomes the latest report for everyone.'))) return;
+      const st = $('#isst'), btn = $('#iss'); btn.disabled = true;
+      try {
+        const b = await build();
+        st.textContent = t('Approving key issues…');
+        for (const x of IS.issues.filter(x => x.status === 'proposed' && IS.sel[x.id])) await api.updateIssue(x.id, { status: 'active' });
+        st.textContent = t('Saving the report…');
+        await api.saveReports(pid, [b.snap]);
+        const snapRow = (await api.reports(pid)).find(r => r.data_date === dd && r.report_type === IS.type);
+        st.textContent = t('Saving photos…');
+        for (const [i, x] of b.photos.entries()) if (x._p) { try { await api.saveReportPhoto(pid, dd, i + 1, await shrink(await api.photoBlob(x._p.file_path), 1600), { area: x.area, caption: x.caption || null, taken_on: x.date || dd }); } catch (e) { console.warn('photo', e); } }
+        st.textContent = t('Making the PDF…');
+        const pdfBlob = await makePdf(b);
+        await api.saveIssuedFile(pid, [snapRow.id], 'pdf', pdfBlob, fileName('pdf'));
+        st.textContent = t('Updating the Excel backup…');
+        const tpl = IS.reps.filter(r => r.xlsm_path).sort((x, y) => y.data_date.localeCompare(x.data_date))[0];
+        let xBlob = null;
+        if (tpl) {
+          await loadScriptOnce(JSZIP[0], () => window.JSZip, JSZIP[1]);
+          const tb = await api.fileBlob('reports', tpl.xlsm_path);
+          const now = new Date(), savedOn = (now.getTime() + 4 * 3600e3) / 864e5 + 25569;
+          const r = await window.DashXlsx.fill(window.JSZip, window.XER, await tb.arrayBuffer(), IS.text, { dataDate: dd, manpower: mp ? mp.avg : null, fileName: IS.exp.name, stamp: now.toLocaleString('en-GB', { timeZone: 'Asia/Dubai' }),
+            texts: { issues: b.snap.data.issues, lookahead: b.snap.data.lookahead, captions: b.photos.map(x => x.caption) }, log: b.snap, savedOn });
+          xBlob = new Blob([r.bytes], { type: 'application/vnd.ms-excel.sheet.macroEnabled.12' });
+          await api.saveIssuedFile(pid, [snapRow.id], 'xlsm', xBlob, fileName('xlsm'));
+        }
+        S.reports = null; S.curve = null; IS.pid = null;
+        st.textContent = '';
+        sheet(`<h2>${t('Report issued')}</h2><p>${t('It is now the latest report in Overview. The PDF and the Excel backup are kept with it.')}</p>
+          <button class="btn block" id="dlp">${t('Download the PDF')}</button>${xBlob ? `<button class="btn ghost block" id="dlx" style="margin-top:8px">${t('Download the Excel backup')}</button>` : `<p class="small muted">${t('No issued workbook to update – publish the dashboard workbook once to start the Excel backup.')}</p>`}
+          <button class="btn ghost block" id="dlo" style="margin-top:8px">${t('Open Overview')}</button>`, (el, close) => {
+          $('#dlp', el).onclick = () => save(pdfBlob, fileName('pdf')); if ($('#dlx', el)) $('#dlx', el).onclick = () => save(xBlob, fileName('xlsm'));
+          $('#dlo', el).onclick = () => { close(); location.hash = '#/overview'; };
+        });
+      } catch (err) { toast(err.message, true); st.textContent = err.message; }
+      btn.disabled = false;
+    };
   }
 
   // ------------------------------------------------------------ the filled dashboard workbook (replaces macro "0. Import P6" + typing the data date and manpower)
@@ -2068,7 +2275,7 @@
 
   // ------------------------------------------------------------ ROUTER / BOOT
   const routes = { '#/home': renderHome, '#/progress': renderProgress, '#/daily': renderDaily, '#/photos': renderPhotos, '#/account': renderAccount,
-    '#/settings': renderSettings, '#/overview': renderOverview, '#/reports': renderReports, '#/compare': renderCompare, '#/engineering': renderEngineering, '#/procurement': renderProcurement, '#/delivery': renderDelivery, '#/project': renderProject, '#/payments': renderPayments, '#/gallery': renderGallery, '#/reportphotos': renderReportPhotos, '#/safety': renderSafety, '#/makereports': renderMakeReports, '#/review': renderReview, '#/activity': renderActivity, '#/admin/import': renderImport, '#/admin/users': renderUsers };
+    '#/settings': renderSettings, '#/overview': renderOverview, '#/reports': renderReports, '#/compare': renderCompare, '#/engineering': renderEngineering, '#/procurement': renderProcurement, '#/delivery': renderDelivery, '#/project': renderProject, '#/payments': renderPayments, '#/gallery': renderGallery, '#/reportphotos': renderReportPhotos, '#/safety': renderSafety, '#/makereports': renderMakeReports, '#/review': renderReview, '#/activity': renderActivity, '#/issues': renderIssues, '#/issue': renderIssue, '#/admin/import': renderImport, '#/admin/users': renderUsers };
   async function route() {
     $$('.sheet-bg').forEach(x => x.remove());
     if (!S.me) return;

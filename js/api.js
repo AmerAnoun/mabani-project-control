@@ -168,6 +168,10 @@
         chk(await sb.from('reports').insert({ project_id: pid, period_id: periodId, kind: 'P6 update file', file_path: path })); return path;
       },
       async p6Files(pid) { return chk(await sb.from('reports').select('*, periods(kind, number, cutoff)').eq('project_id', pid).eq('kind', 'P6 update file').order('issued_at', { ascending: false })); },
+      async issues(pid) { return chk(await sb.from('site_issues').select('*').eq('project_id', pid).order('entered_at', { ascending: false }).limit(200)); },
+      async addIssue(pid, text, status) { return chk(await sb.from('site_issues').insert({ project_id: pid, text, ...(status ? { status } : {}) }).select().single()); },
+      async updateIssue(id, fields) { return chk(await sb.from('site_issues').update(fields).eq('id', id).select().single()); },
+      async deleteIssue(id) { chk(await sb.from('site_issues').delete().eq('id', id)); },
       async dashSetup(pid) { return chk(await sb.from('dashboard_setup').select('data, updated_at').eq('project_id', pid).maybeSingle()); },
       async saveDashSetup(pid, data) { chk(await sb.from('dashboard_setup').upsert({ project_id: pid, data, updated_at: new Date().toISOString() })); },
       async p6ExportFor(pid, date) {   // the kept P6 export whose data date is this date (latest upload of that day's file)
