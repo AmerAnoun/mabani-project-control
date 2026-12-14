@@ -270,7 +270,15 @@
     const mine = k => can(k) && !isAdmin();
     const seeProg = can('site_progress') || can('view_progress');
     let acts = [], days = [];
+    const pid0 = S.project.id, rv0 = can('review');
+    let live = {};
+    const liveP = Promise.all([
+      rv0 || can('site_progress') ? api.issues(pid0).then(l => { live.issuesWaiting = l.filter(x => x.status === 'proposed').length; live.issuesOpen = l.filter(x => x.status === 'active').length; }).catch(() => {}) : null,
+      can('submittal_upload') || can('view_status') ? api.subLatest(pid0).then(u => { const m = u?.data?.summary; if (m) live.engOverdue = (m.overdue_submission || 0) + (m.overdue_approval || 0); }).catch(() => {}) : null,
+      api.registers(pid0).then(R => { if (R.authority && window.Registers) live.nocOverdue = window.Registers.nocRows(R.authority.data, addDays(today(), -7), today()).filter(r => r.overdue).length; }).catch(() => {}) ]);
     if (can('daily') || seeProg) [acts, days] = await Promise.all([seeProg ? loadActs() : [], (can('daily') || seeProg) ? api.dailyDays(S.project.id).catch(() => []) : []]);
+    await liveP;
+    const cnt = (n, txt, cls = 'due') => n ? `<span class="s ${cls}">${t(txt, { n })}</span>` : null;
     if (can('daily') || seeProg) T(mine('daily') ? 'task' : 'site', '#/daily', I.crew, 'Daily manpower', days.includes(today()) ? `<span class="s done">${t('✓ Entered today')}</span>` : mine('daily') ? `<span class="s due">${t('Due today')}</span>` : ns('Not entered yet today'));
     if (seeProg) { const late = acts.filter(a => a.late).length, inprog = acts.filter(a => a.started && !a.done).length;
       T(mine('site_progress') ? 'task' : 'site', '#/progress', I.prog, 'Construction progress', `<span class="s">${t('{n} in progress', { n: inprog })}${late ? ` · <b style="color:var(--late)">${t('{n} late', { n: late })}</b>` : ''}</span>`); }
@@ -280,16 +288,17 @@
     else if (can('view_status') || can('po_dates')) T('site', '#/delivery', I.truck, 'Delivery notes', ns('View and download'));
     if (can('daily') || isAdmin()) T(mine('daily') ? 'task' : 'site', '#/makereports', I.rep, mine('daily') ? 'Create reports' : 'HSE reports', ns('Weekly HSE report'));
     else if (can('view_reports')) T('site', '#/makereports', I.rep, 'HSE reports', ns('Issued weekly HSE reports'));
-    if (can('submittal_upload') || can('view_status')) T(mine('submittal_upload') ? 'task' : 'eng', '#/engineering', I.doc, 'Engineering', ns(mine('submittal_upload') ? 'Upload the updated log' : 'Submittals and approvals'));
+    if (can('submittal_upload') || can('view_status')) T(mine('submittal_upload') ? 'task' : 'eng', '#/engineering', I.doc, 'Engineering', cnt(live.engOverdue, '{n} overdue in the log') || ns(mine('submittal_upload') ? 'Upload the updated log' : 'Submittals and approvals'));
     if (can('po_dates') || can('view_status')) T(mine('po_dates') ? 'task' : 'eng', '#/procurement', I.cart, 'Procurement', ns(mine('po_dates') ? 'Upload purchase orders' : 'POs and deliveries'));
     if (can('payments') || isAdmin() || can('view_commercial')) T(mine('payments') ? 'task' : 'eng', '#/payments', I.money, 'Payments', ns(mine('payments') ? 'Upload finance file' : 'Finance updates'));
     T('rep', '#/overview', I.donut, 'Project overview', ns('Latest issued update'));
     if (can('view_reports')) { T('rep', '#/reports', I.rep, 'Issued reports', ns('Weekly and monthly')); T('rep', '#/compare', I.chart, 'Compare reports', ns('Two periods side by side')); }
-    if (can('review')) T('task', '#/review', I.check, 'Review & approve', ns('Weekly P6 update'));
+    if (can('review')) { const since = (S.entries || []).filter(e => S.project.data_date && String(e.entered_at).slice(0, 10) > S.project.data_date).length;
+      T('task', '#/review', I.check, 'Review & approve', cnt(since, '{n} site updates since the last P6 update', 'info') || ns('Weekly P6 update')); }
     if (can('review')) T('task', '#/issue', I.rep, 'Issue the report', ns('PDF, Excel backup and Overview'));
-    if (can('authority') || can('review')) T('task', '#/authorities', I.doc, 'Authorities', ns('Upload the Authority Matrix'));
-    else T('eng', '#/authorities', I.doc, 'Authorities', ns('NOC / permits – download the matrix'));
-    if (can('site_progress') || can('review') || can('view_progress')) T(mine('site_progress') ? 'task' : 'site', '#/issues', I.info, 'Key issues', ns(mine('site_progress') ? 'Raise issues for the report' : can('review') ? 'Issues and risks' : 'Raised by the site'));
+    if (can('authority') || can('review')) T('task', '#/authorities', I.doc, 'Authorities', cnt(live.nocOverdue, '{n} NOC / permit stages overdue') || ns('Upload the Authority Matrix'));
+    else T('eng', '#/authorities', I.doc, 'Authorities', cnt(live.nocOverdue, '{n} NOC / permit stages overdue') || ns('NOC / permits – download the matrix'));
+    if (can('site_progress') || can('review') || can('view_progress')) T(mine('site_progress') ? 'task' : 'site', '#/issues', I.info, 'Key issues', cnt(rv0 ? live.issuesWaiting : 0, '{n} waiting for your approval') || cnt(live.issuesOpen, '{n} open', 'info') || ns(mine('site_progress') ? 'Raise issues for the report' : can('review') ? 'Issues and risks' : 'Raised by the site'));
     if (isAdmin()) { T('task', '#/admin/import', I.upload, 'Programme (P6)', ns('Import XER')); T('task', '#/admin/users', I.users, 'Users & permissions', ns('Give access')); }
     const GROUPS = [['task', 'Your tasks'], ['site', 'Site'], ['eng', 'Engineering & commercial'], ['rep', 'Reports']];
     const tileHtml = x => `<button class="tile" onclick="location.hash='${x.h}'"><div class="ic">${x.ic}</div><div class="t">${t(x.tt)}</div>${x.sub}</button>`;
@@ -298,7 +307,15 @@
       <div class="hello"><div class="date">${dateTxt}</div><h1>${t(greet)}، ${esc(displayName(S.me))}</h1>
       <div class="muted small">${esc(S.me.designation || '')}${S.access?.preset && S.access.preset !== S.me.designation ? ' · ' + t(S.access.preset) : ''}</div></div>
       ${!S.perms.length ? `<div class="card">${t('Your account is ready. The administrator will give you access to a project.')}</div>` : ''}
+      ${isAdmin() && window.Backup ? `<div class="card ${window.Backup.due() ? 'warn-card' : 'flat'}" id="bkc" style="margin-bottom:12px"><div class="kvrow"><span><b>${t('Backup to this computer')}</b><div class="small muted">${window.Backup.supported()
+        ? (window.Backup.last() ? t('Last backup {d}', { d: fmt(window.Backup.last().slice(0, 10)) }) + (window.Backup.due() ? ' · ' + t('weekly backup due') : '') : t('No backup yet – choose a folder on this computer once.'))
+        : t('Open the app in Chrome or Edge on your laptop to back up.')}</div><div class="small" id="bkst"></div></span>${window.Backup.supported() ? `<button class="btn ${window.Backup.due() ? '' : 'ghost'}" id="bkgo" style="flex:none">${t('Back up now')}</button>` : ''}</div></div>` : ''}
       ${groupsHtml}`);
+    if ($('#bkgo')) $('#bkgo').onclick = async () => { const b = $('#bkgo'), st = $('#bkst'); b.disabled = true;
+      try { const r = await window.Backup.run(api.sb, x => { st.textContent = x; });
+        st.textContent = t('Done: {a} tables, {b} new files ({c} MB) in "{f}"', { a: r.tables, b: r.files, c: (r.bytes / 1048576).toFixed(1), f: r.folder }) + (r.skipped.length ? ' · ' + t('skipped: {s}', { s: r.skipped.join(', ') }) : '');
+        toast(t('Backup complete')); b.classList.add('ghost'); $('#bkc').classList.remove('warn-card'); }
+      catch (e) { st.textContent = e.name === 'AbortError' ? '' : e.message; } b.disabled = false; };
     if (!isAr()) { const h1 = $('.hello h1'); h1.textContent = h1.textContent.replace('،', ','); }
   }
 
@@ -2134,6 +2151,18 @@
     });
   }
 
+  // ------------------------------------------------------------ WEATHER for a site day (Open-Meteo, free, no key)
+  const WX = { 0: 'Clear', 1: 'Mainly clear', 2: 'Partly cloudy', 3: 'Cloudy', 45: 'Fog', 48: 'Fog', 51: 'Drizzle', 53: 'Drizzle', 55: 'Drizzle', 61: 'Rain', 63: 'Rain', 65: 'Heavy rain', 80: 'Showers', 81: 'Showers', 82: 'Heavy showers', 95: 'Thunderstorm', 96: 'Thunderstorm', 99: 'Thunderstorm' };
+  async function weatherFor(day) {
+    const k = 'wx:' + S.project.id + ':' + day; try { const c = sessionStorage.getItem(k); if (c) return JSON.parse(c); } catch (e) {}
+    const lat = S.project.info?.lat ?? 24.45, lon = S.project.info?.lon ?? 54.38, place = S.project.info?.weather_place || 'Abu Dhabi';
+    const old = (Date.now() - Date.parse(day + 'T00:00:00Z')) / 864e5 > 80;
+    const url = `https://${old ? 'archive-api' : 'api'}.open-meteo.com/v1/${old ? 'archive' : 'forecast'}?latitude=${lat}&longitude=${lon}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max&timezone=Asia%2FDubai&start_date=${day}&end_date=${day}`;
+    try { const j = await (await fetch(url)).json(), d = j.daily; if (!d || d.temperature_2m_max[0] === null) return null;
+      const w = { place, tmax: Math.round(d.temperature_2m_max[0]), tmin: Math.round(d.temperature_2m_min[0]), wind: Math.round(d.wind_speed_10m_max[0]), rain: Math.round((d.precipitation_sum[0] || 0) * 10) / 10, desc: WX[d.weather_code[0]] || '' };
+      try { sessionStorage.setItem(k, JSON.stringify(w)); } catch (e) {} return w; } catch (e) { return null; }
+  }
+
   // ------------------------------------------------------------ DAILY
   const D = { day: null, tab: 'labour' };
   async function renderDaily() {
@@ -2143,7 +2172,8 @@
     shell('Daily manpower & equipment', `<div class="empty">${t('Loading…')}</div>`);
     S.res = S.res || await api.resources(S.project.id);
     const cur = await api.daily(S.project.id, D.day);
-    const prev = (!ro && !cur.manpower.length && !cur.equipment.length) ? await api.lastDailyBefore(S.project.id, D.day) : null;
+    // copy from the last entered day: automatic for an empty day, or on request with the "Copy previous day" button
+    const prev = D.copy || ((!ro && !cur.manpower.length && !cur.equipment.length) ? await api.lastDailyBefore(S.project.id, D.day) : null); D.copy = null;
     const src = prev || cur;
     const val = (arr, code, k) => (arr.find(r => r.resource_code === code) || {})[k] || 0;
     const lab = S.res.filter(r => r.kind === 'labour'), eq = S.res.filter(r => r.kind === 'equipment').slice();
@@ -2160,13 +2190,14 @@
     const weekCard = `<div class="card flat" style="margin-bottom:12px"><div class="kvrow"><span>${t('This week')} <span class="small muted" dir="ltr">${fmt(wkFrom)} – ${fmt(wkTo)}</span></span><b>${wd.length ? t('{n} per day', { n: avg('m') + avg('s') }) : '–'}</b></div>
       ${wd.length ? `<div class="kvrow"><span>${t('Mabani / Subcontractor')}</span><b>${avg('m')} / ${avg('s')}</b></div><div class="small muted">${t('Average of {n} day(s) with manpower entered.', { n: wd.length })}</div>` : `<div class="small muted">${t('No manpower entered this week yet.')}</div>`}</div>`;
     const rowsL = lab.map(r => `<tr><td dir="ltr">${esc(r.name)}</td>
-      <td><input class="num" inputmode="numeric" data-c="${esc(r.code)}" data-k="mabani" value="${val(src.manpower, r.code, 'mabani')}"></td>
-      <td><input class="num" inputmode="numeric" data-c="${esc(r.code)}" data-k="subcontractor" value="${val(src.manpower, r.code, 'subcontractor')}"></td>
+      <td><input class="num" inputmode="numeric" aria-label="${esc(r.name)} – ${t('Mabani')}" data-c="${esc(r.code)}" data-k="mabani" value="${val(src.manpower, r.code, 'mabani')}"></td>
+      <td><input class="num" inputmode="numeric" aria-label="${esc(r.name)} – ${t('Sub')}" data-c="${esc(r.code)}" data-k="subcontractor" value="${val(src.manpower, r.code, 'subcontractor')}"></td>
       <td><span class="tot" data-t="${esc(r.code)}"></span></td></tr>`).join('');
-    const rowsE = eq.map(r => `<tr><td dir="ltr">${esc(r.name)}${r.extra ? ` <span class="badge">${t('Not in list')}</span>` : ''}</td><td><input class="num" inputmode="numeric" data-c="${esc(r.code)}" data-k="qty" value="${val(src.equipment, r.code, 'qty')}"></td></tr>`).join('');
+    const rowsE = eq.map(r => `<tr><td dir="ltr">${esc(r.name)}${r.extra ? ` <span class="badge">${t('Not in list')}</span>` : ''}</td><td><input class="num" inputmode="numeric" aria-label="${esc(r.name)} – ${t('Qty')}" data-c="${esc(r.code)}" data-k="qty" value="${val(src.equipment, r.code, 'qty')}"></td></tr>`).join('');
     const note = isFri ? t('Friday – non-working day on the site calendar') : prev ? t('Pre-filled from {d} – check and save', { d: fmt(prev.day) }) : (cur.manpower.length ? `<span class="badge ok">${t('Saved')}</span>` : '');
     shell('Daily manpower & equipment', `
-      <div class="two" style="margin-bottom:12px"><input class="input" type="date" id="day" value="${D.day}" max="${today()}"><div class="small muted" style="align-self:center">${note}</div></div>
+      <div class="two" style="margin-bottom:12px"><input class="input" type="date" id="day" aria-label="${t('Date')}" value="${D.day}" max="${today()}"><div class="small muted" style="align-self:center">${note}</div></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:-4px 2px 10px"><div class="small muted" id="wx"></div>${!ro && !prev && !isFri ? `<button class="linkbtn" id="cpy" style="flex:none">${t('Copy previous day')}</button>` : ''}</div>
       ${weekCard}
       <div class="seg"><button data-tab="labour" class="${D.tab === 'labour' ? 'on' : ''}">${t('Manpower')}</button><button data-tab="equip" class="${D.tab === 'equip' ? 'on' : ''}">${t('Equipment')}</button></div>
       <div id="tl" class="${D.tab === 'labour' ? '' : 'hidden'}"><table class="grid-table"><thead><tr><th>${t('Trade')}</th><th>${t('Mabani')}</th><th>${t('Sub')}</th><th>${t('Total')}</th></tr></thead>
@@ -2177,6 +2208,7 @@
       <div style="height:84px"></div>
       ${ro ? `<p class="small muted" style="margin-top:10px">${t('View only – the site engineer enters the daily manpower.')}</p>` : `<div class="savebar"><div class="inner"><div class="small" style="flex:1"><b id="sum"></b></div><button class="btn" id="save">${t('Save day')}</button></div></div>`}`);
     if (ro) $$('main input.num').forEach(i => { i.readOnly = true; i.tabIndex = -1; });
+    weatherFor(D.day).then(w => { if (w && $('#wx')) $('#wx').innerHTML = `${t('Weather')} (${esc(w.place)}): <b>${w.tmax}° / ${w.tmin}°C</b> · ${t('wind {w} km/h', { w: w.wind })}${w.rain ? ' · ' + t('rain {r} mm', { r: w.rain }) : ''}${w.desc ? ' · ' + t(w.desc) : ''}`; });
     const recalc = () => {
       let m = 0, s = 0;
       lab.forEach(r => {
@@ -2190,6 +2222,10 @@
     $$('.num').forEach(i => { i.onfocus = () => i.select(); i.oninput = () => { i.value = i.value.replace(/\D/g, '').slice(0, 4); recalc(); }; });
     recalc();
     $('#day').onchange = e => { D.day = e.target.value; quiet(renderDaily); };
+    if ($('#cpy')) $('#cpy').onclick = async () => { const p0 = await api.lastDailyBefore(S.project.id, D.day).catch(() => null);
+      if (!p0 || (!p0.manpower.length && !p0.equipment.length)) return toast(t('No earlier day with entries.'), true);
+      if (cur.manpower.length && !confirm(t('Replace the numbers on this day with {d}? Nothing is saved until you tap Save day.', { d: fmt(p0.day).replace(/[⁦⁩]/g, '') }))) return;
+      D.copy = p0; quiet(renderDaily); };
     if ($('#xadd')) $('#xadd').onclick = () => {
       const n = $('#xeq').value.trim().replace(/\s+/g, ' '); if (!n) return;
       const same = eq.find(r => r.name.toLowerCase() === n.toLowerCase()); if (same) { toast(t('Already in the list: {n}', { n: same.name }), true); return; }
@@ -2585,7 +2621,7 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
     if (S.me.must_change_password) return renderForcePassword();
     if (!S.project && !isAdmin()) { shell(null, `<div class="card">${t('Your account is ready. The administrator will give you access to a project.')}</div>`); return; }
     const h = location.hash.split('?')[0] || '#/overview';
-    try { await (routes[h] || renderHome)(); } catch (err) { console.error(err); toast(err.message, true); }
+    try { await (routes[h] || renderHome)(); } catch (err) { if ((location.hash.split('?')[0] || '#/overview') !== h) return; console.error(err); toast(err.message, true); }
   }
   async function boot() {
     try {
@@ -2601,6 +2637,12 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
     } catch (err) { console.error(err); toast(err.message, true); renderLogin(); }
   }
   window.addEventListener('hashchange', route);
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    const hadSW = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!hadSW) return;   // a new version was installed in the background
+      const busy = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || document.querySelector('.sheet-bg');
+      if (!busy) location.reload(); else toast(t('A new version is ready – it opens the next time you start the app.')); });
+  }
   boot();
 })();
