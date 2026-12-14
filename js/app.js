@@ -145,8 +145,11 @@
     try { S.unread = await api.feedUnread(S.project.id, S.me.feed_seen_at || S.me.created_at || '2026-01-01', S.me.id); paintBell(); }
     catch (e) { console.warn('feed', e); } finally { bellBusy = false; }
   }
+  // phone alerts already shown by the system: close them when the app is opened (Android counts them on the app icon)
+  async function clearShownAlerts() { try { const reg = await navigator.serviceWorker?.getRegistration(); (await reg?.getNotifications?.() || []).forEach(n => n.close()); } catch (e) {} }
   setInterval(() => { if (document.visibilityState === 'visible') refreshBell(); }, 60000);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshBell(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { refreshBell(); clearShownAlerts(); } });
+  clearShownAlerts();
 
   async function renderActivity() {
     shell('Activity', `<div class="card muted">${t('Loading…')}</div>`);
