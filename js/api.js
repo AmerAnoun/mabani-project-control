@@ -168,6 +168,11 @@
         chk(await sb.from('reports').insert({ project_id: pid, period_id: periodId, kind: 'P6 update file', file_path: path })); return path;
       },
       async p6Files(pid) { return chk(await sb.from('reports').select('*, periods(kind, number, cutoff)').eq('project_id', pid).eq('kind', 'P6 update file').order('issued_at', { ascending: false })); },
+      async feed(pid) { return chk(await sb.from('activity_feed').select('*').eq('project_id', pid).order('updated_at', { ascending: false }).limit(80)); },
+      async feedUnread(pid, since, me) {
+        const r = await sb.from('activity_feed').select('id', { count: 'exact', head: true }).eq('project_id', pid).gt('updated_at', since).or(`actor.is.null,actor.neq.${me}`);
+        if (r.error) throw r.error; return r.count || 0;
+      },
       async hseReports(pid) { return chk(await sb.from('hse_reports').select('*').eq('project_id', pid).order('cutoff', { ascending: false })); },
       async issueHse(pid, file, meta) {
         const path = `${pid}/hse/${String(meta.report_no).replace(/[^\w.-]+/g, '_')}-${Date.now()}.xlsx`;

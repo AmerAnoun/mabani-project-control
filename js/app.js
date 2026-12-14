@@ -31,6 +31,7 @@
     phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 5a2 2 0 0 1 2-2"/></svg>',
     mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>',
     pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>',
+    bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>',
     chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>',
   };
   const PERM_LABEL = { site_progress: 'Site progress', view_progress: 'View construction progress', daily: 'Daily manpower & equipment', photos: 'Site photos', delivery_notes: 'Delivery notes',
@@ -93,6 +94,7 @@
       <header class="topbar">
         <div class="brand" onclick="location.hash='#/home'" role="link" title="${t('Home')}">${logo()}<div class="co">${t('Rapid Building General Contracting (Mabani) L.L.C.')}</div></div>
         ${api.mode === 'demo' ? '<span class="demo-flag">DEMO</span>' : ''}
+        ${S.project ? `<button class="bell-btn ${cur === '#/activity' ? 'on' : ''}" onclick="location.hash='#/activity'" aria-label="${t('Activity')}" title="${t('Activity')}">${I.bell}<span class="bell-n" ${S.unread ? '' : 'hidden'}>${S.unread > 99 ? '99+' : S.unread || ''}</span></button>` : ''}
         <button class="me-btn" onclick="location.hash='#/account'" aria-label="${t('Account')}" title="${t('Account')}">${I.user}</button>
         ${S.project ? `<button class="proj ${multi ? 'multi' : ''}" ${multi ? 'id="projsw"' : 'disabled'}><b>${esc(S.project.code)}</b><span>${esc((S.project.name || '').split(' with ')[0])}</span>${multi ? I.swap : ''}</button>` : ''}
       </header>
@@ -100,6 +102,70 @@
       <main>${body}</main>
       <nav class="tabs">${tabs.map(([h, l, ic]) => `<button class="${cur.startsWith(h) ? 'on' : ''}" onclick="location.hash='${h}'">${ic}<span>${t(l)}</span></button>`).join('')}</nav>`;
     if (multi) $('#projsw').onclick = projectSwitcher;
+    if (cur !== '#/activity') refreshBell();
+  }
+
+  // ------------------------------------------------------------ activity feed (in-app notifications)
+  const FEED = {
+    daily: [I.crew, '{by} entered daily manpower for {d}'],
+    progress: [I.prog, '{by} submitted progress for {n} activities', '{by} submitted progress for 1 activity'],
+    returned: [I.prog, '{by} returned {n} progress entries to {to}', '{by} returned 1 progress entry to {to}'],
+    approved: [I.check, '{by} approved the {no} P6 update'],
+    photos: [I.cam, '{by} uploaded {n} site photos', '{by} uploaded 1 site photo'],
+    log: [I.doc, '{by} uploaded the engineering log ({d})'],
+    lpo: [I.cart, '{by} added {n} purchase orders', '{by} added 1 purchase order'],
+    po: [I.cart, '{by} entered PO dates for {n} items', '{by} entered the PO date for 1 item'],
+    dn: [I.truck, '{by} added {n} delivery notes', '{by} added 1 delivery note'],
+    finance: [I.money, '{by} uploaded the finance update (as of {d})'],
+    hse: [I.rep, '{by} issued HSE report {no}'],
+    report: [I.donut, '{by} published the {no} report', '{by} published {n} reports'],
+  };
+  function feedText(x) {
+    const f = FEED[x.kind] || [I.info, x.kind];
+    const i = x.info || {}, n = x.n || 1;
+    let tpl = f[1];
+    if (x.kind === 'report') tpl = n > 1 ? f[2] : f[1];
+    else if (f[2] && n === 1) tpl = f[2];
+    return t(tpl, { by: `<b>${esc(i.by || t('System'))}</b>`, n, d: `<span class="nw">${fmt(i.d)}</span>`, no: esc(i.no || ''), to: esc(i.to || '') });
+  }
+  const timeAgo = iso => {
+    const m = Math.round((Date.now() - new Date(iso)) / 60000);
+    if (m < 1) return t('just now'); if (m < 60) return t('{n} min ago', { n: m });
+    const h = Math.round(m / 60); if (h < 24) return t('{n} h ago', { n: h });
+    return fmt(new Date(new Date(iso).getTime() + 4 * 3600e3).toISOString().slice(0, 10)) + ' ' + new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dubai' });
+  };
+  function paintBell() {
+    const b = $('.bell-n'); if (!b) return;
+    b.textContent = S.unread > 99 ? '99+' : (S.unread || ''); b.hidden = !S.unread;
+    try { if (navigator.setAppBadge) S.unread ? navigator.setAppBadge(S.unread) : navigator.clearAppBadge(); } catch (e) {}
+  }
+  let bellBusy = false;
+  async function refreshBell() {
+    if (!S.project || !S.me || bellBusy) return; bellBusy = true;
+    try { S.unread = await api.feedUnread(S.project.id, S.me.feed_seen_at || S.me.created_at || '2026-01-01', S.me.id); paintBell(); }
+    catch (e) { console.warn('feed', e); } finally { bellBusy = false; }
+  }
+  setInterval(() => { if (document.visibilityState === 'visible') refreshBell(); }, 60000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshBell(); });
+
+  async function renderActivity() {
+    shell('Activity', `<div class="card muted">${t('Loading…')}</div>`);
+    const rows = await api.feed(S.project.id);
+    const seen = S.me.feed_seen_at || '2026-01-01';
+    const now = new Date().toISOString();
+    S.me.feed_seen_at = now; S.unread = 0; paintBell();
+    api.updateMe({ feed_seen_at: now }).catch(e => console.warn(e));
+    const dayOf = iso => new Date(new Date(iso).getTime() + 4 * 3600e3).toISOString().slice(0, 10);
+    const groups = [];
+    rows.forEach(x => { const d = dayOf(x.updated_at); let g = groups[groups.length - 1]; if (!g || g.d !== d) groups.push(g = { d, items: [] }); g.items.push(x); });
+    const label = d => d === today() ? t('Today') : d === addDays(today(), -1) ? t('Yesterday') : fmt(d);
+    $('main').innerHTML = rows.length ? groups.map(g => `<div class="feed-day">${label(g.d)}</div>
+      <div class="list feed">${g.items.map(x => `<div class="item ${x.updated_at > seen && x.actor !== S.me.id ? 'new' : ''}" ${x.link ? `data-go="${esc(x.link)}"` : ''}>
+        <span class="fic">${(FEED[x.kind] || [I.info])[0]}</span>
+        <div class="main"><div class="nm">${feedText(x)}</div><div class="meta">${timeAgo(x.updated_at)}</div></div>${x.link ? `<span class="chev">${I.chev}</span>` : ''}</div>`).join('')}</div>`).join('')
+      + `<p class="small muted" style="margin-top:12px">${t('Shows the latest 80 updates in this project. Your own updates are not counted on the bell.')}</p>`
+      : `<div class="card">${t('No activity yet.')}</div>`;
+    $$('[data-go]').forEach(el => el.onclick = () => { location.hash = el.dataset.go; });
   }
   function projectSwitcher() {
     sheet(`<h2>${t('My projects')}</h2><div class="list" style="margin-top:12px">${S.projects.map(p => `
@@ -1859,7 +1925,7 @@
 
   // ------------------------------------------------------------ ROUTER / BOOT
   const routes = { '#/home': renderHome, '#/progress': renderProgress, '#/daily': renderDaily, '#/photos': renderPhotos, '#/account': renderAccount,
-    '#/settings': renderSettings, '#/overview': renderOverview, '#/reports': renderReports, '#/compare': renderCompare, '#/engineering': renderEngineering, '#/procurement': renderProcurement, '#/delivery': renderDelivery, '#/project': renderProject, '#/payments': renderPayments, '#/gallery': renderGallery, '#/reportphotos': renderReportPhotos, '#/safety': renderSafety, '#/makereports': renderMakeReports, '#/review': renderReview, '#/admin/import': renderImport, '#/admin/users': renderUsers };
+    '#/settings': renderSettings, '#/overview': renderOverview, '#/reports': renderReports, '#/compare': renderCompare, '#/engineering': renderEngineering, '#/procurement': renderProcurement, '#/delivery': renderDelivery, '#/project': renderProject, '#/payments': renderPayments, '#/gallery': renderGallery, '#/reportphotos': renderReportPhotos, '#/safety': renderSafety, '#/makereports': renderMakeReports, '#/review': renderReview, '#/activity': renderActivity, '#/admin/import': renderImport, '#/admin/users': renderUsers };
   async function route() {
     $$('.sheet-bg').forEach(x => x.remove());
     if (!S.me) return;
