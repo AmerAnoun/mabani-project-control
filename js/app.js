@@ -6,7 +6,7 @@
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const fmt = d => { if (!d) return '–'; const [y, m, dd] = String(d).slice(0, 10).split('-'); return '\u2066' + dd + '-' + MON[+m - 1] + '-' + y.slice(2) + '\u2069'; };
-  const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+  const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };   // UTC: no off-by-one in UAE time
   const today = () => window.todayISO();
   const isAr = () => window.I18N.lang === 'ar';
 
@@ -203,7 +203,7 @@
     if (can('submittal_upload') || can('view_status')) tiles.push(['#/engineering', I.doc, can('submittal_upload') && !isAdmin() ? 'Submittal log' : 'Engineering', ns(can('submittal_upload') && !isAdmin() ? 'Upload the updated log' : 'Submittals and approvals')]);
     if (can('po_dates') || can('view_status')) tiles.push(['#/procurement', I.cart, can('po_dates') && !isAdmin() ? 'LPOs' : 'Procurement', ns(can('po_dates') && !isAdmin() ? 'Upload purchase orders' : 'POs and deliveries')]);
     if (can('payments') || isAdmin()) tiles.push(['#/payments', I.money, 'Payments', ns(can('payments') && !isAdmin() ? 'Upload finance file' : 'Finance updates')]);
-    if (can('review')) tiles.push([null, I.check, 'Review & approve', ns('Next stage')]);
+    if (can('review')) tiles.push(['#/review', I.check, 'Review & approve', ns('Weekly P6 update')]);
     tiles.push(['#/overview', I.donut, 'Project overview', ns('Latest issued update')]);
     if (can('view_reports')) tiles.push(['#/reports', I.rep, 'Issued reports', ns('Weekly and monthly')], ['#/compare', I.chart, 'Compare reports', ns('Two periods side by side')]);
     if (isAdmin()) tiles.push(['#/admin/import', I.upload, 'Programme (P6)', ns('Import XER')], ['#/admin/users', I.users, 'Users & permissions', ns('Give access')]);
@@ -473,6 +473,149 @@
 
 
 
+
+  // ------------------------------------------------------------ REVIEW & APPROVE (planner): rule proposals + site entries → approve period → P6 update file (XER)
+  const RV = { pid: null, tab: 'construction', dec: {}, xer: null };
+  const stTxt = x => !x || x.status === 'Not Started' ? t('Not started') : x.status === 'Complete' ? `${t('Complete')} <span dir="ltr">${fmt(x.start)} → ${fmt(x.finish)}</span>` : `${t('In progress')} <span dir="ltr">${t('AS')} ${fmt(x.start)} · ${t('{n} d left', { n: x.rem ?? '–' })}</span>`;
+  async function renderReview(rerun) {
+    if (!can('review')) return renderHome();
+    const pid = S.project.id;
+    if (RV.pid !== pid || rerun) {
+      shell('Review & approve', `<div class="empty">${t('Loading…')}</div>`, { back: true });
+      const [acts, cals, links, subs, procs, up, dns, entries, periods, reps, files] = await Promise.all([api.activities(pid), api.calendars(pid), api.links(pid), api.subItems(pid).catch(() => []), api.procItems(pid).catch(() => []),
+        api.subLatest(pid).catch(() => null), api.dns(pid).catch(() => []), api.progressEntries(pid), api.periods(pid).catch(() => []), api.reports(pid).catch(() => []), api.p6Files(pid).catch(() => [])]);
+      const dd = S.project.data_date;
+      const lastNo = Math.max(0, ...periods.filter(p => p.kind === 'weekly').map(p => p.number), ...reps.filter(r => r.report_type === 'Weekly' && r.data_date <= (dd || '9999')).map(r => +r.report_no || 0));
+      if (!RV.xer || RV.pid !== pid) { RV.xer = null; try { const x = await api.latestP6Export(pid); if (x) RV.xer = checkXer(x.bytes, t('From Programme (P6) import'), true); } catch (err) { console.warn(err); } }
+      Object.assign(RV, { pid, acts, cals, links, subs, procs, up, dns, entries, periods, files, dec: rerun ? RV.dec : {}, cutoff: RV.pid === pid && RV.cutoff ? RV.cutoff : (dd ? addDays(dd, 7) : today()), number: RV.pid === pid && RV.number ? RV.number : lastNo + 1 });
+    }
+    // procurement items with their row in the uploaded log (by P6 IDs, else by S/N)
+    const pk = r => [r.po_activity_id, r.fab_activity_id, r.del_activity_id].map(x => x || '').join('|');
+    const logById = {}, logBySn = {}; (RV.up?.data?.procurement || []).forEach(r => { logBySn[r.sn] = r; if (r.po_activity_id || r.del_activity_id) logById[pk(r)] = r; });
+    const procItems = RV.procs.map(i => ({ ...i, log: logById[pk(i)] || logBySn[i.sn] || null }));
+    const pending = RV.entries.filter(e => (e.review || 'pending') === 'pending');
+    const res = Rules.run({ cutoff: RV.cutoff, projectStart: S.project.commencement || null, activities: RV.acts, calendars: RV.cals, links: RV.links, subItems: RV.subs.map(i => ({ ...i, kind: i.extra?.kind })), procItems, dns: RV.dns, entries: pending });
+    RV.res = res;
+    const shown = res.proposals.filter(p => p.changed || p.group === 'construction');
+    const G = { construction: shown.filter(p => p.group === 'construction'), documents: shown.filter(p => p.group === 'documents'), procurement: shown.filter(p => p.group === 'procurement') };
+    const dec = id => RV.dec[id] || (RV.dec[id] = {});
+    const final = p => { const d = dec(p.activity_id); return d.edit ? { ...p.to, ...d.edit } : p.to; };
+    const returned = shown.filter(p => dec(p.activity_id).review === 'returned').length, skipped = shown.filter(p => dec(p.activity_id).skip).length, edited = shown.filter(p => dec(p.activity_id).edit).length;
+    const done = RV.periods.find(p => p.kind === 'weekly' && +p.number === +RV.number);
+    const row = p => { const d = dec(p.activity_id), f = final(p), off = d.skip || d.review === 'returned';
+      return `<div class="item rv ${off ? 'off' : ''}" data-a="${esc(p.activity_id)}" style="cursor:pointer"><div class="main">
+        <div class="nm" dir="ltr">${esc(p.name)}</div><div class="id" dir="ltr">${esc(p.activity_id)} · ${esc(p.source || '')}</div>
+        <div class="rvchg"><span class="rvf">${stTxt(p.from)}</span><span class="arr">${isAr() ? '←' : '→'}</span><span class="rvt">${stTxt(f)}</span></div>
+        <div class="meta">${esc(p.rule)}${d.edit ? ` · <b>${t('corrected')}</b>` : ''}${d.review === 'returned' ? ` · <b class="err">${t('returned')}: ${esc(d.comment || '')}</b>` : ''}${d.skip ? ` · <b>${t('excluded')}</b>` : ''}</div>
+        ${p.notes.length ? `<div class="small muted">${p.notes.map(esc).join('<br>')}</div>` : ''}</div><span class="chev">›</span></div>`; };
+    const tabs = [['construction', 'Site entries', G.construction.length], ['documents', 'Documents', G.documents.length], ['procurement', 'Procurement', G.procurement.length], ['late', 'Not reported', res.late.length]];
+    const list = RV.tab === 'late' ? (res.late.length ? `<p class="small muted">${t('Construction activities whose planned start has passed with no site entry. They stay Not started and are flagged late – no automatic progress.')}</p><div class="list">${res.late.map(a => `<div class="item"><div class="main"><div class="nm" dir="ltr">${esc(a.name)}</div><div class="id" dir="ltr">${esc(a.activity_id)} · ${t('Plan start')} ${fmt(a.bl_start)}</div></div></div>`).join('')}</div>` : `<div class="empty">${t('None.')}</div>`)
+      : (G[RV.tab].length ? `<div class="list">${G[RV.tab].map(row).join('')}</div>` : `<div class="empty">${t(RV.tab === 'construction' ? 'No site entries waiting for review.' : 'No changes for this cut-off.')}</div>`);
+    shell('Review & approve', `
+      <div class="card"><div class="ov-h">${t('Period')}</div>
+        <div class="row2"><div class="field"><label>${t('Weekly report no.')}</label><input class="input" type="number" id="rvn" min="1" value="${RV.number}"></div>
+          <div class="field"><label>${t('Cut-off (16:00)')}</label><input class="input" type="date" id="rvc" value="${RV.cutoff}"></div></div>
+        <div class="kvrow"><span>${t('Current data date')}</span><b>${fmt(S.project.data_date)}</b></div>
+        <div class="kvrow"><span>${t('Submittal log')}</span><b>${RV.up ? fmt(RV.up.log_date) : '–'}</b></div>
+        <div class="kvrow"><span>${t('Site entries waiting')}</span><b>${pending.length}</b></div>
+        ${RV.up && RV.up.log_date !== RV.cutoff ? `<div class="warnline">${t('The latest submittal log is dated {d}, not the cut-off.', { d: fmt(RV.up.log_date) })}</div>` : ''}
+        ${done ? `<div class="warnline">${t('WR-{n} is already approved ({d}).', { n: String(RV.number).padStart(2, '0'), d: fmt(String(done.cutoff).slice(0, 10)) })}</div>` : ''}
+        ${S.project.data_date && RV.cutoff <= S.project.data_date ? `<div class="warnline">${t('The cut-off must be after the current data date.')}</div>` : ''}</div>
+      <div class="seg" style="margin:12px 0">${tabs.map(([k, l, n]) => `<button class="${RV.tab === k ? 'on' : ''}" data-tab="${k}">${t(l)} ${n}</button>`).join('')}</div>
+      ${list}
+      <div class="card" style="margin-top:14px"><div class="ov-h">${t('Approve and create the P6 file')}</div>
+        <div class="kvrow"><span>${t('Changes to P6')}</span><b>${shown.filter(p => p.changed && !dec(p.activity_id).skip && dec(p.activity_id).review !== 'returned').length}</b></div>
+        <div class="kvrow"><span>${t('Corrected / excluded / returned')}</span><b>${edited} / ${skipped} / ${returned}</b></div>
+        <p class="small muted">${t('The app writes the approved status into the P6 programme last loaded in Programme (P6); nothing else in the file changes.')}</p>
+        ${RV.xer ? `<div class="kvrow"><span>${t('P6 programme')}</span><b dir="ltr">${esc(RV.xer.info)}</b></div><div class="small muted">${esc(RV.xer.name)}</div>` : `<div class="warnline">${t('No P6 programme kept yet – load the latest P6 export once in Programme (P6) › P6 update, or choose it below.')}</div>`}
+        <label class="drop" for="rvx" style="margin-top:8px;padding:10px">${I.upload}<div class="small"><b>${t(RV.xer ? 'Use a different P6 export' : 'Choose the latest P6 export (.xer)')}</b></div></label><input type="file" id="rvx" accept=".xer" class="hidden">
+        ${RV.xer?.warn ? `<div class="warnline">${esc(RV.xer.warn)}</div>` : ''}
+        <button class="btn block" id="rvgo" style="margin-top:10px" ${!RV.xer || RV.xer.block || done || (S.project.data_date && RV.cutoff <= S.project.data_date) ? 'disabled' : ''}>${t('Approve WR-{n} and create the P6 file', { n: String(RV.number).padStart(2, '0') })}</button>
+        <p class="small muted" id="rvst"></p></div>
+      ${RV.files.length ? `<div class="section-h"><h2>${t('P6 update files')}</h2></div><div class="list">${RV.files.map(f => `<div class="item" data-open="reports|${esc(f.file_path)}|${esc(f.file_path.split('/').pop())}" style="cursor:pointer"><div class="main"><div class="nm" dir="ltr">${esc(f.file_path.split('/').pop())}</div><div class="meta">${t('Approved {d}', { d: fmt(String(f.issued_at).slice(0, 10)) })}</div></div><span class="chev">›</span></div>`).join('')}</div>` : ''}`, { back: true });
+    $$('[data-tab]').forEach(b => b.onclick = () => { RV.tab = b.dataset.tab; renderReview(); });
+    $('#rvn').onchange = e => { RV.number = +e.target.value || RV.number; renderReview(); };
+    $('#rvc').onchange = e => { if (e.target.value) { RV.cutoff = e.target.value; renderReview(); } };
+    $$('main [data-open]').forEach(b => b.onclick = () => { const [bk, p, n] = b.dataset.open.split('|'); openFile(bk, p, n); });
+    $$('.item.rv').forEach(el => el.onclick = () => reviewSheet(shown.find(p => p.activity_id === el.dataset.a)));
+    $('#rvx').onchange = async e => {
+      const f = e.target.files[0]; if (!f) return; e.target.value = '';
+      RV.xer = checkXer(new Uint8Array(await f.arrayBuffer()), f.name);
+      renderReview();
+    };
+    $('#rvgo').onclick = async () => {
+      const btn = $('#rvgo'); btn.disabled = true;
+      try {
+        const use = shown.filter(p => !dec(p.activity_id).skip && dec(p.activity_id).review !== 'returned');
+        const updates = use.filter(p => p.changed || dec(p.activity_id).edit).map(p => { const f = final(p), d = dec(p.activity_id);
+          return { activity_id: p.activity_id, status: f.status, start: f.status === 'Not Started' ? null : f.start || null, finish: f.status === 'Complete' ? f.finish || null : null, rem: f.status === 'Complete' ? 0 : +f.rem,
+            prop_status: p.to.status, prop_start: p.to.start || null, prop_finish: p.to.finish || null, prop_rem: p.to.rem, rule: p.rule, source: p.source, review: d.edit ? 'corrected' : 'accepted', comment: d.comment || null }; });
+        const bad = updates.filter(u => (u.status !== 'Not Started' && !u.start) || (u.status === 'Complete' && !u.finish) || (u.start && u.start > RV.cutoff) || (u.finish && u.finish > RV.cutoff) || (u.finish && u.start && u.finish < u.start));
+        if (bad.length) throw new Error(t('Check the dates of: {l}', { l: bad.map(u => u.activity_id).join(', ') }));
+        const entries = G.construction.filter(p => p.entry).map(p => ({ id: p.entry.id, review: dec(p.activity_id).review === 'returned' ? 'returned' : 'approved', comment: dec(p.activity_id).comment || null }));
+        const out = window.XER.applyUpdates(RV.xer.bytes, updates, RV.cutoff);
+        const no = String(RV.number).padStart(2, '0'), name = `${S.project.code} - WR-${no} P6 update - ${fmt(RV.cutoff).replace(/[^\w-]/g, '')}.xer`;
+        const blob = new Blob([out.bytes], { type: 'application/octet-stream' });
+        if (window.showSaveFilePicker) {
+          try { const fh = await window.showSaveFilePicker({ id: 'pmcs-p6', suggestedName: name, types: [{ description: 'Primavera P6 XER', accept: { 'application/octet-stream': ['.xer'] } }] }); const w = await fh.createWritable(); await w.write(blob); await w.close(); }
+          catch (err) { if (err.name === 'AbortError') { btn.disabled = false; return; } throw err; }
+        } else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+        $('#rvst').textContent = t('Saving the approval…');
+        await api.approvePeriod(S.project.id, { kind: 'weekly', number: RV.number, cutoff: RV.cutoff, updates, entries, file: blob, fileName: name });
+        const p6proj = RV.xer.project; S.project.data_date = RV.cutoff; S.acts = null; RV.xer = null; RV.dec = {};
+        toast(t('WR-{n} approved', { n: no }));
+        await renderReview(true);
+        sheet(`<h2>${t('WR-{n} approved', { n: no })}</h2><p>${t('{n} activities updated. The P6 file is saved as {f}.', { n: out.updated, f: name })}</p>
+          <div class="card flat"><b>${t('In P6')}</b><ol class="small" style="padding-inline-start:18px;margin:6px 0 0">
+            <li>${t('Keep a copy: export or copy the project first (test on a copy for the first weeks).')}</li>
+            <li>${t('File › Import › Primavera PM – (XER) › choose the file › Update Existing Project ({p}).', { p: esc(p6proj || S.project.code) })}</li>
+            <li>${t('Schedule (F9) with data date {d} 16:00.', { d: fmt(RV.cutoff) })}</li>
+            <li>${t('Export the scheduled programme and load it in Programme (P6) › P6 update, then publish the dashboard as usual.')}</li></ol></div>
+          ${out.missing.length ? `<div class="warnline">${t('{n} activities were not found in the file:', { n: out.missing.length })} <span dir="ltr">${esc(out.missing.join(', '))}</span></div>` : ''}`);
+      } catch (err) { toast(err.message, true); $('#rvst').textContent = ''; btn.disabled = false; }
+    };
+  }
+  function checkXer(bytes, name, stored) {
+    try {
+      let txt = ''; for (let i = 0; i < bytes.length; i += 32768) txt += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
+      const prog = window.XER.programmeFromXER(txt), have = new Set((RV.acts || []).map(a => a.activity_id)), miss = RV.acts ? prog.activities.filter(a => !have.has(a.activity_id)).length : 0;
+      let warn = '', block = false;
+      if (prog.projectCode && !prog.projectCode.startsWith(S.project.code)) { warn = t('P6 project "{c}" is not {p}.', { c: prog.projectCode, p: S.project.code }); block = true; }
+      else if (S.project.data_date && prog.dataDate && prog.dataDate > S.project.data_date) { warn = t('This export already has data date {d} – export the programme before updating it.', { d: fmt(prog.dataDate) }); block = true; }
+      else if (S.project.data_date && prog.dataDate !== S.project.data_date) { warn = t('Data date in the file is {a}; the app is at {b}. Load the latest P6 export in Programme (P6) first.', { a: fmt(prog.dataDate), b: fmt(S.project.data_date) }); block = !!stored; }
+      if (miss) warn += ' ' + t('{n} activities in the file are not in the app.', { n: miss });
+      return { name, bytes, block, project: prog.projectCode, warn: warn.trim(), info: `${prog.projectCode} · ${t('data date')} ${fmt(prog.dataDate)} · ${prog.activities.length} ${t('activities')}` };
+    } catch (err) { return { name, block: true, warn: err.message, info: '' }; }
+  }
+  function reviewSheet(p) {
+    if (!p) return;
+    const d = RV.dec[p.activity_id] = RV.dec[p.activity_id] || {}, f = d.edit ? { ...p.to, ...d.edit } : p.to, isC = p.group === 'construction';
+    sheet(`<h2 dir="ltr" style="text-align:start">${esc(p.name)}</h2><div class="small muted" dir="ltr" style="text-align:start">${esc(p.activity_id)} · ${esc(p.source || '')}</div>
+      <div class="card flat" style="margin-top:10px"><div class="kvrow"><span>${t('P6 now')}</span><b>${stTxt(p.from)}</b></div><div class="kvrow"><span>${t('Proposed')}</span><b>${stTxt(p.to)}</b></div>
+        <div class="small muted" style="margin-top:6px">${esc(p.rule)}${p.notes.length ? '<br>' + p.notes.map(esc).join('<br>') : ''}</div>
+        ${isC && p.entry ? `<div class="small muted" style="margin-top:6px">${t('Entered {d}', { d: fmt(String(p.entry.entered_at).slice(0, 10)) })} · ${p.entry.pct}%</div>` : ''}</div>
+      <div class="field"><label>${t('Status')}</label><select class="input" id="es">${['Not Started', 'In Progress', 'Complete'].map(s => `<option value="${s}" ${f.status === s ? 'selected' : ''}>${t(s === 'Not Started' ? 'Not started' : s === 'In Progress' ? 'In progress' : 'Complete')}</option>`).join('')}</select></div>
+      <div class="row2"><div class="field"><label>${t('Actual start')}</label><input class="input" type="date" id="ea" max="${RV.cutoff}" value="${f.start || ''}"></div>
+        <div class="field"><label>${t('Actual finish')}</label><input class="input" type="date" id="ef" max="${RV.cutoff}" value="${f.finish || ''}"></div></div>
+      <div class="field"><label>${t('Remaining duration (days)')}</label><input class="input" type="number" min="0" step="0.5" id="er" value="${f.rem ?? ''}"></div>
+      <button class="btn block" id="eok">${t('Use these values')}</button>
+      ${d.edit ? `<button class="btn ghost block" id="eundo" style="margin-top:8px">${t('Back to the proposal')}</button>` : ''}
+      <button class="btn ghost block" id="eskip" style="margin-top:8px">${t(d.skip ? 'Include in this update' : 'Exclude from this update')}</button>
+      ${isC && p.entry ? `<div class="field" style="margin-top:14px"><label>${t('Query to the site engineer')}</label><textarea class="input" id="eq" placeholder="${t('e.g. please confirm the actual start – the pour was on 03-Dec')}">${esc(d.comment || '')}</textarea></div>
+        <button class="btn ghost block" id="eret">${t('Return to the site engineer')}</button>` : ''}`, (el, close) => {
+      const done = () => { close(); renderReview(); };
+      $('#eok', el).onclick = () => { const s = $('#es', el).value; d.edit = { status: s, start: s === 'Not Started' ? null : $('#ea', el).value || null, finish: s === 'Complete' ? $('#ef', el).value || null : null, rem: s === 'Complete' ? 0 : s === 'Not Started' ? null : +$('#er', el).value };
+        if (s !== 'Not Started' && !d.edit.start) return toast(t('Enter the actual start.'), true);
+        if (s === 'Complete' && !d.edit.finish) return toast(t('Enter the actual finish.'), true);
+        if (s === 'In Progress' && !(d.edit.rem > 0)) return toast(t('Remaining duration must be more than 0.'), true);
+        d.review = null; done(); };
+      if ($('#eundo', el)) $('#eundo', el).onclick = () => { delete d.edit; done(); };
+      $('#eskip', el).onclick = () => { d.skip = !d.skip; done(); };
+      if ($('#eret', el)) $('#eret', el).onclick = async () => { const c = $('#eq', el).value.trim(); if (!c) return toast(t('Write the query first.'), true);
+        try { await api.returnEntry(p.entry.id, c); RV.entries = RV.entries.map(x => x.id === p.entry.id ? { ...x, review: 'returned', review_comment: c } : x); delete RV.dec[p.activity_id]; toast(t('Returned to the site engineer')); done(); } catch (err) { toast(err.message, true); } };
+    });
+  }
+
   // ------------------------------------------------------------ CREATE REPORTS (site team): weekly HSE report – create, issue, register
   async function renderMakeReports() {
     if (!can('daily') && !isAdmin()) return renderHome();
@@ -671,7 +814,8 @@
         <p class="small muted" style="margin-top:0">${t('Upload your usual submittal log workbook after updating it. The app reads every log, the Procurement Log and Long Lead Items – nothing to type.')}</p>
         <label class="drop" for="sf">${I.upload}<div><b>${t('Choose submittal log (.xlsx)')}</b></div><div class="small muted">${esc(S.project.code)}-SUBMITTAL LOG &lt;date&gt;.xlsx</div></label>
         <input type="file" id="sf" accept=".xlsx,.xlsm" class="hidden"><div id="sr"></div></div>` : ''}
-      ${up ? `<div class="small muted" style="margin:4px 2px 8px">${t('Status as at {d}', { d: fmt(asAt) })} · ${t('uploaded {d}', { d: fmt(up.uploaded_at) })}</div>
+      ${up ? `<div class="small muted" style="margin:4px 2px 8px;display:flex;flex-wrap:wrap;align-items:center;gap:8px"><span>${t('Status as at {d}', { d: fmt(asAt) })} · ${t('uploaded {d}', { d: fmt(up.uploaded_at) })}</span>
+          ${up.file_path ? `<button class="btn ghost" id="sdl" style="padding:6px 12px;font-size:13px;margin-inline-start:auto">${I.doc} ${t('Download the latest log')}</button>` : ''}</div>
         <div class="ekpi">${kpi('all', 'Total submittals', sum?.total)}${kpi('AB', 'Approved (A+B)', sum?.approved, 'ok')}${kpi('UR', 'Under review', sum?.review, 'rev')}${kpi('C', 'Revise & resubmit', sum?.C, 'warn')}${kpi('D', 'Rejected', sum?.D, 'bad')}${kpi('overdue', 'Overdue', (sum?.overdue_submission || 0) + (sum?.overdue_approval || 0), 'bad')}</div>
         <div class="small muted" style="margin:6px 2px 10px">${t('Overdue submissions {a} · overdue approvals {b} (planned date before {d}).', { a: sum?.overdue_submission || 0, b: sum?.overdue_approval || 0, d: fmt(asAt) })}</div>
         <div class="chips" style="margin-bottom:6px"><button class="chip ${E.st === 'attention' ? 'on' : ''}" data-k="attention">${t('Needs attention')}</button><button class="chip ${!E.log ? 'on' : ''}" data-l="">${t('All logs')}</button>${logs.map(l => `<button class="chip ${E.log === l ? 'on' : ''}" data-l="${esc(l)}">${esc(t(short(l)))}<span class="n">${all.filter(i => i.log_name === l).length}</span></button>`).join('')}</div>
@@ -692,6 +836,7 @@
         <div class="kv" style="margin-top:10px">${x.supplier ? `<span>${t('Supplier / subcontractor')}</span><b>${esc(x.supplier)}</b>` : ''}${x.required_for ? `<span>${t('Required for')}</span><b>${esc(x.required_for)}</b>` : ''}
           <span>${t('P6 activities')}</span><b dir="ltr" style="font-size:12px">${i.sub_activity_id || i.app_activity_id ? esc([i.sub_activity_id, i.app_activity_id].filter(Boolean).join(' · ')) : esc(t(x.no_p6 ? 'No P6 activity' : 'Not linked'))}</b>
           ${x.remarks ? `<span>${t('Remarks')}</span><b>${esc(x.remarks)}</b>` : ''}</div>`); });
+    if ($('#sdl')) $('#sdl').onclick = () => { const n = up.data?.file_name || `${S.project.code}-SUBMITTAL LOG ${fmt(up.log_date)}.xlsx`; openFile('logs', up.file_path, n); };
     if ($('#sf')) $('#sf').onchange = async e => {
       const file = e.target.files[0]; if (!file) return;
       $('#sr').innerHTML = `<p class="muted">${t('Reading…')}</p>`;
@@ -1224,7 +1369,7 @@
       <div class="item" data-id="${esc(a.activity_id)}">
         <div class="main"><div class="nm" dir="ltr">${esc(a.name)}</div>
           <div class="id" dir="ltr">${esc(a.activity_id)} · ${esc((names.Area || {})[a.codes?.Area] || a.codes?.Area || '')} · ${esc((names['Location / Level'] || {})[a.codes?.['Location / Level']] || '')}</div>
-          <div class="meta">${t('Plan')} ${fmt(a.bl_start)} ${isAr() ? '←' : '→'} ${fmt(a.bl_finish)} ${a.late ? `<span class="badge late">${t(a.lateWhy)}</span>` : ''} ${a.entry ? `<span class="badge draft">${t('Submitted – awaiting approval')}</span>` : ''}</div></div>
+          <div class="meta">${t('Plan')} ${fmt(a.bl_start)} ${isAr() ? '←' : '→'} ${fmt(a.bl_finish)} ${a.late ? `<span class="badge late">${t(a.lateWhy)}</span>` : ''} ${a.entry ? (a.entry.review === 'returned' ? `<span class="badge late">${t('Returned by the planner')}</span>` : a.entry.review === 'approved' ? '' : `<span class="badge draft">${t('Submitted – awaiting approval')}</span>`) : ''}</div></div>
         <div class="right"><div class="pct">${a.pct}%</div><div class="bar"><i style="width:${a.pct}%"></i></div>
           <div class="small muted" style="margin-top:4px">${t(a.done ? 'Complete' : a.started ? 'In progress' : 'Not started')}</div></div>
       </div>`).join('')}</div>` : `<div class="empty">${t('No activities match these filters.')}</div>`;
@@ -1248,6 +1393,7 @@
       <h2 dir="ltr" style="text-align:start">${esc(a.name)}</h2><div class="small muted" dir="ltr" style="text-align:start">${esc(a.activity_id)}</div>
       <div class="facts"><div><span>${t('Plan start')}</span><b>${fmt(a.bl_start)}</b></div><div><span>${t('Plan finish')}</span><b>${fmt(a.bl_finish)}</b></div><div><span>${t('Duration')}</span><b>${a.orig_dur} ${t('d')}</b></div></div>
       ${a.late ? `<p><span class="badge late">${t(a.lateWhy)}</span> <span class="small muted">${t('Overdue against plan – a remark is required.')}</span></p>` : ''}
+      ${e0.review === 'returned' ? `<div class="warnline"><b>${t('Returned by the planner')}:</b> ${esc(e0.review_comment || '')}<br>${t('Correct the entry and submit it again.')}</div>` : ''}
       <form id="pf">
         <div class="field"><label>${t('Actual start')}</label><input class="input" type="date" name="as" max="${td}" value="${e0.act_start || a.act_start || ''}"></div>
         <div class="field"><label>${t('Progress')}</label>
@@ -1599,7 +1745,7 @@
           <button class="btn block" id="load" style="margin-top:16px">${t('Load P6 update')}</button><p class="small muted" id="step"></p></div>`;
         $('#load').onclick = async () => {
           $('#load').disabled = true;
-          try { const r = await api.importProgramme(S.project.id, prog, s2 => $('#step').textContent = s2 + '…', 'update'); $('#step').textContent = t('{n} activities updated.', { n: r.updated }); S.acts = null; toast(t('P6 update loaded')); }
+          try { const r = await api.importProgramme(S.project.id, prog, s2 => $('#step').textContent = s2 + '…', 'update'); await api.saveP6Export(S.project.id, file, prog.dataDate); RV.pid = null; RV.xer = null; $('#step').textContent = t('{n} activities updated.', { n: r.updated }) + ' ' + t('The file is kept for Review & approve.'); S.acts = null; toast(t('P6 update loaded')); }
           catch (err) { toast(err.message, true); $('#load').disabled = false; }
         };
         return;
@@ -1613,7 +1759,7 @@
         <button class="btn block" id="load" style="margin-top:16px">${t('Load into {p}', { p: esc(S.project.code) })}</button><p class="small muted" id="step"></p></div>`;
       $('#load').onclick = async () => {
         $('#load').disabled = true;
-        try { if (st.activities && !confirm(t('Replace the baseline dates of all activities?'))) { $('#load').disabled = false; return; } await api.importProgramme(S.project.id, prog, s => $('#step').textContent = s + '…', 'baseline'); $('#step').textContent = 'Done.'; S.acts = null; S.res = null; toast(t('Programme loaded')); }
+        try { if (st.activities && !confirm(t('Replace the baseline dates of all activities?'))) { $('#load').disabled = false; return; } await api.importProgramme(S.project.id, prog, s => $('#step').textContent = s + '…', 'baseline'); await api.saveP6Export(S.project.id, file, prog.dataDate); RV.pid = null; RV.xer = null; $('#step').textContent = 'Done.'; S.acts = null; S.res = null; toast(t('Programme loaded')); }
         catch (err) { toast(err.message, true); $('#load').disabled = false; }
       };
     };
@@ -1621,7 +1767,7 @@
 
   // ------------------------------------------------------------ ROUTER / BOOT
   const routes = { '#/home': renderHome, '#/progress': renderProgress, '#/daily': renderDaily, '#/photos': renderPhotos, '#/account': renderAccount,
-    '#/settings': renderSettings, '#/overview': renderOverview, '#/reports': renderReports, '#/compare': renderCompare, '#/engineering': renderEngineering, '#/procurement': renderProcurement, '#/delivery': renderDelivery, '#/project': renderProject, '#/payments': renderPayments, '#/gallery': renderGallery, '#/reportphotos': renderReportPhotos, '#/safety': renderSafety, '#/makereports': renderMakeReports, '#/admin/import': renderImport, '#/admin/users': renderUsers };
+    '#/settings': renderSettings, '#/overview': renderOverview, '#/reports': renderReports, '#/compare': renderCompare, '#/engineering': renderEngineering, '#/procurement': renderProcurement, '#/delivery': renderDelivery, '#/project': renderProject, '#/payments': renderPayments, '#/gallery': renderGallery, '#/reportphotos': renderReportPhotos, '#/safety': renderSafety, '#/makereports': renderMakeReports, '#/review': renderReview, '#/admin/import': renderImport, '#/admin/users': renderUsers };
   async function route() {
     $$('.sheet-bg').forEach(x => x.remove());
     if (!S.me) return;

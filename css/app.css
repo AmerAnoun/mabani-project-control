@@ -354,3 +354,13 @@ body.dragging label.drop { outline: 2px dashed var(--teal); outline-offset: 2px;
 label.drop.dragon { outline: 3px solid var(--slate) !important; background: #d6e7ea !important; }
 /* v1.6.1 – on computers (mouse) filter chips wrap onto a second line instead of running off the right edge; phones keep the swipe row */
 @media (hover: hover) and (pointer: fine) { .chips { flex-wrap: wrap; overflow: visible; } }
+/* v1.7 – review & approve */
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.item.rv .rvchg { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 2px; font-size: 12.5px; }
+.item.rv .rvf { color: var(--grey, #868A8B); }
+.item.rv .rvt { font-weight: 600; color: var(--slate, #3C4D57); background: var(--teal-25, #E1EDEF); padding: 2px 8px; border-radius: 8px; }
+.item.rv .arr { color: var(--grey, #868A8B); }
+.item.rv.off { opacity: .55; }
+.item.rv.off .rvt { text-decoration: line-through; }
+#sdl { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+#sdl svg { width: 16px; height: 16px; flex: none; }

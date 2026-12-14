@@ -77,5 +77,38 @@
     return { projectCode: project.proj_short_name, dataDate: d10(project.last_recalc_date), calendars: cals, activities: acts, links, resources, codeNames };
   }
 
-  window.XER = { parseXER, parseCalendar, programmeFromXER };
+  // Write the approved status into the planner's latest P6 export (same project, same internal IDs) – lossless:
+  // bytes are read as Latin-1 (1 byte = 1 character) so nothing else in the file changes. Import in P6 with "Update existing project", then schedule (F9) at the data date.
+  function applyUpdates(bytes, updates, dataDate) {
+    let text = ''; for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
+    const nl = text.includes('\r\n') ? '\r\n' : '\n', lines = text.split(nl);
+    const U = {}; updates.forEach(u => U[u.activity_id] = u);
+    const ST = { 'Complete': 'TK_Complete', 'In Progress': 'TK_Active', 'Not Started': 'TK_NotStart' };
+    let table = null, F = [], done = 0, hpd = {}; const seen = new Set();
+    // hours per day by calendar
+    for (const l of lines) { const f = l.split('\t'); if (f[0] === '%T') table = f[1]; else if (f[0] === '%F') F = f.slice(1); else if (f[0] === '%R' && table === 'CALENDAR') { const r = {}; F.forEach((k, i) => r[k] = f[i + 1]); hpd[r.clndr_id] = +r.day_hr_cnt || 8; } }
+    table = null;
+    for (let n = 0; n < lines.length; n++) {
+      const f = lines[n].split('\t');
+      if (f[0] === '%T') { table = f[1]; continue; }
+      if (f[0] === '%F') { F = f.slice(1); continue; }
+      if (f[0] !== '%R') continue;
+      const ix = k => F.indexOf(k) + 1, set = (k, v) => { const i = ix(k); if (i > 0) f[i] = v; };
+      if (table === 'PROJECT' && dataDate) { set('last_recalc_date', dataDate + ' 16:00'); lines[n] = f.join('\t'); }
+      if (table !== 'TASK') continue;
+      const u = U[f[ix('task_code')]]; if (!u) continue;
+      const h = hpd[f[ix('clndr_id')]] || 8, keep = (old, d, t) => (old && old.slice(0, 10) === d ? old : d + ' ' + t);
+      set('status_code', ST[u.status]);
+      set('act_start_date', u.start ? keep(f[ix('act_start_date')], u.start, '08:00') : '');
+      set('act_end_date', u.status === 'Complete' && u.finish ? keep(f[ix('act_end_date')], u.finish, '16:00') : '');
+      set('remain_drtn_hr_cnt', String(u.status === 'Complete' ? 0 : Math.round((+u.rem || 0) * h * 100) / 100));
+      if (u.status === 'Complete') set('phys_complete_pct', '100');
+      lines[n] = f.join('\t'); done++; seen.add(u.activity_id);
+    }
+    const missing = updates.filter(u => !seen.has(u.activity_id)).map(u => u.activity_id);
+    const out = lines.join(nl), b = new Uint8Array(out.length); for (let i = 0; i < out.length; i++) b[i] = out.charCodeAt(i) & 255;
+    return { bytes: b, updated: done, missing };
+  }
+
+  window.XER = { parseXER, parseCalendar, programmeFromXER, applyUpdates };
 })();

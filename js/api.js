@@ -131,6 +131,29 @@
         chk(await sb.storage.from('delivery-notes').upload(path, blob, { contentType: 'application/pdf' }));
         return chk(await sb.from('delivery_notes').insert({ project_id: pid, file_path: path, ...meta }).select().single());
       },
+      // ---- review & approve (v1.7)
+      async links(pid) { const out = []; for (let from = 0; ; from += 1000) { const r = chk(await sb.from('activity_links').select('activity_id,pred_id').eq('project_id', pid).range(from, from + 999)); out.push(...r); if (r.length < 1000) break; } return out; },
+      async periods(pid) { return chk(await sb.from('periods').select('*').eq('project_id', pid).order('cutoff', { ascending: false })); },
+      async returnEntry(id, comment) { return chk(await sb.from('progress_entries').update({ review: 'returned', review_comment: comment, reviewed_at: new Date().toISOString() }).eq('id', id).select().single()); },
+      async approvePeriod(pid, p) {
+        let path = null;
+        if (p.file) { path = `${pid}/p6/${p.fileName.replace(/[^\w. -]+/g, '_')}`; chk(await sb.storage.from('reports').upload(path, p.file, { upsert: true, contentType: 'application/octet-stream' })); }
+        const r = await sb.rpc('approve_period', { p_project: pid, p_kind: p.kind, p_number: p.number, p_cutoff: p.cutoff + 'T16:00:00+04:00', p_updates: p.updates, p_entries: p.entries, p_file: path, p_file_kind: 'P6 update file' });
+        if (r.error) throw new Error(r.error.message); return r.data;
+      },
+      // the planner's P6 export is kept when it is imported, so Review & approve writes the update into it without asking for the file again
+      async saveP6Export(pid, file, dataDate) {
+        const path = `${pid}/p6/exports/${dataDate || 'undated'}-${Date.now()}.xer`;
+        chk(await sb.storage.from('reports').upload(path, file, { contentType: 'application/octet-stream' }));
+        chk(await sb.from('reports').insert({ project_id: pid, kind: 'P6 export', file_path: path })); return path;
+      },
+      async latestP6Export(pid) {
+        const r = chk(await sb.from('reports').select('*').eq('project_id', pid).eq('kind', 'P6 export').order('issued_at', { ascending: false }).limit(1))[0];
+        if (!r) return null;
+        const d = await sb.storage.from('reports').download(r.file_path); if (d.error) throw new Error(d.error.message);
+        return { name: r.file_path.split('/').pop(), issued_at: r.issued_at, bytes: new Uint8Array(await d.data.arrayBuffer()) };
+      },
+      async p6Files(pid) { return chk(await sb.from('reports').select('*, periods(kind, number, cutoff)').eq('project_id', pid).eq('kind', 'P6 update file').order('issued_at', { ascending: false })); },
       async hseReports(pid) { return chk(await sb.from('hse_reports').select('*').eq('project_id', pid).order('cutoff', { ascending: false })); },
       async issueHse(pid, file, meta) {
         const path = `${pid}/hse/${String(meta.report_no).replace(/[^\w.-]+/g, '_')}-${Date.now()}.xlsx`;
