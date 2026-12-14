@@ -51,11 +51,13 @@
     const close = () => { sh.style.transition = 'transform .2s ease'; sh.style.transform = 'translateY(100%)'; bg.style.transition = 'opacity .2s'; bg.style.opacity = '0'; setTimeout(() => bg.remove(), 200); };
     bg.addEventListener('click', e => { if (e.target === bg) close(); });
     // swipe down to close: from the grey bar, or from anywhere when the sheet is scrolled to the top
-    let y0 = null, dy = 0, t0 = 0, fromGrab = false;
-    const skip = el => /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.type === 'range';
-    sh.addEventListener('touchstart', e => { if (skip(e.target)) return; fromGrab = !!e.target.closest('.grab'); if (!fromGrab && sh.scrollTop > 0) return; y0 = e.touches[0].clientY; dy = 0; t0 = Date.now(); sh.style.transition = 'none'; }, { passive: true });
-    sh.addEventListener('touchmove', e => { if (y0 === null) return; dy = e.touches[0].clientY - y0; if (dy <= 0 && !fromGrab) { y0 = null; sh.style.transform = ''; return; } if (dy > 0) { e.preventDefault(); sh.style.transform = `translateY(${dy}px)`; } }, { passive: false });
-    sh.addEventListener('touchend', () => { if (y0 === null) return; y0 = null; const fast = dy > 40 && Date.now() - t0 < 250; if (dy > 110 || fast) close(); else { sh.style.transition = 'transform .2s ease'; sh.style.transform = ''; } });
+    let y0 = null, dy = 0, t0 = 0, fromGrab = false, drag = false;
+    const skip = el => /^(INPUT|TEXTAREA|SELECT|BUTTON|A|LABEL)$/.test(el.tagName) || el.type === 'range' || !!el.closest('button, a, label, input, textarea, select');
+    sh.addEventListener('touchstart', e => { fromGrab = !!e.target.closest('.grab'); if (!fromGrab && (skip(e.target) || sh.scrollTop > 0)) { y0 = null; return; } y0 = e.touches[0].clientY; dy = 0; drag = false; t0 = Date.now(); }, { passive: true });
+    sh.addEventListener('touchmove', e => { if (y0 === null) return; dy = e.touches[0].clientY - y0;
+      if (!drag) { if (dy < -4 && !fromGrab) { y0 = null; return; } if (dy < 12) return; drag = true; sh.style.transition = 'none'; }   // a tap's small movement never starts a drag
+      e.preventDefault(); sh.style.transform = `translateY(${Math.max(0, dy - 12)}px)`; }, { passive: false });
+    sh.addEventListener('touchend', () => { if (y0 === null) return; y0 = null; if (!drag) return; drag = false; const fast = dy > 50 && Date.now() - t0 < 250; if (dy > 120 || fast) close(); else { sh.style.transition = 'transform .2s ease'; sh.style.transform = ''; } });
     sh.querySelector('.grab').addEventListener('click', close);
     document.body.appendChild(bg); onMount?.(sh, close); return bg;
   }
@@ -126,7 +128,7 @@
       const done = e ? +e.pct === 100 : a.status === 'Complete';
       const lateStart = !started && a.bl_start && a.bl_start <= td;
       const lateFinish = !done && a.bl_finish && a.bl_finish < td;
-      return { ...a, p6pct, pct, entry: e, started, done, late: lateStart || lateFinish, lateWhy: lateStart ? 'Late start' : lateFinish ? 'Late finish' : '' };
+      return { ...a, p6pct, pct, entry: e, started, done, late: lateStart || lateFinish, lateWhy: lateStart ? 'Start overdue' : lateFinish ? 'Finish overdue' : '' };
     });
   }
 
@@ -837,7 +839,7 @@
       : `<div class="empty">${t('No site photos yet.')}</div>`}`, { back: true });
     $$('[data-a]').forEach(b => b.onclick = () => { G.area = b.dataset.a; renderGallery(); });
     $$('[data-u]').forEach(b => b.onclick = () => { G.purpose = b.dataset.u; renderGallery(); });
-    $$('[data-p]').forEach(b => b.onclick = () => { const p = photos.find(x => String(x.id) === b.dataset.p); sheet(`<img src="${esc(p.url)}" style="width:100%;border-radius:10px" alt=""><p>${purposeTag(p)} ${p.item ? `<b>${esc(p.item)}</b> · ` : ''}${p.area ? `<b>${esc(areaLabel(p.area))}</b> · ` : ''}${esc(p.caption || '')} · ${fmt(p.taken_on)}</p>`); });
+    $$('[data-p]').forEach(b => b.onclick = () => { const p = photos.find(x => String(x.id) === b.dataset.p); sheet(`<img src="${esc(p.full_url || p.url)}" style="width:100%;border-radius:10px" alt=""><p>${purposeTag(p)} ${p.item ? `<b>${esc(p.item)}</b> · ` : ''}${p.area ? `<b>${esc(areaLabel(p.area))}</b> · ` : ''}${esc(p.caption || '')} · ${fmt(p.taken_on)}</p>`); });
   }
 
 
@@ -1119,7 +1121,7 @@
     const list = base.filter(a => (!P.area || a.codes?.Area === P.area) && (!P.level || a.codes?.['Location / Level'] === P.level)
       && (!P.disc || a.codes?.Discipline === P.disc) && (!P.q || (a.name + ' ' + a.activity_id).toLowerCase().includes(P.q.toLowerCase())))
       .sort((x, y) => (y.late - x.late) || (y.started - x.started) || String(x.bl_start).localeCompare(String(y.bl_start)));
-    const views = [['period', 'This period', acts.filter(inPeriod).length], ['late', 'Late', acts.filter(a => a.late).length],
+    const views = [['period', 'This period', acts.filter(inPeriod).length], ['late', 'Overdue', acts.filter(a => a.late).length],
       ['done', 'Complete', acts.filter(a => a.done).length], ['all', 'All', acts.length]];
     const chipRow = (key, k, label) => `<div class="chips"><button class="chip ${!P[key] ? 'on' : ''}" data-f="${key}" data-v="">${t(label)}</button>${vals(k).filter(v => cnt(k, v) || P[key] === v).map(v =>
       `<button class="chip ${P[key] === v ? 'on' : ''}" data-f="${key}" data-v="${esc(v)}">${esc((names[k] || {})[v] || v)}<span class="n">${cnt(k, v)}</span></button>`).join('')}</div>`;
@@ -1154,7 +1156,7 @@
     sheet(`
       <h2 dir="ltr" style="text-align:start">${esc(a.name)}</h2><div class="small muted" dir="ltr" style="text-align:start">${esc(a.activity_id)}</div>
       <div class="facts"><div><span>${t('Plan start')}</span><b>${fmt(a.bl_start)}</b></div><div><span>${t('Plan finish')}</span><b>${fmt(a.bl_finish)}</b></div><div><span>${t('Duration')}</span><b>${a.orig_dur} ${t('d')}</b></div></div>
-      ${a.late ? `<p><span class="badge late">${t(a.lateWhy)}</span> <span class="small muted">${t('A remark is required.')}</span></p>` : ''}
+      ${a.late ? `<p><span class="badge late">${t(a.lateWhy)}</span> <span class="small muted">${t('Overdue against plan – a remark is required.')}</span></p>` : ''}
       <form id="pf">
         <div class="field"><label>${t('Actual start')}</label><input class="input" type="date" name="as" max="${td}" value="${e0.act_start || a.act_start || ''}"></div>
         <div class="field"><label>${t('Progress')}</label>
@@ -1181,9 +1183,9 @@
         if (af && af > td) errs.push(t('Actual finish cannot be in the future.'));
         if (as && af && af < as) errs.push(t('Actual finish is before actual start.'));
         if (v < prevPct && !rm) errs.push(t('Progress went down from {p}% – add a remark.', { p: prevPct }));
-        if (a.late && !rm) errs.push(t('This activity is late – add a remark (reason / constraint).'));
+        if (a.late && !rm) errs.push(t('This activity is overdue against plan – add a remark (reason / constraint).'));
         if (v === prevPct && a.started && !a.done && !rm) errs.push(t('Progress has not moved since the last update – add a remark.'));
-        if (errs.length) { $('#perr', el).innerHTML = errs.map(esc).join('<br>'); return; }
+        if (errs.length) { const pe = $('#perr', el); pe.innerHTML = errs.map(esc).join('<br>'); pe.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
         try {
           await api.saveProgress({ project_id: S.project.id, activity_id: a.activity_id, pct: v, act_start: as, act_finish: af, remark: rm || null });
           S.acts = null; close(); toast(t('Submitted – the administrator will review it')); renderProgress();
@@ -1219,6 +1221,7 @@
       <div id="tl" class="${D.tab === 'labour' ? '' : 'hidden'}"><table class="grid-table"><thead><tr><th>${t('Trade')}</th><th>${t('Mabani')}</th><th>${t('Sub')}</th><th>${t('Total')}</th></tr></thead>
         <tbody>${rowsL}<tr class="total"><td>${t('Total')}</td><td id="tm"></td><td id="ts"></td><td id="tt"></td></tr></tbody></table></div>
       <div id="te" class="${D.tab === 'equip' ? '' : 'hidden'}"><table class="grid-table"><thead><tr><th>${t('Equipment')}</th><th>${t('Qty')}</th></tr></thead><tbody>${rowsE}</tbody></table></div>
+      <div style="height:84px"></div>
       <div class="savebar"><div class="inner"><div class="small" style="flex:1"><b id="sum"></b></div><button class="btn" id="save">${t('Save day')}</button></div></div>`);
     const recalc = () => {
       let m = 0, s = 0;
@@ -1242,12 +1245,12 @@
   }
 
   // ------------------------------------------------------------ PHOTOS
-  async function shrink(file, max = 1600) {
+  async function shrink(file, max = 1600, q = 0.82) {
     const img = await createImageBitmap(file);
     const k = Math.min(1, max / Math.max(img.width, img.height));
     const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    return new Promise(r => c.toBlob(r, 'image/jpeg', 0.82));
+    return new Promise(r => c.toBlob(r, 'image/jpeg', q));
   }
   const photoSeg = on => isAdmin() ? `<div class="seg" style="margin-bottom:12px"><button class="${on === 'take' ? 'on' : ''}" onclick="location.hash='#/photos'">${t('Take photos')}</button><button class="${on === 'report' ? 'on' : ''}" onclick="location.hash='#/reportphotos'">${t('Report photos')}</button></div>` : '';
   async function renderPhotos() {
@@ -1291,7 +1294,8 @@
         $('#pup').disabled = $('#pclr').disabled = true; let n = 0;
         for (const [i, f] of P.entries()) {
           $('#pst').textContent = t('Uploading {a} of {b}…', { a: i + 1, b: P.length });
-          try { const blob = await shrink(f.file); await api.uploadPhoto(S.project.id, blob, { area, caption: caption || null, taken_on: today(), purpose: U.purpose, item }); n++; f.done = true; } catch (err) { toast(err.message, true); }
+          // site photo: 2560 px high quality (kept in the archive) + a small preview for the lists
+          try { const blob = await shrink(f.file, 2560, 0.9), thumb = await shrink(f.file, 480, 0.75); await api.uploadPhoto(S.project.id, blob, { area, caption: caption || null, taken_on: today(), purpose: U.purpose, item }, thumb); n++; f.done = true; } catch (err) { toast(err.message, true); }
         }
         const left = P.filter(f => !f.done); P.filter(f => f.done).forEach(f => URL.revokeObjectURL(f.url)); U.pending = left;
         if (n) { toast(t('{n} photo(s) uploaded', { n })); U.cap = ''; }

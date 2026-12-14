@@ -147,6 +147,9 @@
     'Pending': 'معلقة',
     'No payment certified or received yet in this report.': 'لا توجد دفعات معتمدة أو مستلمة في هذا التقرير.',
     'Work done = earned value at BOQ rates (P6 % complete × baseline BOQ cost), from the Progress Dashboard. Progress % itself is by physical weightage.': 'الأعمال المنجزة = القيمة المكتسبة بأسعار جدول الكميات (نسبة الإنجاز في P6 × تكلفة الأساس)، من لوحة التقدّم. نسبة الإنجاز نفسها حسب الوزن الفعلي (PW).',
+    // v1.5.3 – wording that cannot be confused with P6 Late Start / Late Finish
+    'Start overdue': 'البدء متأخر عن المخطط', 'Finish overdue': 'الإنهاء متأخر عن المخطط', 'Overdue against plan – a remark is required.': 'متأخر عن المخطط – الملاحظة مطلوبة.',
+    'This activity is overdue against plan – add a remark (reason / constraint).': 'هذا النشاط متأخر عن المخطط – أضف ملاحظة (السبب / العائق).',
     // v1.5 – engineering, procurement, delivery notes
     'Remove all selected photos?': 'إزالة كل الصور المختارة؟', 'Clear selection': 'مسح الاختيار',
     'Add more photos': 'إضافة صور أخرى', 'Check them below, then tap Upload': 'راجعها بالأسفل ثم اضغط رفع', 'Remove': 'إزالة', 'Clear': 'مسح', 'Upload {n} photo(s)': 'رفع {n} صورة', 'Uploading {a} of {b}…': 'جارٍ رفع {a} من {b}…',

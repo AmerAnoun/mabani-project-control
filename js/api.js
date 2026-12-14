@@ -15,6 +15,7 @@
   };
 
   // ---------------------------------------------------------------- LIVE
+  const thumbOf = p => String(p).replace(/\.jpg$/i, '-t.jpg');
   function LiveApi() {
     const sb = window.supabase.createClient(CFG.url, CFG.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
     const chk = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
@@ -70,25 +71,29 @@
         if (manpower.length) chk(await sb.from('daily_manpower').upsert(manpower.map(r => ({ project_id: pid, day, ...r })), { onConflict: 'project_id,day,resource_code' }));
         if (equipment.length) chk(await sb.from('daily_equipment').upsert(equipment.map(r => ({ project_id: pid, day, ...r })), { onConflict: 'project_id,day,resource_code' }));
       },
+      // each photo: <name>.jpg (2560 px, for archive / enlarge) + <name>-t.jpg (small preview for lists); older photos have no preview
+      async signPhotos(rows) {
+        for (let i = 0; i < rows.length; i += 50) {
+          const part = rows.slice(i, i + 50);
+          const full = chk(await sb.storage.from('site-photos').createSignedUrls(part.map(r => r.file_path), 3600));
+          const th = (await sb.storage.from('site-photos').createSignedUrls(part.map(r => thumbOf(r.file_path)), 3600)).data || [];
+          part.forEach((r, k) => { r.full_url = full[k]?.signedUrl; r.url = (th[k] && !th[k].error && th[k].signedUrl) || r.full_url; });
+        }
+        return rows;
+      },
       async photos(pid) {
         const rows = chk(await sb.from('photos').select('*').eq('project_id', pid).eq('archived', false).order('entered_at', { ascending: false }).limit(60));
-        if (!rows.length) return rows;
-        const urls = chk(await sb.storage.from('site-photos').createSignedUrls(rows.map(r => r.file_path), 3600));
-        return rows.map((r, i) => ({ ...r, url: urls[i]?.signedUrl }));
+        return this.signPhotos(rows);
       },
       async photosAll(pid) {
         const rows = chk(await sb.from('photos').select('*').eq('project_id', pid).eq('archived', false).order('taken_on', { ascending: false }).order('entered_at', { ascending: false }));
-        for (let i = 0; i < rows.length; i += 100) {
-          const urls = chk(await sb.storage.from('site-photos').createSignedUrls(rows.slice(i, i + 100).map(r => r.file_path), 3600));
-          urls.forEach((u, k) => rows[i + k].url = u?.signedUrl);
-        }
-        return rows;
+        return this.signPhotos(rows);
       },
       async photoBlob(path) { const r = await sb.storage.from('site-photos').download(path); if (r.error) throw new Error(r.error.message); return r.data; },
       async archivePhotos(rows) {
         for (let i = 0; i < rows.length; i += 100) {
           const part = rows.slice(i, i + 100);
-          const rm = await sb.storage.from('site-photos').remove(part.map(r => r.file_path)); if (rm.error) throw new Error(rm.error.message);
+          const rm = await sb.storage.from('site-photos').remove(part.flatMap(r => [r.file_path, thumbOf(r.file_path)])); if (rm.error) throw new Error(rm.error.message);
           chk(await sb.from('photos').update({ archived: true }).in('id', part.map(r => r.id)));
         }
       },
@@ -127,9 +132,10 @@
         return chk(await sb.from('delivery_notes').insert({ project_id: pid, file_path: path, ...meta }).select().single());
       },
       async fileUrl(bucket, path) { const r = await sb.storage.from(bucket).createSignedUrl(path, 900); if (r.error) throw new Error(r.error.message); return r.data.signedUrl; },
-      async uploadPhoto(pid, blob, meta) {
+      async uploadPhoto(pid, blob, meta, thumb) {
         const path = `${pid}/${meta.taken_on}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`;
         chk(await sb.storage.from('site-photos').upload(path, blob, { contentType: 'image/jpeg' }));
+        if (thumb) await sb.storage.from('site-photos').upload(thumbOf(path), thumb, { contentType: 'image/jpeg' });   // preview is optional
         return chk(await sb.from('photos').insert({ project_id: pid, file_path: path, ...meta }).select().single());
       },
       // ---- administrator
