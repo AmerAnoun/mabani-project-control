@@ -553,7 +553,7 @@
         if (!setupRow?.data?.baseline?.length) throw new Error(t('The plan set-up is missing. Publish the dashboard workbook once (Programme (P6) page).'));
         if (!exp) throw new Error(t('Load the P6 update export in Programme (P6) first.'));
         const text = new TextDecoder('latin1').decode(exp.bytes), prog = window.DashCalc.progressFromXER(window.XER, text);
-        Object.assign(IS, { pid, setup: setupRow.data, exp, text, prog, reps, fin, issues, photos, dd: prog.dataDate, type: 'Weekly', pick: null, look: null, sel: null, caps: null, built: null });
+        Object.assign(IS, { pid, setup: setupRow.data, exp, text, prog, reps, fin, issues, photos: photos.filter(p => purposeOf(p) === 'progress'), dd: prog.dataDate, type: 'Weekly', pick: null, look: null, sel: null, caps: null, built: null });
       } catch (err) { shell('Issue the report', `<div class="card">${esc(err.message)}</div>`, { back: true }); IS.pid = null; return; }
     }
     const weekly = IS.type === 'Weekly', dd = IS.dd;
@@ -570,7 +570,7 @@
     const open = IS.issues.filter(x => x.status !== 'closed');
     if (!IS.sel) { IS.sel = {}; open.forEach(x => IS.sel[x.id] = x.status === 'active'); }
     if (!IS.look) IS.look = autoLookahead(IS.prog, dd, weekly).join('\n');
-    // photos: one per frame from this period's site photos (area match first, then the latest not used)
+    // photos: one per frame from this period's PROGRESS photos only (not safety / QA-QC / closeout) (area match first, then the latest not used)
     const frames = (S.project.info?.photo_frames || []).slice(0, 6);
     while (frames.length < 6) frames.push({ area: t('Photo') + ' ' + (frames.length + 1), caption: '' });
     const from = weekly ? addDays(dd, -6) : addDays(prevDate, 1);
