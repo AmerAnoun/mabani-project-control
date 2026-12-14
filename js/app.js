@@ -1466,6 +1466,13 @@
     const val = (arr, code, k) => (arr.find(r => r.resource_code === code) || {})[k] || 0;
     const lab = S.res.filter(r => r.kind === 'labour'), eq = S.res.filter(r => r.kind === 'equipment');
     const isFri = new Date(D.day + 'T00:00:00').getDay() === 5;
+    // this report week (Monday – Sunday cut-off): average per working day that has an entry, as used in the reports
+    const dow = new Date(D.day + 'T00:00:00Z').getUTCDay(), wkFrom = addDays(D.day, -((dow + 6) % 7)), wkTo = addDays(wkFrom, 6);
+    const wk = await api.dailyRange(S.project.id, wkFrom, wkTo).catch(() => []);
+    const byDay = {}; wk.forEach(r => { const d = byDay[r.day] = byDay[r.day] || { m: 0, s: 0 }; d.m += +r.mabani || 0; d.s += +r.subcontractor || 0; });
+    const wd = Object.values(byDay).filter(d => d.m + d.s > 0), avg = k => wd.length ? Math.round(wd.reduce((a, d) => a + d[k], 0) / wd.length) : 0;
+    const weekCard = `<div class="card flat" style="margin-bottom:12px"><div class="kvrow"><span>${t('This week')} <span class="small muted" dir="ltr">${fmt(wkFrom)} – ${fmt(wkTo)}</span></span><b>${wd.length ? t('{n} per day', { n: avg('m') + avg('s') }) : '–'}</b></div>
+      ${wd.length ? `<div class="kvrow"><span>${t('Mabani / Subcontractor')}</span><b>${avg('m')} / ${avg('s')}</b></div><div class="small muted">${t('Average of {n} day(s) with manpower entered.', { n: wd.length })}</div>` : `<div class="small muted">${t('No manpower entered this week yet.')}</div>`}</div>`;
     const rowsL = lab.map(r => `<tr><td dir="ltr">${esc(r.name)}</td>
       <td><input class="num" inputmode="numeric" data-c="${esc(r.code)}" data-k="mabani" value="${val(src.manpower, r.code, 'mabani')}"></td>
       <td><input class="num" inputmode="numeric" data-c="${esc(r.code)}" data-k="subcontractor" value="${val(src.manpower, r.code, 'subcontractor')}"></td>
@@ -1474,6 +1481,7 @@
     const note = isFri ? t('Friday – non-working day on the site calendar') : prev ? t('Pre-filled from {d} – check and save', { d: fmt(prev.day) }) : (cur.manpower.length ? `<span class="badge ok">${t('Saved')}</span>` : '');
     shell('Daily manpower & equipment', `
       <div class="two" style="margin-bottom:12px"><input class="input" type="date" id="day" value="${D.day}" max="${today()}"><div class="small muted" style="align-self:center">${note}</div></div>
+      ${weekCard}
       <div class="seg"><button data-tab="labour" class="${D.tab === 'labour' ? 'on' : ''}">${t('Manpower')}</button><button data-tab="equip" class="${D.tab === 'equip' ? 'on' : ''}">${t('Equipment')}</button></div>
       <div id="tl" class="${D.tab === 'labour' ? '' : 'hidden'}"><table class="grid-table"><thead><tr><th>${t('Trade')}</th><th>${t('Mabani')}</th><th>${t('Sub')}</th><th>${t('Total')}</th></tr></thead>
         <tbody>${rowsL}<tr class="total"><td>${t('Total')}</td><td id="tm"></td><td id="ts"></td><td id="tt"></td></tr></tbody></table></div>

@@ -150,6 +150,7 @@
     'Not in the baseline (N/A)': 'غير موجود في البرنامج الأساسي (N/A)', '(type the P6 IDs, or N/A if the item is not in the baseline)': '(اكتب أرقام أنشطة P6، أو N/A إذا لم يكن البند في البرنامج الأساسي)',
     'Download the latest log': 'تنزيل آخر سجل',
     '{s} submittals · {r} log rows – rows with the same reference are one submittal (e.g. several drawings in one submission).': '{s} تقديمات · {r} صف في السجل – الصفوف بنفس المرجع تقديم واحد (مثل عدة مخططات في تقديم واحد).',
+    'This week': 'هذا الأسبوع', '{n} per day': '{n} يومياً', 'Mabani / Subcontractor': 'مباني / مقاول باطن', 'Average of {n} day(s) with manpower entered.': 'متوسط {n} يوم تم إدخال العمالة فيها.', 'No manpower entered this week yet.': 'لم تُدخل عمالة هذا الأسبوع بعد.',
     // v1.7 – review & approve
     'Created {d}': 'أُنشئ {d}', 'Create again': 'إنشاء مرة أخرى', 'Create again rebuilds the file for an approved period from its approved values, with the latest version of the app – nothing is approved again.': 'إعادة الإنشاء تبني ملف الفترة المعتمدة من قيمها المعتمدة بأحدث إصدار من التطبيق – دون اعتماد جديد.',
     'The P6 export this period was written into is not kept – load it in Programme (P6) first.': 'تصدير P6 الذي كُتبت فيه هذه الفترة غير محفوظ – حمّله في البرنامج (P6) أولاً.', '{f} created ({n} activities)': 'تم إنشاء {f} ({n} نشاط)',
