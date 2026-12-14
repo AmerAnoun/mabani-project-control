@@ -1,14 +1,21 @@
-/* Offline shell: the app opens without signal; data needs a connection. */
-const CACHE = 'pc-shell-v2.6.6';
-const SHELL = ['./', 'index.html', 'css/app.css', 'js/config.js', 'js/vendor/supabase.js', 'js/i18n.js', 'js/xer.js', 'js/dashlog.js', 'js/finance.js', 'js/api.js', 'js/app.js', 'js/xlsxmedia.js', 'js/hsereport.js', 'js/sublog.js', 'js/rules.js', 'js/dashcalc.js', 'js/dashxlsx.js', 'js/dashpage.js', 'js/registers.js', 'js/deckfill.js', 'js/deckreports.js',
+/* Offline shell: the app opens without signal (and within 2.5 s on a weak signal); data needs a connection. */
+const CACHE = 'pc-shell-v2.7.0';
+const SHELL = ['./', 'index.html', 'css/app.css', 'js/config.js', 'js/vendor/supabase.js', 'js/i18n.js', 'js/xer.js', 'js/dashlog.js', 'js/finance.js', 'js/api.js', 'js/app.js', 'js/xlsxmedia.js', 'js/hsereport.js', 'js/sublog.js', 'js/rules.js', 'js/dashcalc.js', 'js/dashxlsx.js', 'js/dashpage.js', 'js/registers.js', 'js/deckfill.js', 'js/deckreports.js', 'js/backup.js',
   'fonts/Cairo.ttf', 'img/logo-light.svg', 'img/logo-dark.svg', 'img/chevrons.svg', 'img/icon-192.png', 'img/icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;   // never cache data calls
-  // always ask the server for the latest file (no 10-minute browser cache after an upload); falls back to the saved copy offline
-  e.respondWith(fetch(u.href, { cache: 'no-cache', credentials: 'same-origin' }).then(r => { const c = r.clone(); caches.open(CACHE).then(x => x.put(e.request, c)); return r; }).catch(() => caches.match(e.request)));
+  // ask the server for the latest file (no 10-minute browser cache after an upload); on a weak signal the saved copy is used after 2.5 s
+  // and the download carries on in the background for the next time; offline the saved copy is used straight away
+  const net = fetch(u.href, { cache: 'no-cache', credentials: 'same-origin' }).then(r => { if (r.ok) { const c = r.clone(); caches.open(CACHE).then(x => x.put(e.request, c)); } return r; });
+  e.respondWith(caches.match(e.request).then(saved => {
+    if (!saved) return net;
+    const slow = new Promise(ok => setTimeout(() => ok(saved), 2500));
+    return Promise.race([net.catch(() => saved), slow]);
+  }));
+  e.waitUntil(net.catch(() => {}));
 });
 
 /* v2.2 – phone notifications */
