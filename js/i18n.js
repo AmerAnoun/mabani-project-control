@@ -448,7 +448,19 @@
     'Planned this period': 'المخطط لهذه الفترة',
     'Actual this period': 'الفعلي لهذه الفترة',
     'Earned value (AED)': 'القيمة المكتسبة (درهم)',
-    'Manpower actual': 'العمالة الفعلية'
+    'Manpower actual': 'العمالة الفعلية',
+    'Dashboard workbook for the next report': 'ملف اللوحة للتقرير القادم',
+    'The app fills the last issued dashboard with the latest P6 export (same as macro "0. Import P6"), the data date and this week’s manpower from Daily. All formulas and macros stay as they are. Open it in Excel, then: photos, issues, "Save to log", "Export PDF", and upload it below.': 'يملأ التطبيق آخر لوحة صادرة بآخر ملف P6 (مثل ماكرو "0. Import P6") وتاريخ البيانات وعمالة هذا الأسبوع من اليومية. تبقى كل المعادلات والماكرو كما هي. افتحه في Excel ثم: الصور، الملاحظات، "Save to log"، "Export PDF"، وارفعه بالأسفل.',
+    'Prepare the dashboard workbook': 'تجهيز ملف اللوحة',
+    'Load the P6 update export above first.': 'حمّل ملف تحديث P6 بالأعلى أولاً.',
+    'Upload the issued dashboard workbook once below; it becomes the template.': 'ارفع ملف اللوحة الصادر مرة واحدة بالأسفل ليصبح القالب.',
+    'P6 export': 'ملف P6',
+    'Template': 'القالب',
+    'Manpower this week': 'عمالة هذا الأسبوع',
+    '{n} per day ({d} days in Daily)': '{n} يومياً ({d} أيام في اليومية)',
+    'none entered in Daily – type it in Excel': 'لم تُدخل في اليومية – اكتبها في Excel',
+    'The P6 export is not newer than the last issued report.': 'ملف P6 ليس أحدث من آخر تقرير صادر.',
+    '{n} activities imported ({c} complete, {p} in progress)': 'تم استيراد {n} نشاط ({c} مكتمل، {p} قيد التنفيذ)'
   };
   let lang = 'en';
   function t(s, v) { let out = (lang === 'ar' && AR[s]) || s; if (v) for (const k in v) out = out.split('{' + k + '}').join(v[k]); return out; }

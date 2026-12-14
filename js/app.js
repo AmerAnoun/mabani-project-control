@@ -476,6 +476,46 @@
     }
   }
 
+  // ------------------------------------------------------------ the filled dashboard workbook (replaces macro "0. Import P6" + typing the data date and manpower)
+  async function loadScriptOnce(src, test, integrity) { if (!test()) await new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = src; if (integrity) { sc.integrity = integrity; sc.crossOrigin = 'anonymous'; } sc.onload = ok; sc.onerror = () => no(new Error('Could not load ' + src)); document.head.appendChild(sc); }); }
+  // JSZip 3.10.1 (MIT) from jsDelivr, pinned by its SHA-384 – the browser refuses any other file
+  const JSZIP = ['https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js', 'sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG'];
+  async function weekManpower(dd) {
+    const rows = await api.dailyRange(S.project.id, addDays(dd, -6), dd).catch(() => []);
+    const per = {}; rows.forEach(r => { per[r.day] = (per[r.day] || 0) + (r.mabani || 0) + (r.subcontractor || 0); });
+    const worked = Object.values(per).filter(v => v > 0);   // days saved with zero (site closed) are not counted
+    return worked.length ? { avg: Math.round(worked.reduce((a, b) => a + b, 0) / worked.length * 10) / 10, days: worked.length } : null;
+  }
+  async function prepDashWorkbook() {
+    const st = $('#dwst'), go = $('#dwgo'); if (!st) return;
+    try {
+      const [exp, reps] = await Promise.all([api.latestP6Export(S.project.id), api.reports(S.project.id)]);
+      const tpl = reps.filter(r => r.xlsm_path).sort((a, b) => b.data_date.localeCompare(a.data_date))[0];
+      if (!exp) { st.textContent = t('Load the P6 update export above first.'); return; }
+      if (!tpl) { st.textContent = t('Upload the issued dashboard workbook once below; it becomes the template.'); return; }
+      const text = new TextDecoder('latin1').decode(exp.bytes);
+      const prog = window.DashCalc.progressFromXER(window.XER, text);
+      const dd = prog.dataDate;
+      const mp = await weekManpower(dd);
+      const newer = dd > tpl.data_date;
+      st.innerHTML = `${t('P6 export')}: <b dir="ltr">${t('data date')} ${fmt(dd)}</b> · ${prog.count} ${t('activities')}<br>${t('Template')}: <b>${esc(tpl.report_type)} ${String(tpl.report_no ?? '').padStart(2, '0')}</b> (${fmt(tpl.data_date)})<br>${t('Manpower this week')}: <b>${mp ? t('{n} per day ({d} days in Daily)', { n: mp.avg, d: mp.days }) : t('none entered in Daily – type it in Excel')}</b>${newer ? '' : `<br><span class="bad">${t('The P6 export is not newer than the last issued report.')}</span>`}`;
+      go.disabled = false;
+      go.onclick = async () => {
+        go.disabled = true; go.textContent = t('Preparing…');
+        try {
+          await loadScriptOnce(JSZIP[0], () => window.JSZip, JSZIP[1]);
+          const tb = await api.fileBlob('reports', tpl.xlsm_path);
+          const stamp = new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', year: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dubai' });
+          const r = await window.DashXlsx.fill(window.JSZip, window.XER, await tb.arrayBuffer(), text, { dataDate: dd, manpower: mp ? mp.avg : null, fileName: exp.name, stamp });
+          const name = `${S.project.code} - Progress Dashboard - data date ${fmt(dd).replace(/[\u2066\u2069]/g, '')}.xlsm`;
+          const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([r.bytes], { type: 'application/vnd.ms-excel.sheet.macroEnabled.12' })); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+          toast(t('{n} activities imported ({c} complete, {p} in progress)', { n: r.activities, c: r.done, p: r.active }));
+        } catch (err) { toast(err.message, true); }
+        go.disabled = false; go.textContent = t('Prepare the dashboard workbook');
+      };
+    } catch (err) { st.textContent = err.message; }
+  }
+
   // ------------------------------------------------------------ the app's own dashboard calculation, checked against Excel
   async function dashSetupFor(pick, reps) {
     const have = await api.dashSetup(S.project.id).catch(() => null);
@@ -1926,11 +1966,14 @@
       <label class="drop" for="xf">${I.upload}<div><b>${t('Choose XER file')}</b></div><div class="small muted" id="xhint"></div></label>
       <input type="file" id="xf" accept=".xer" class="hidden"></div><div id="xr"></div>
       <div id="dashbox"><div class="section-h" style="margin-top:22px"><h2>${t('Issued reports – separate from P6')}</h2></div>
+      <div class="card"><h2 style="margin-top:0">${t('Dashboard workbook for the next report')}</h2><p class="small muted" style="margin-top:0">${t('The app fills the last issued dashboard with the latest P6 export (same as macro "0. Import P6"), the data date and this week’s manpower from Daily. All formulas and macros stay as they are. Open it in Excel, then: photos, issues, "Save to log", "Export PDF", and upload it below.')}</p>
+      <div id="dwst" class="small muted">${t('Loading…')}</div><button class="btn block" id="dwgo" style="margin-top:10px" disabled>${t('Prepare the dashboard workbook')}</button></div>
       <div class="card"><h2 style="margin-top:0">${t('Overview – issued reports')}</h2><p class="small muted" style="margin-top:0">${t('Upload the Progress Dashboard workbook after "Save to log". Every row of its Log sheet becomes an issued report in the app (existing dates are updated).')}</p>
       <label class="drop" for="df">${I.upload}<div><b>${t('Choose Progress Dashboard (.xlsm)')}</b></div><div class="small muted">P241 - Al Sader Mosque - Progress Dashboard.xlsm</div></label>
       <input type="file" id="df" accept=".xlsm,.xlsx" class="hidden">
       <label class="drop" for="dpf" style="margin-top:8px;padding:10px">${I.upload}<div class="small"><b id="dpfn">${t('Issued PDF of the latest report (optional)')}</b></div></label><input type="file" id="dpf" accept=".pdf" class="hidden">
       <div id="dr"></div></div></div>`, { back: true });
+    prepDashWorkbook();
     let issuedPdf = null; $('#dpf').onchange = e => { issuedPdf = e.target.files[0] || null; $('#dpfn').textContent = issuedPdf ? issuedPdf.name : t('Issued PDF of the latest report (optional)'); };
     $('#df').onchange = async e => {
       const file = e.target.files[0]; if (!file) return;
@@ -2000,7 +2043,7 @@
           <button class="btn block" id="load" style="margin-top:16px">${t('Load P6 update')}</button><p class="small muted" id="step"></p></div>`;
         $('#load').onclick = async () => {
           $('#load').disabled = true;
-          try { const r = await api.importProgramme(S.project.id, prog, s2 => $('#step').textContent = s2 + '…', 'update'); await api.saveP6Export(S.project.id, file, prog.dataDate); RV.pid = null; RV.xer = null; $('#step').textContent = t('{n} activities updated.', { n: r.updated }) + ' ' + t('The file is kept for Review & approve.'); S.acts = null; toast(t('P6 update loaded')); }
+          try { const r = await api.importProgramme(S.project.id, prog, s2 => $('#step').textContent = s2 + '…', 'update'); await api.saveP6Export(S.project.id, file, prog.dataDate); RV.pid = null; RV.xer = null; prepDashWorkbook(); $('#step').textContent = t('{n} activities updated.', { n: r.updated }) + ' ' + t('The file is kept for Review & approve.'); S.acts = null; toast(t('P6 update loaded')); }
           catch (err) { toast(err.message, true); $('#load').disabled = false; }
         };
         return;
