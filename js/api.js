@@ -169,6 +169,9 @@
       },
       async p6Files(pid) { return chk(await sb.from('reports').select('*, periods(kind, number, cutoff)').eq('project_id', pid).eq('kind', 'P6 update file').order('issued_at', { ascending: false })); },
       async feed(pid) { return chk(await sb.from('activity_feed').select('*').eq('project_id', pid).order('updated_at', { ascending: false }).limit(80)); },
+      async pushKey() { const r = await sb.rpc('push_public_key'); if (r.error) throw r.error; return r.data; },
+      async savePushSub(sub) { const j = sub.toJSON(); chk(await sb.from('push_subscriptions').upsert({ endpoint: j.endpoint, keys: j.keys }, { onConflict: 'endpoint' })); },
+      async deletePushSub(endpoint) { chk(await sb.from('push_subscriptions').delete().eq('endpoint', endpoint)); },
       async feedUnread(pid, since, me) {
         const r = await sb.from('activity_feed').select('id', { count: 'exact', head: true }).eq('project_id', pid).gt('updated_at', since).or(`actor.is.null,actor.neq.${me}`);
         if (r.error) throw r.error; return r.count || 0;

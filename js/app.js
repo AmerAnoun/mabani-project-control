@@ -166,6 +166,7 @@
       + `<p class="small muted" style="margin-top:12px">${t('Shows the latest 80 updates in this project. Your own updates are not counted on the bell.')}</p>`
       : `<div class="card">${t('No activity yet.')}</div>`;
     $$('[data-go]').forEach(el => el.onclick = () => { location.hash = el.dataset.go; });
+    if (!(await currentSub().catch(() => null))) $('main').insertAdjacentHTML('afterbegin', `<div class="card" style="display:flex;gap:10px;align-items:center;margin-bottom:12px"><div style="flex:1" class="small">${t('Get these updates as alerts on this phone, even when the app is closed.')}</div><button class="btn" style="flex:none" onclick="location.hash='#/settings'">${t('Turn on')}</button></div>`);
   }
   function projectSwitcher() {
     sheet(`<h2>${t('My projects')}</h2><div class="list" style="margin-top:12px">${S.projects.map(p => `
@@ -1720,17 +1721,54 @@
     $('#cpw').onclick = () => { const [html, bind] = passwordForm('Change password', null, () => document.querySelector('.sheet-bg')?.remove()); sheet(html, el => bind(el)); };
     $('#so').onclick = async () => { await api.signOut(); S.me = null; location.hash = ''; boot(); };
   }
-  function renderSettings() {
+  // ---------------------------------------------------------- phone notifications (Web Push)
+  const b64u = k => { const p = '='.repeat((4 - k.length % 4) % 4); const r = atob((k + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(r, c => c.charCodeAt(0)); };
+  const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  async function currentSub() { if (!pushSupported()) return null; const r = await navigator.serviceWorker.getRegistration(); return r ? r.pushManager.getSubscription() : null; }
+  async function enablePush() {
+    if (!pushSupported()) throw new Error(isIOS() && !standalone() ? t('On iPhone, first add the app to the Home Screen (Share › Add to Home Screen), open it from there, then turn this on.') : t('This browser does not support notifications.'));
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') throw new Error(t('Notifications are blocked for this app. Allow them in the phone or browser settings, then try again.'));
+    const key = await api.pushKey(); if (!key) throw new Error(t('Notifications are not set up on the server yet.'));
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (sub && sub.options && sub.options.applicationServerKey) { const a = new Uint8Array(sub.options.applicationServerKey), b = b64u(key); if (a.length !== b.length || a.some((x, i) => x !== b[i])) { await sub.unsubscribe(); sub = null; } }
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(key) });
+    await api.savePushSub(sub);
+  }
+  async function disablePush() { const sub = await currentSub(); if (sub) { await api.deletePushSub(sub.endpoint).catch(() => {}); await sub.unsubscribe().catch(() => {}); } }
+
+  async function renderSettings() {
     const st = S.me.settings || {};
+    const sub = await currentSub().catch(() => null);
+    const on = !!sub && Notification.permission === 'granted';
+    const note = !pushSupported() ? (isIOS() && !standalone() ? t('On iPhone, first add the app to the Home Screen (Share › Add to Home Screen), open it from there, then turn this on.') : t('This browser does not support notifications.'))
+      : Notification.permission === 'denied' ? t('Notifications are blocked for this app. Allow them in the phone or browser settings, then try again.') : '';
     shell('Settings', `
       <div class="card">
-        <label class="switch-row"><div><b>${t('Notifications on this device')}</b><div class="small muted">${t('Reminders for your entries and cut-off days.')}</div></div><input type="checkbox" id="s1" ${st.push !== false ? 'checked' : ''}></label>
-        ${can('daily') ? `<div class="field" style="margin-top:12px"><label>${t('Daily reminder time')}</label><input class="input" type="time" id="s2" value="${st.reminder_time || '17:00'}"></div>` : ''}
-        <label class="switch-row"><div><b>${t('Email notifications')}</b><div class="small muted">${t('Weekly summary and report issue notices.')}</div></div><input type="checkbox" id="s3" ${st.email ? 'checked' : ''}></label>
-      </div><button class="btn block" id="ss">${t('Save')}</button>`, { back: true });
+        <label class="switch-row"><div><b>${t('Notifications on this device')}</b><div class="small muted">${t('An alert on this phone or computer when someone updates the project, even when the app is closed.')}</div></div><input type="checkbox" id="s1" ${on ? 'checked' : ''}></label>
+        ${note ? `<div class="warnline" style="margin-top:8px">${note}</div>` : ''}
+        <div class="field" style="margin-top:12px"><label>${t('Send me')}</label><select class="input" id="s4">
+          <option value="all" ${st.push_scope !== 'key' ? 'selected' : ''}>${t('All project updates')}</option>
+          <option value="key" ${st.push_scope === 'key' ? 'selected' : ''}>${t('Reports, approvals, logs and finance only')}</option></select></div>
+        <p class="small muted" style="margin:8px 0 0">${t('Turn this on separately on each phone or computer you use. Your own updates do not send you an alert.')}</p>
+      </div>
+      <button class="btn block" id="ss">${t('Save')}</button>
+      ${on ? `<button class="btn ghost block" id="tst" style="margin-top:10px">${t('Send a test alert to this device')}</button>` : ''}`, { back: true });
     $('#ss').onclick = async () => {
-      const settings = { ...st, push: $('#s1').checked, email: $('#s3').checked, ...($('#s2') ? { reminder_time: $('#s2').value } : {}) };
-      try { await api.updateMe({ settings }); S.me.settings = settings; toast(t('Settings saved')); } catch (err) { toast(err.message, true); }
+      const btn = $('#ss'); btn.disabled = true;
+      try {
+        const want = $('#s1').checked;
+        if (want && !on) await enablePush(); else if (!want && on) await disablePush();
+        const settings = { ...st, push: want, push_scope: $('#s4').value };
+        await api.updateMe({ settings }); S.me.settings = settings; toast(t('Settings saved')); renderSettings();
+      } catch (err) { toast(err.message, true); btn.disabled = false; }
+    };
+    if ($('#tst')) $('#tst').onclick = async () => {
+      const reg = await navigator.serviceWorker.ready;
+      reg.showNotification('MABANI PMCS', { body: t('Notifications are working on this device.'), icon: 'img/icon-192.png' });
     };
   }
 

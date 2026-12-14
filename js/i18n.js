@@ -416,7 +416,20 @@
     'Today': 'اليوم',
     'Yesterday': 'أمس',
     'No activity yet.': 'لا يوجد نشاط بعد.',
-    'Shows the latest 80 updates in this project. Your own updates are not counted on the bell.': 'يعرض آخر 80 تحديثاً في هذا المشروع. تحديثاتك لا تُحسب في عدّاد الجرس.'
+    'Shows the latest 80 updates in this project. Your own updates are not counted on the bell.': 'يعرض آخر 80 تحديثاً في هذا المشروع. تحديثاتك لا تُحسب في عدّاد الجرس.',
+    'An alert on this phone or computer when someone updates the project, even when the app is closed.': 'تنبيه على هذا الهاتف أو الحاسوب عند أي تحديث في المشروع، حتى لو كان التطبيق مغلقاً.',
+    'Send me': 'أرسل لي',
+    'All project updates': 'كل تحديثات المشروع',
+    'Reports, approvals, logs and finance only': 'التقارير والاعتمادات والسجلات والمالية فقط',
+    'Turn this on separately on each phone or computer you use. Your own updates do not send you an alert.': 'فعّل هذا على كل هاتف أو حاسوب تستخدمه. تحديثاتك أنت لا ترسل لك تنبيهاً.',
+    'Send a test alert to this device': 'أرسل تنبيهاً تجريبياً لهذا الجهاز',
+    'Notifications are working on this device.': 'التنبيهات تعمل على هذا الجهاز.',
+    'On iPhone, first add the app to the Home Screen (Share › Add to Home Screen), open it from there, then turn this on.': 'على الآيفون: أضف التطبيق أولاً إلى الشاشة الرئيسية (مشاركة › إضافة إلى الشاشة الرئيسية)، وافتحه من هناك، ثم فعّل هذا الخيار.',
+    'This browser does not support notifications.': 'هذا المتصفح لا يدعم التنبيهات.',
+    'Notifications are blocked for this app. Allow them in the phone or browser settings, then try again.': 'التنبيهات محظورة لهذا التطبيق. اسمح بها من إعدادات الهاتف أو المتصفح ثم حاول مرة أخرى.',
+    'Notifications are not set up on the server yet.': 'التنبيهات غير مفعّلة على الخادم بعد.',
+    'Get these updates as alerts on this phone, even when the app is closed.': 'استلم هذه التحديثات كتنبيهات على هذا الهاتف، حتى لو كان التطبيق مغلقاً.',
+    'Turn on': 'تفعيل'
   };
   let lang = 'en';
   function t(s, v) { let out = (lang === 'ar' && AR[s]) || s; if (v) for (const k in v) out = out.split('{' + k + '}').join(v[k]); return out; }
