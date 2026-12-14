@@ -701,12 +701,16 @@
         if (!parsed.as_at) throw new Error(t('The status date ("Status as at") was not found in the file.'));
         const links = await api.docLinks(S.project.id); const lk = SubLog.link(parsed.items, links);
         const sm = SubLog.summary(parsed.items, parsed.as_at);
-        const p6logs = new Set(links.map(l => l.log_name)); const unl = lk.unmatched.filter(i => p6logs.has(i.log_name));
+        const p6logs = new Set(links.map(l => l.log_name)); const unl = lk.unmatched.filter(i => p6logs.has(i.log_name) || i.log_sub_id === null);
+        const known = new Set((await api.activities(S.project.id)).map(a => a.activity_id)), badIds = [];
+        parsed.items.forEach(i => [i.log_sub_id, i.log_app_id].forEach(x => { if (x && !known.has(x)) badIds.push({ log_name: i.log_name, sn: i.sn, id: x }); }));
+        parsed.procurement.forEach(r => [r.po_activity_id, r.fab_activity_id, r.del_activity_id].forEach(x => { if (x && !known.has(x)) badIds.push({ log_name: 'Procurement Log', sn: r.sn, id: x }); }));
         const older = up?.log_date && parsed.as_at < up.log_date, same = up?.log_date === parsed.as_at;
         $('#sr').innerHTML = `<div class="card flat" style="margin-top:10px">
           <div class="kvrow"><span>${t('Status as at')}</span><b>${fmt(parsed.as_at)}</b></div>
           <div class="kvrow"><span>${t('Submittals')}</span><b>${sm.total} · ${t('approved')} ${sm.approved} · ${t('under review')} ${sm.review}</b></div>
-          <div class="kvrow"><span>${t('Linked to P6')}</span><b>${lk.linked}</b></div>
+          <div class="kvrow"><span>${t('Linked to P6')}</span><b>${lk.linked}${lk.fromLog ? ' · ' + t('{n} by the log’s activity IDs', { n: lk.fromLog }) : ''}</b></div>
+          ${badIds.length ? `<div class="warnline">${t('{n} activity ID(s) in the log are not in P6 – check the spelling:', { n: badIds.length })}<br>${badIds.slice(0, 8).map(x => esc(x.log_name.replace(' Log', '') + ' #' + x.sn + ': ' + x.id)).join('<br>')}</div>` : ''}
           <div class="kvrow"><span>${t('Procurement items')}</span><b>${parsed.procurement.length}${parsed.long_lead.length ? ' · ' + t('long lead {n}', { n: parsed.long_lead.length }) : ''}</b></div>
           ${older ? `<div class="warnline">${t('This file is older than the last upload ({d}). It cannot replace it.', { d: fmt(up.log_date) })}</div>` : ''}
           ${same ? `<div class="warnline">${t('A log with the same status date was already uploaded – this one will replace it.')}</div>` : ''}
@@ -728,14 +732,16 @@
     const [items, up, subs, lpos, dns] = await Promise.all([api.procItems(pid), api.subLatest(pid).catch(() => null), api.subItems(pid).catch(() => []), api.lpos(pid).catch(() => []), api.dns(pid).catch(() => [])]);
     const poIds = items.map(i => i.po_activity_id).filter(Boolean);
     const apps = poIds.length ? await api.poApprovals(pid, poIds).catch(() => []) : [];
-    const log = {}; (up?.data?.procurement || []).forEach(r => log[r.sn] = r);
+    const pk = r => [r.po_activity_id, r.fab_activity_id, r.del_activity_id].map(x => x || '').join('|');
+    const log = {}, logById = {}; (up?.data?.procurement || []).forEach(r => { log[r.sn] = r; if (r.po_activity_id || r.del_activity_id) logById[pk(r)] = r; });
+    const logRow = i => logById[pk(i)] || log[i.sn] || {};   // by the log's P6 IDs, else by row number
     const ll = new Set((up?.data?.long_lead || []).map(r => SubLog.norm(r.material)));
     const appStatus = {}; subs.forEach(s => { if (s.app_activity_id && ['A', 'B'].includes(s.status)) appStatus[s.app_activity_id] = s.status; });
     const subByApp = {}; subs.forEach(s => { if (s.app_activity_id) (subByApp[s.app_activity_id] = subByApp[s.app_activity_id] || []).push(s); });
     const firstDn = {}; dns.forEach(d => { if (d.procurement_item_id && (!firstDn[d.procurement_item_id] || d.received_date < firstDn[d.procurement_item_id])) firstDn[d.procurement_item_id] = d.received_date; });
     const now = today();
     const rows = items.map(i => {
-      const L = log[i.sn] || {}, appIds = apps.filter(a => a.activity_id === i.po_activity_id).map(a => a.pred_id);
+      const L = logRow(i), appIds = apps.filter(a => a.activity_id === i.po_activity_id).map(a => a.pred_id);
       const approved = appIds.some(a => appStatus[a]) || (!appIds.length && /material approved/i.test(L.remarks || ''));
       const po = i.po_date || L.actual_po || null, poSrc = i.po_date ? 'app' : L.actual_po ? 'log' : null;
       const del = firstDn[i.id] || L.actual_delivery || null, delSrc = firstDn[i.id] ? 'app' : L.actual_delivery ? 'log' : null;

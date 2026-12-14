@@ -17,6 +17,8 @@
     if (hi < 0) return null;
     const H = rows[hi].map(txt), find = re => H.findIndex(h => re.test(h));
     const iRev0 = find(/^Rev\.?\s*0?0$/i), iRem = find(/^Remarks/i);
+    const iSubId = find(/^Submission Activity ID/i), iAppId = find(/^Approval Activity ID/i);   // P6 IDs kept by Document Control (added 14-Dec-2026)
+    const id = (r, i) => i >= 0 ? (txt(r[i]).toUpperCase() || null) : undefined;
     let iStatus = -1; H.forEach((h, i) => { if (/^Status$/i.test(h) && i > iRev0 + 6) iStatus = i; });
     const col = { ref: find(/Ref\.?\s*No/i), desc: find(/Description/i), cat: 3, extra: 4, supplier: 5, plannedSub: 6, review: 7, plannedApp: 8, requiredFor: 9, requiredBy: 10 };
     let section = '';
@@ -37,7 +39,7 @@
       else if (finalCode === 'C' || finalCode === 'D') state = finalCode;
       else if (last && last.submitted) state = 'UR';
       else if (/under review/i.test(st)) state = 'UR';
-      items.push({ log_name: name, kind: /^(MIR|WIR) Log$/.test(name) ? 'inspection' : 'submittal', sn: +sn, ref: txt(r[col.ref]) || null, description: txt(r[col.desc]), status: state, status_text: st || null, revisions: revs,
+      items.push({ log_name: name, kind: /^(MIR|WIR) Log$/.test(name) ? 'inspection' : 'submittal', log_sub_id: id(r, iSubId), log_app_id: id(r, iAppId), sn: +sn, ref: txt(r[col.ref]) || null, description: txt(r[col.desc]), status: state, status_text: st || null, revisions: revs,
         extra: { section, category: txt(r[col.cat]) || null, detail: txt(r[col.extra]) || null, supplier: txt(r[col.supplier]) || null,
           planned_submission: iso(r[col.plannedSub]), review_days: typeof r[col.review] === 'number' ? r[col.review] : null, planned_approval: iso(r[col.plannedApp]),
           required_for: txt(r[col.requiredFor]) || null, required_by: iso(r[col.requiredBy]), remarks: iRem >= 0 ? txt(r[iRem]) || null : null } });
@@ -49,14 +51,15 @@
     const hi = rows.findIndex(r => r && /^s\s*\/?\s*n$/i.test(txt(r[0])));
     if (hi < 0) return [];
     const H = rows[hi].map(txt), f = re => H.findIndex(h => re.test(h));
-    const c = { disc: f(/^Discipline/i), mat: f(/^Material$/i), lead: f(/^Lead Class/i), leadDays: f(/^Lead Time/i), appr: f(/^Material Approval/i), po: f(/^Latest PO/i), fabS: f(/Fabrication Start/i), fabF: f(/Fabrication Fin/i), del: f(/^Latest Delivery/i), req: f(/^Required on Site/i), inst: f(/^Installation Start/i), works: f(/^Installation Works/i), supp: f(/^Supplier/i), apo: f(/^Actual PO/i), adel: f(/^Actual Delivery/i), mir: f(/^MIR Status/i), rem: f(/^Remarks/i) };
+    const c = { disc: f(/^Discipline/i), mat: f(/^Material$/i), lead: f(/^Lead Class/i), leadDays: f(/^Lead Time/i), appr: f(/^Material Approval/i), po: f(/^Latest PO/i), fabS: f(/Fabrication Start/i), fabF: f(/Fabrication Fin/i), del: f(/^Latest Delivery/i), req: f(/^Required on Site/i), inst: f(/^Installation Start/i), works: f(/^Installation Works/i), supp: f(/^Supplier/i), apo: f(/^Actual PO/i), adel: f(/^Actual Delivery/i), mir: f(/^MIR Status/i), rem: f(/^Remarks/i), poId: f(/^PO Activity ID/i), fabId: f(/^Fabrication Activity ID/i), delId: f(/^Delivery Activity ID/i) };
     const out = [];
     for (const r of rows.slice(hi + 1)) {
       if (!r || !(typeof r[0] === 'number' || /^\d+$/.test(txt(r[0])))) continue;
       const g = k => c[k] >= 0 ? r[c[k]] : null;
       out.push({ sn: +r[0], discipline: txt(g('disc')), material: txt(g('mat')), lead_class: txt(g('lead')) || null, lead_days: typeof g('leadDays') === 'number' ? g('leadDays') : null,
         approval_planned: iso(g('appr')), po_latest: iso(g('po')), fab_start: iso(g('fabS')), fab_finish: iso(g('fabF')), delivery_latest: iso(g('del')), required_on_site: iso(g('req')),
-        installation_start: iso(g('inst')), installation: txt(g('works')) || null, supplier: txt(g('supp')) || null, actual_po: iso(g('apo')), actual_delivery: iso(g('adel')), mir: txt(g('mir')) || null, remarks: txt(g('rem')) || null });
+        installation_start: iso(g('inst')), installation: txt(g('works')) || null, supplier: txt(g('supp')) || null, actual_po: iso(g('apo')), actual_delivery: iso(g('adel')), mir: txt(g('mir')) || null, remarks: txt(g('rem')) || null,
+        po_activity_id: txt(g('poId')).toUpperCase() || null, fab_activity_id: txt(g('fabId')).toUpperCase() || null, del_activity_id: txt(g('delId')).toUpperCase() || null });
     }
     return out;
   }
@@ -75,16 +78,19 @@
   // links submittal rows to P6 by log + S/N (description must agree), otherwise by description
   function link(items, links) {
     const by = {}; links.forEach(l => (by[l.log_name] = by[l.log_name] || []).push(l));
-    let linked = 0; const unmatched = [];
+    let linked = 0, fromLog = 0; const unmatched = [];
     for (const it of items) {
-      const L = by[it.log_name]; if (!L) continue;
+      // 1. the log's own Submission / Approval Activity ID columns
+      if (it.log_sub_id || it.log_app_id) { it.sub_activity_id = it.log_sub_id || null; it.app_activity_id = it.log_app_id || null; linked++; fromLog++; continue; }
+      // 2. otherwise the planner's link list
+      const L = by[it.log_name]; if (!L) { if (it.kind !== 'inspection' && it.log_sub_id === null) unmatched.push(it); continue; }
       const l = L.find(x => x.sn === it.sn && norm(x.description) === norm(it.description)) || L.find(x => x.ref && it.ref && x.ref === it.ref) || L.find(x => norm(x.description) === norm(it.description))
         // same row number in the same log, and the row got its reference since the P6 list was made (description often reworded then)
         || L.find(x => x.sn === it.sn && !x.ref && it.ref && !items.some(o => o !== it && o.log_name === it.log_name && o.sn === it.sn));
       if (l) { it.sub_activity_id = l.sub_activity_id; it.app_activity_id = l.app_activity_id; if (l.sub_activity_id || l.app_activity_id) linked++; else it.no_p6 = true; }
       else unmatched.push(it);
     }
-    return { linked, unmatched };
+    return { linked, fromLog, unmatched };
   }
   // KPIs as on Roma's Engineering Dashboard: submittal logs only (not MIR/WIR), one count per reference
   function summary(items, asAt) {

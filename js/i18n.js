@@ -147,6 +147,8 @@
     'Pending': 'معلقة',
     'No payment certified or received yet in this report.': 'لا توجد دفعات معتمدة أو مستلمة في هذا التقرير.',
     'Work done = earned value at BOQ rates (P6 % complete × baseline BOQ cost), from the Progress Dashboard. Progress % itself is by physical weightage.': 'الأعمال المنجزة = القيمة المكتسبة بأسعار جدول الكميات (نسبة الإنجاز في P6 × تكلفة الأساس)، من لوحة التقدّم. نسبة الإنجاز نفسها حسب الوزن الفعلي (PW).',
+    // v1.6.2 – activity IDs in the log
+    '{n} by the log’s activity IDs': '{n} من أرقام الأنشطة في السجل', '{n} activity ID(s) in the log are not in P6 – check the spelling:': '{n} رقم نشاط في السجل غير موجود في P6 – تحقق من الكتابة:',
     // v1.6 – Create reports section
     'Create reports': 'إعداد التقارير', 'Last issued': 'آخر إصدار', 'Create {n} (cut-off {d})': 'إنشاء {n} (الإغلاق {d})',
     'First time only: issue last week’s final report below. From then on the app creates each new report from the last issued one.': 'للمرة الأولى فقط: أصدر التقرير النهائي للأسبوع الماضي بالأسفل. بعدها ينشئ التطبيق كل تقرير جديد من آخر تقرير صادر.',
