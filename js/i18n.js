@@ -627,6 +627,11 @@
     'Load from Baseline Supporting Data (.xlsx)': 'تحميل من بيانات دعم البرنامج الأساسي (.xlsx)',
     'Open': 'مفتوحة',
     'Payment status – note': 'حالة الدفعات – ملاحظة',
+    'Monthly report – 2 more photos': 'التقرير الشهري – صورتان إضافيتان',
+    'Photos 07 and 08, after the 6 dashboard photos. Proposed from this month’s progress photos – tap to change.': 'الصورتان 07 و 08 بعد صور لوحة المتابعة الست. مقترحة من صور التقدم لهذا الشهر – اضغط للتغيير.',
+    'Tap a photo.': 'اضغط على صورة.',
+    'Choose': 'اختر',
+    'Caption': 'الوصف',
   };
   let lang = 'en';
   function t(s, v) { let out = (lang === 'ar' && AR[s]) || s; if (v) for (const k in v) out = out.split('{' + k + '}').join(v[k]); return out; }

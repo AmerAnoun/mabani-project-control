@@ -675,7 +675,7 @@
         if (!setupRow?.data?.baseline?.length) throw new Error(t('The plan set-up is missing. Publish the dashboard workbook once (Programme (P6) page).'));
         if (!exp) throw new Error(t('Load the P6 update export in Programme (P6) first.'));
         const text = new TextDecoder('latin1').decode(exp.bytes), prog = window.DashCalc.progressFromXER(window.XER, text);
-        Object.assign(IS, { pid, setup: setupRow.data, exp, text, prog, reps, fin, issues, photos: photos.filter(p => purposeOf(p) === 'progress'), dd: prog.dataDate, type: 'Weekly', pick: null, look: null, sel: null, caps: null, built: null });
+        Object.assign(IS, { pid, setup: setupRow.data, exp, text, prog, reps, fin, issues, photos: photos.filter(p => purposeOf(p) === 'progress'), dd: prog.dataDate, type: 'Weekly', pick: null, extra: null, look: null, sel: null, caps: null, built: null });
       } catch (err) { shell('Issue the report', `<div class="card">${esc(err.message)}</div>`, { back: true }); IS.pid = null; return; }
     }
     const weekly = IS.type === 'Weekly', dd = IS.dd;
@@ -729,7 +729,7 @@
       <button class="btn block" id="iss" style="margin-top:14px">${exists ? t('Issue again (replace)') : t('Issue {r}', { r: weekly ? 'WR-' + String(no).padStart(2, '0') : 'MR-' + String(no).padStart(2, '0') })}</button>
       <button class="btn ghost block" id="dry" style="margin-top:8px">${t('Download the PDF only (not issued)')}</button>
       <div class="small muted" id="isst" style="margin-top:8px"></div>`, { back: true });
-    $$('[data-ty]').forEach(b => b.onclick = () => { IS.type = b.dataset.ty; IS.look = null; IS.pick = null; renderIssue(); });
+    $$('[data-ty]').forEach(b => b.onclick = () => { IS.type = b.dataset.ty; IS.look = null; IS.pick = null; IS.extra = null; renderIssue(); });
     $$('[data-is]').forEach(b => b.onchange = () => { IS.sel[b.dataset.is] = b.checked; });
     $('#isa').onclick = async () => { const v = $('#isn').value.trim(); if (!v) return; try { const r = await api.addIssue(pid, v, 'active'); IS.issues.unshift(r); IS.sel[r.id] = true; renderIssue(); } catch (e) { toast(e.message, true); } };
     $('#lk').oninput = e => { IS.look = e.target.value; };
@@ -812,6 +812,17 @@
       const sec = (key, title) => `<div class="small" style="margin:10px 0 4px"><b>${t(title)}</b></div>${P.nar[key].map((x, i) => `<label class="switch-row" style="align-items:flex-start;gap:8px"><input type="checkbox" data-nk="${key}" data-ni="${i}" ${x.on ? 'checked' : ''} style="margin-top:10px">
         <div style="flex:1"><textarea class="input" rows="2" data-nt="${key}" data-ni="${i}">${esc(x.text)}</textarea><div class="small muted">${esc(x.why || t('Added by you'))}</div></div></label>`).join('')}
         <button class="linkbtn" data-nadd="${key}">${t('Add a line')}</button>`;
+      // monthly report: the 6 dashboard photos + 2 more progress photos of the period (proposed, can be changed)
+      if (!weekly && !IS.extra) {
+        const taken = new Set(IS.pick.filter(Boolean)), areas = new Set(IS.pick.map(id => (ph(id)?.area || '').toLowerCase()));
+        const pool = week.filter(p => !taken.has(p.id)).sort((x, y) => (x.taken_on || '').localeCompare(y.taken_on || ''));
+        const half = Math.ceil(pool.length / 2), pickFrom = (arr, not) => arr.find(p => p.id !== not && !areas.has((p.area || '').toLowerCase())) || arr.find(p => p.id !== not);
+        const a = pickFrom(pool.slice(0, half)) || pickFrom(pool), b2 = pickFrom(pool.slice(half), a?.id) || pickFrom(pool, a?.id);
+        IS.extra = [a, b2].map(p => ({ id: p ? p.id : null, cap: p ? (p.caption || p.area || '') : '' }));
+      }
+      const xph = !weekly ? `<div class="card"><b>${t('Monthly report – 2 more photos')}</b><p class="small muted" style="margin:4px 0 8px">${t('Photos 07 and 08, after the 6 dashboard photos. Proposed from this month’s progress photos – tap to change.')}</p>
+        <div class="two">${IS.extra.map((x, i) => { const p = ph(x.id); return `<div><button class="ph-pick" data-xp="${i}" style="width:100%;aspect-ratio:4/3;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#eee;padding:0">${p ? `<img src="${esc(p.url)}" alt="" style="width:100%;height:100%;object-fit:cover">` : t('Choose')}</button>
+          <input class="input" data-xc="${i}" value="${esc(x.cap)}" placeholder="${t('Caption')}" style="margin-top:6px"><div class="small muted">${p ? esc((p.area || '') + ' · ' + fmt(p.taken_on).replace(/[⁦⁩]/g, '')) : ''}</div></div>`; }).join('')}</div></div>` : '';
       const H = [['lti', 'Lost Time Injury'], ['rwc', 'Restricted Work Case'], ['mtc', 'Medical Treatment'], ['fac', 'First Aid Case'], ['nm', 'Near Miss'], ['pd', 'Property Damage'], ['envMinor', 'Environment Minor'], ['envMajor', 'Environment Major']];
       box.innerHTML = `
         ${miss.length ? `<div class="card"><b>${t('Template needed once')}</b><p class="small muted" style="margin:4px 0 8px">${t('Choose the last issued deck. After this, each issued deck becomes the template for the next one.')}</p>
@@ -819,7 +830,7 @@
           `<div class="card flat small">${DECKS.map(([k, l]) => `${t(l)}: ${t('template')} = ${t('report of')} ${fmt(tplFor(k).data_date)}`).join('<br>')}</div>`}
         <div class="card"><b>${t('Narrative – approve or decline each line')}</b>${sec('highlights', 'Reporting period highlights')}${sec('eng', 'Key activities – Engineering')}${sec('con', 'Key activities – Construction')}${sec('pay', 'Payment status – note')}
           <p class="small muted" style="margin:8px 0 0">${t('Material and shop drawing counts are filled from the log (rejected not counted).')}</p></div>
-        <div class="card"><b>${t('HSE this period')}</b><p class="small muted" style="margin:4px 0 8px">${t('Manhours = man-days × 8 from Daily: {h}. Enter incidents if any.', { h: Math.round(P.model.manpower.hours).toLocaleString('en-US') })}</p>
+        ${xph}<div class="card"><b>${t('HSE this period')}</b><p class="small muted" style="margin:4px 0 8px">${t('Manhours = man-days × 8 from Daily: {h}. Enter incidents if any.', { h: Math.round(P.model.manpower.hours).toLocaleString('en-US') })}</p>
           <div class="two">${H.map(([k, l]) => `<div class="field" style="margin:0 0 6px"><label class="small">${t(l)}</label><input class="input num" inputmode="numeric" data-hse="${k}" value="${P.hse[k] || 0}"></div>`).join('')}</div></div>
         <div class="card flat small">${t('Risks')}: ${props.length ? `<b>${t('{n} proposals waiting', { n: props.length })}</b> · ` : ''}<a href="#/issues">${t('Review in Key issues')}</a><br>
           ${t('NOC / permits on the report')}: ${noc.length} (${noc.filter(r => r.overdue).length} ${t('overdue')}) · <a href="#/authorities">${t('Authority Matrix')}</a></div>
@@ -827,6 +838,10 @@
       $$('[data-nk]', box).forEach(c => c.onchange = () => { P.nar[c.dataset.nk][+c.dataset.ni].on = c.checked; });
       $$('[data-nt]', box).forEach(c => c.oninput = () => { P.nar[c.dataset.nt][+c.dataset.ni].text = c.value; });
       $$('[data-nadd]', box).forEach(b => b.onclick = () => { P.nar[b.dataset.nadd].push({ text: '', why: '', on: true }); renderPPT(); });
+      $$('[data-xc]', box).forEach(c => c.oninput = () => { IS.extra[+c.dataset.xc].cap = c.value; });
+      $$('[data-xp]', box).forEach(b => b.onclick = () => { const i = +b.dataset.xp, pool = (week.length ? week : IS.photos.slice(0, 60)).filter(p => !IS.pick.includes(p.id));
+        sheet(`<h2>${t('Photo')} ${String(7 + i).padStart(2, '0')}</h2><p class="small muted">${t('Tap a photo.')}</p><div class="gal">${pool.map(p => `<button data-xch="${p.id}" class="${IS.extra[i].id === p.id ? 'sel' : ''}"><img src="${esc(p.url)}" alt=""><em>${esc(p.area || '')} · ${esc(fmt(p.taken_on).replace(/[⁦⁩]/g, ''))}</em></button>`).join('')}</div>`,
+          (el, close) => $$('[data-xch]', el).forEach(x => x.onclick = () => { const id = +x.dataset.xch || x.dataset.xch, p = ph(id); IS.extra[i] = { id, cap: (p && (p.caption || p.area)) || '' }; close(); renderPPT(); })); });
       $$('[data-hse]', box).forEach(c => c.oninput = () => { c.value = c.value.replace(/\D/g, ''); P.hse[c.dataset.hse] = +c.value || 0; });
       $$('[data-tpl]', box).forEach(inpEl => inpEl.onchange = async () => {
         const f = inpEl.files[0]; if (!f) return; const k = inpEl.dataset.tpl;
@@ -844,6 +859,7 @@
       const nar = { highlights: P.nar.highlights.filter(x => x.on && x.text.trim()).map(x => x.text.trim()), eng: P.nar.eng.filter(x => x.on && x.text.trim()).map(x => x.text.trim()), con: P.nar.con.filter(x => x.on && x.text.trim()).map(x => x.text.trim()), pay: (P.nar.pay || []).filter(x => x.on && x.text.trim()).map(x => x.text.trim()) };
       const ph = [];
       for (const x of b.photos) { if (!x._p) continue; const blob = await api.photoBlob(x._p.file_path); const bm = await createImageBitmap(blob); ph.push({ bytes: new Uint8Array(await blob.arrayBuffer()), w: bm.width, h: bm.height, caption: x.caption || x.area, date: x.date }); }
+      if (!weekly) for (const x of IS.extra || []) { const p = IS.photos.find(q => q.id === x.id); if (!p) continue; const blob = await api.photoBlob(p.file_path); const bm = await createImageBitmap(blob); ph.push({ bytes: new Uint8Array(await blob.arrayBuffer()), w: bm.width, h: bm.height, caption: x.cap || p.area || '', date: p.taken_on }); }
       const out = [];
       for (const [k, l, nm] of DECKS) {
         const tp = tplFor(k); if (!tp) throw new Error(t('Template needed once') + ': ' + t(l));
