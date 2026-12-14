@@ -1892,7 +1892,11 @@
     const prev = (!ro && !cur.manpower.length && !cur.equipment.length) ? await api.lastDailyBefore(S.project.id, D.day) : null;
     const src = prev || cur;
     const val = (arr, code, k) => (arr.find(r => r.resource_code === code) || {})[k] || 0;
-    const lab = S.res.filter(r => r.kind === 'labour'), eq = S.res.filter(r => r.kind === 'equipment');
+    const lab = S.res.filter(r => r.kind === 'labour'), eq = S.res.filter(r => r.kind === 'equipment').slice();
+    // equipment not in the P6 list: saved as "X:<name>", kept in the list on the next days and counted under its own name in the reports
+    D.extra = D.extra || [];
+    const extraCodes = [...new Set([...(src.equipment || []).map(r => r.resource_code).filter(c => c.startsWith('X:')), ...D.extra])];
+    extraCodes.forEach(c => { if (!eq.some(r => r.code === c)) eq.push({ code: c, name: c.slice(2), extra: true }); });
     const isFri = new Date(D.day + 'T00:00:00').getDay() === 5;
     // this report week (Monday – Sunday cut-off): average per working day that has an entry, as used in the reports
     const dow = new Date(D.day + 'T00:00:00Z').getUTCDay(), wkFrom = addDays(D.day, -((dow + 6) % 7)), wkTo = addDays(wkFrom, 6);
@@ -1905,7 +1909,7 @@
       <td><input class="num" inputmode="numeric" data-c="${esc(r.code)}" data-k="mabani" value="${val(src.manpower, r.code, 'mabani')}"></td>
       <td><input class="num" inputmode="numeric" data-c="${esc(r.code)}" data-k="subcontractor" value="${val(src.manpower, r.code, 'subcontractor')}"></td>
       <td><span class="tot" data-t="${esc(r.code)}"></span></td></tr>`).join('');
-    const rowsE = eq.map(r => `<tr><td dir="ltr">${esc(r.name)}</td><td><input class="num" inputmode="numeric" data-c="${esc(r.code)}" data-k="qty" value="${val(src.equipment, r.code, 'qty')}"></td></tr>`).join('');
+    const rowsE = eq.map(r => `<tr><td dir="ltr">${esc(r.name)}${r.extra ? ` <span class="badge">${t('Not in list')}</span>` : ''}</td><td><input class="num" inputmode="numeric" data-c="${esc(r.code)}" data-k="qty" value="${val(src.equipment, r.code, 'qty')}"></td></tr>`).join('');
     const note = isFri ? t('Friday – non-working day on the site calendar') : prev ? t('Pre-filled from {d} – check and save', { d: fmt(prev.day) }) : (cur.manpower.length ? `<span class="badge ok">${t('Saved')}</span>` : '');
     shell('Daily manpower & equipment', `
       <div class="two" style="margin-bottom:12px"><input class="input" type="date" id="day" value="${D.day}" max="${today()}"><div class="small muted" style="align-self:center">${note}</div></div>
@@ -1913,7 +1917,9 @@
       <div class="seg"><button data-tab="labour" class="${D.tab === 'labour' ? 'on' : ''}">${t('Manpower')}</button><button data-tab="equip" class="${D.tab === 'equip' ? 'on' : ''}">${t('Equipment')}</button></div>
       <div id="tl" class="${D.tab === 'labour' ? '' : 'hidden'}"><table class="grid-table"><thead><tr><th>${t('Trade')}</th><th>${t('Mabani')}</th><th>${t('Sub')}</th><th>${t('Total')}</th></tr></thead>
         <tbody>${rowsL}<tr class="total"><td>${t('Total')}</td><td id="tm"></td><td id="ts"></td><td id="tt"></td></tr></tbody></table></div>
-      <div id="te" class="${D.tab === 'equip' ? '' : 'hidden'}"><table class="grid-table"><thead><tr><th>${t('Equipment')}</th><th>${t('Qty')}</th></tr></thead><tbody>${rowsE}</tbody></table></div>
+      <div id="te" class="${D.tab === 'equip' ? '' : 'hidden'}"><table class="grid-table"><thead><tr><th>${t('Equipment')}</th><th>${t('Qty')}</th></tr></thead><tbody>${rowsE}</tbody></table>
+        ${ro ? '' : `<div class="row2" style="margin-top:10px"><input class="input" id="xeq" maxlength="60" placeholder="${t('Equipment not in the list, e.g. Lighting tower')}"><button class="btn ghost" id="xadd" style="flex:none">${t('Add')}</button></div>
+        <p class="small muted" style="margin:6px 0 0">${t('It stays in the list for the next days and is counted under its own name in the reports.')}</p>`}</div>
       <div style="height:84px"></div>
       ${ro ? `<p class="small muted" style="margin-top:10px">${t('View only – the site engineer enters the daily manpower.')}</p>` : `<div class="savebar"><div class="inner"><div class="small" style="flex:1"><b id="sum"></b></div><button class="btn" id="save">${t('Save day')}</button></div></div>`}`);
     if (ro) $$('main input.num').forEach(i => { i.readOnly = true; i.tabIndex = -1; });
@@ -1930,6 +1936,11 @@
     $$('.num').forEach(i => { i.onfocus = () => i.select(); i.oninput = () => { i.value = i.value.replace(/\D/g, '').slice(0, 4); recalc(); }; });
     recalc();
     $('#day').onchange = e => { D.day = e.target.value; renderDaily(); };
+    if ($('#xadd')) $('#xadd').onclick = () => {
+      const n = $('#xeq').value.trim().replace(/\s+/g, ' '); if (!n) return;
+      const same = eq.find(r => r.name.toLowerCase() === n.toLowerCase()); if (same) { toast(t('Already in the list: {n}', { n: same.name }), true); return; }
+      D.extra.push('X:' + n); D.tab = 'equip'; renderDaily();
+    };
     $$('[data-tab]').forEach(b => b.onclick = () => { D.tab = b.dataset.tab; $('#tl').classList.toggle('hidden', D.tab !== 'labour'); $('#te').classList.toggle('hidden', D.tab !== 'equip'); $$('[data-tab]').forEach(x => x.classList.toggle('on', x === b)); });
     if ($('#save')) $('#save').onclick = async () => {
       const mp = lab.map(r => ({ resource_code: r.code, mabani: +$(`[data-c="${r.code}"][data-k=mabani]`).value || 0, subcontractor: +$(`[data-c="${r.code}"][data-k=subcontractor]`).value || 0 }));

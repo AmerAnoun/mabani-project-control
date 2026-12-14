@@ -516,7 +516,11 @@
     'Open Overview': 'فتح النظرة العامة',
     'No issued workbook to update – publish the dashboard workbook once to start the Excel backup.': 'لا يوجد ملف صادر للتحديث – انشر ملف اللوحة مرة واحدة لبدء نسخة Excel.',
     '{by} raised {n} key issues': 'أضاف {by} عدد {n} مشاكل رئيسية',
-    '{by} raised a key issue': 'أضاف {by} مشكلة رئيسية'
+    '{by} raised a key issue': 'أضاف {by} مشكلة رئيسية',
+    'Not in list': 'خارج القائمة',
+    'Equipment not in the list, e.g. Lighting tower': 'معدة غير موجودة في القائمة، مثال: برج إنارة',
+    'It stays in the list for the next days and is counted under its own name in the reports.': 'تبقى في القائمة للأيام التالية وتُحسب باسمها في التقارير.',
+    'Already in the list: {n}': 'موجودة في القائمة: {n}'
   };
   let lang = 'en';
   function t(s, v) { let out = (lang === 'ar' && AR[s]) || s; if (v) for (const k in v) out = out.split('{' + k + '}').join(v[k]); return out; }
