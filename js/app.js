@@ -67,7 +67,7 @@
   const displayName = u => (isAr() && u.full_name_ar) ? u.full_name_ar : (u.known_as || u.full_name || u.email || '');
   const accessFor = pid => (S.me.access || []).find(a => a.project_id === pid) || (S.me.access || []).find(a => a.project_id === null);
   function selectProject(p) {
-    S.project = p; S.acts = null; S.entries = null; S.res = null;
+    S.project = p; S.memo = {}; S.acts = null; S.entries = null; S.res = null;
     const a = accessFor(p.id); S.access = a; S.perms = isAdmin() ? window.PERMS.slice() : (a?.perms || []);
     try { localStorage.setItem('pc-project', p.id); } catch (e) {}
   }
@@ -86,6 +86,8 @@
   }
   const logo = () => `<img class="logo" src="img/logo-dark.svg" alt="MABANI">`;
 
+  // filters re-draw the page from the data already loaded (no "Loading…", no new download) and keep the scroll position
+  const soft = async (fn) => { const y = window.scrollY; await fn(true); window.scrollTo(0, y); };
   function shell(title, body, opts = {}) {
     const tabs = tabList();
     const cur = location.hash.split('?')[0] || '#/overview';
@@ -1022,10 +1024,11 @@
     }
     return dir.name;
   }
-  async function renderReportPhotos() {
+  async function renderReportPhotos(keep) {
     if (!isAdmin()) return renderPhotos();
-    shell('Site photos', `<div class="empty">${t('Loading…')}</div>`);
-    const all = await api.photosAll(S.project.id);
+    S.memo = S.memo || {};
+    if (!(keep === true && S.memo.photosAll)) { shell('Site photos', `<div class="empty">${t('Loading…')}</div>`); S.memo.photosAll = await api.photosAll(S.project.id); }
+    const all = S.memo.photosAll;
     const photos = all.filter(p => purposeOf(p) === 'progress');
     const frames = S.project.info?.photo_frames || [];
     const A = S.arch = S.arch || { progress: true, closeout: true, qaqc: true, safety: false };
@@ -1073,7 +1076,7 @@
       try { const where = await writeFiles('pmcs-sitephotos', items); $('#rpst').textContent = t('{n} photos saved in "{d}". Now click "1. Update photos" in the dashboard.', { n: items.length, d: where }); toast(t('Saved')); }
       catch (err) { if (err.name !== 'AbortError') toast(err.message, true); }
     };
-    $$('[data-ar]').forEach(b => b.onclick = () => { A[b.dataset.ar] = !A[b.dataset.ar]; renderReportPhotos(); });
+    $$('[data-ar]').forEach(b => b.onclick = () => { A[b.dataset.ar] = !A[b.dataset.ar]; soft(renderReportPhotos); });
     if (fsOK && $('#rparch')) $('#rparch').onclick = async () => {
       const list = toArchive;
       if (!list.length || !confirm(t('Save {n} photos to the laptop and then remove them from the cloud?', { n: list.length }))) return;
@@ -1438,10 +1441,11 @@
   const badge = st => { const [c, l] = sBadge(st); return `<span class="sb ${c}">${t(l)}</span>`; };
 
   // ------------------------------------------------------------ ENGINEERING (Roma uploads the submittal log; everyone with access sees the status)
-  async function renderEngineering() {
+  async function renderEngineering(keep) {
     if (!can('submittal_upload') && !can('view_status') && !can('po_dates') && !can('delivery_notes')) return renderHome();
-    shell('Engineering', `<div class="empty">${t('Loading…')}</div>`, { back: true });
-    const [up, items] = await Promise.all([api.subLatest(S.project.id), api.subItems(S.project.id)]);
+    S.memo = S.memo || {};
+    if (!(keep === true && S.memo.eng)) { shell('Engineering', `<div class="empty">${t('Loading…')}</div>`, { back: true }); S.memo.eng = await Promise.all([api.subLatest(S.project.id), api.subItems(S.project.id)]); }
+    const [up, items] = S.memo.eng;
     const E = S.eng = S.eng || { log: '', st: 'attention', q: '' };
     const asAt = up?.log_date || today();
     const all = items.map(i => ({ ...i, kind: i.extra?.kind || 'submittal' }));
@@ -1472,9 +1476,9 @@
       : `<div class="empty">${t('No submittal log uploaded yet.')}</div>`}
       <div id="pcpsbox"></div>`, { back: true });
     renderPCPS();
-    $$('[data-k]').forEach(b => b.onclick = () => { E.st = E.st === b.dataset.k && b.dataset.k !== 'attention' ? 'all' : b.dataset.k; renderEngineering(); });
-    $$('[data-l]').forEach(b => b.onclick = () => { E.log = b.dataset.l; if (E.st === 'attention' && b.dataset.l) E.st = 'all'; renderEngineering(); });
-    if ($('#eq')) $('#eq').oninput = e => { E.q = e.target.value; clearTimeout(E.tq); E.tq = setTimeout(() => { renderEngineering().then(() => { const q = $('#eq'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }); }, 350); };
+    $$('[data-k]').forEach(b => b.onclick = () => { E.st = E.st === b.dataset.k && b.dataset.k !== 'attention' ? 'all' : b.dataset.k; soft(renderEngineering); });
+    $$('[data-l]').forEach(b => b.onclick = () => { E.log = b.dataset.l; if (E.st === 'attention' && b.dataset.l) E.st = 'all'; soft(renderEngineering); });
+    if ($('#eq')) $('#eq').oninput = e => { E.q = e.target.value; clearTimeout(E.tq); E.tq = setTimeout(() => { soft(renderEngineering).then(() => { const q = $('#eq'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }); }, 350); };
     $$('[data-i]').forEach(el => el.onclick = () => { const i = all.find(x => String(x.id) === el.dataset.i), x = i.extra || {};
       sheet(`<h2 style="margin:0 0 4px">${esc(i.description)}</h2><div class="small muted">${esc(t(short(i.log_name)))} · #${i.sn}${i.ref ? ' · <span dir="ltr">' + esc(i.ref) + '</span>' : ''}</div>
         <div style="margin:10px 0">${badge(i.status)} ${od(i) ? `<span class="sb bad">${t(i.status === 'NS' ? 'Submission overdue' : 'Approval overdue')}</span>` : ''}</div>
@@ -1596,10 +1600,11 @@
     };
   }
 
-  async function renderProcurement() {
+  async function renderProcurement(keep) {
     if (!can('po_dates') && !can('view_status') && !can('delivery_notes')) return renderHome();
-    shell('Procurement', `<div class="empty">${t('Loading…')}</div>`, { back: true });
-    const D = await procData(); const P = S.pr = S.pr || { f: 'attention', lead: '', q: '' };
+    S.memo = S.memo || {};
+    if (!(keep === true && S.memo.proc)) { shell('Procurement', `<div class="empty">${t('Loading…')}</div>`, { back: true }); S.memo.proc = await procData(); }
+    const D = S.memo.proc; const P = S.pr = S.pr || { f: 'attention', lead: '', q: '' };
     const R = D.rows, c = s => R.filter(r => r.state === s).length;
     const attention = r => ['polate', 'dlate', 'podue'].includes(r.state) || r.mism.length;
     const list = R.filter(r => (P.f === 'all' || (P.f === 'attention' ? attention(r) : P.f === 'mism' ? r.mism.length : P.f === 'po' ? ['po', 'dlate'].includes(r.state) : r.state === P.f)) && (!P.lead || (P.lead === 'long' ? r.longLead : !r.longLead))
@@ -1618,9 +1623,9 @@
       ${D.lpos.length ? `<div class="section-h"><h2>${t('LPOs')}</h2><span class="muted small">${D.lpos.length}</span></div><div class="list">${D.lpos.slice(0, 30).map(l => `<div class="item" data-open="lpos|${esc(l.file_path)}" style="cursor:pointer"><div class="main"><div class="nm" dir="ltr">${esc(l.po_number)}</div><div class="meta">${esc(l.supplier || '')} · ${fmt(l.po_date)} · ${t('{n} item(s)', { n: R.filter(r => r.lpo_id === l.id).length })}</div></div><span class="chev">›</span></div>`).join('')}</div>` : ''}`, { back: true });
     const lpoRows = D.lpos.map(l => ({ id: l.id, archived: l.archived, date: l.po_date, bucket: 'lpos', path: l.file_path, name: `${l.po_date} LPO ${safeName(l.po_number)}${l.supplier ? ' - ' + safeName(l.supplier) : ''} (${l.id}).${(l.file_path.split('.').pop() || 'pdf').toLowerCase()}` }));
     if (can('review')) { $('main').insertAdjacentHTML('beforeend', docArchiveCard('lpo', lpoRows)); bindDocArchive('lpo', lpoRows); }
-    $$('[data-f]').forEach(b => b.onclick = () => { P.f = P.f === b.dataset.f && b.dataset.f !== 'attention' ? 'all' : b.dataset.f; renderProcurement(); });
-    $$('[data-lead]').forEach(b => b.onclick = () => { P.lead = b.dataset.lead; renderProcurement(); });
-    $('#pq').oninput = e => { P.q = e.target.value; clearTimeout(P.tq); P.tq = setTimeout(() => renderProcurement().then(() => { const q = $('#pq'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }), 350); };
+    $$('[data-f]').forEach(b => b.onclick = () => { P.f = P.f === b.dataset.f && b.dataset.f !== 'attention' ? 'all' : b.dataset.f; soft(renderProcurement); });
+    $$('[data-lead]').forEach(b => b.onclick = () => { P.lead = b.dataset.lead; soft(renderProcurement); });
+    $('#pq').oninput = e => { P.q = e.target.value; clearTimeout(P.tq); P.tq = setTimeout(() => soft(renderProcurement).then(() => { const q = $('#pq'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }), 350); };
     $$('[data-r]').forEach(el => el.onclick = () => procSheet(R.find(r => String(r.id) === el.dataset.r), D));
     $$('main [data-open]').forEach(b => b.onclick = () => { const [bk, p] = b.dataset.open.split('|'); openFile(bk, p); });
     if ($('#addlpo')) $('#addlpo').onclick = () => lpoForm(D);
@@ -1750,10 +1755,11 @@
     if (!inp.multiple) files = files.slice(0, 1);
     const dt = new DataTransfer(); files.forEach(f => dt.items.add(f)); inp.files = dt.files; inp.dispatchEvent(new Event('change', { bubbles: true }));
   });
-  async function renderGallery() {
+  async function renderGallery(keep) {
     if (!can('view_progress') && !can('photos') && !isAdmin()) return renderOverview();
-    shell('Site photos', `<div class="empty">${t('Loading…')}</div>`, { back: true });
-    const photos = await api.photos(S.project.id);
+    S.memo = S.memo || {};
+    if (!(keep === true && S.memo.photos)) { shell('Site photos', `<div class="empty">${t('Loading…')}</div>`, { back: true }); S.memo.photos = await api.photos(S.project.id); }
+    const photos = S.memo.photos;
     const areas = [...new Set(photos.map(p => p.area).filter(Boolean))];
     const G = S.gal = S.gal || { area: '', purpose: '' };
     const list = photos.filter(p => (!G.area || p.area === G.area) && (!G.purpose || purposeOf(p) === G.purpose));
@@ -1766,8 +1772,8 @@
         ${PURPOSES.filter(([k]) => byDay[dd].some(p => purposeOf(p) === k)).map(([k, l]) => { const g = byDay[dd].filter(p => purposeOf(p) === k);
           return `<div class="galcat"><span class="pp-tag ${k}">${t(l)}</span> <span class="muted small">${g.length}</span></div><div class="gal">${g.map(p => `<button data-p="${p.id}"><img src="${esc(p.url)}" alt="" loading="lazy"></button>`).join('')}</div>`; }).join('')}`).join('')
       : `<div class="empty">${t('No site photos yet.')}</div>`}`, { back: true });
-    $$('[data-a]').forEach(b => b.onclick = () => { G.area = b.dataset.a; renderGallery(); });
-    $$('[data-u]').forEach(b => b.onclick = () => { G.purpose = b.dataset.u; renderGallery(); });
+    $$('[data-a]').forEach(b => b.onclick = () => { G.area = b.dataset.a; soft(renderGallery); });
+    $$('[data-u]').forEach(b => b.onclick = () => { G.purpose = b.dataset.u; soft(renderGallery); });
     $$('[data-p]').forEach(b => b.onclick = () => photoSheet(photos.find(x => String(x.id) === b.dataset.p), renderGallery));
   }
 
@@ -2035,10 +2041,10 @@
 
   // ------------------------------------------------------------ PROGRESS
   const P = { view: 'period', area: '', level: '', disc: '', q: '' };
-  async function renderProgress() {
+  async function renderProgress(keep) {
     if (!can('site_progress') && !can('view_progress')) return renderHome();
     const ro = !can('site_progress');
-    shell('Construction progress', `<div class="empty">${t('Loading…')}</div>`);
+    if (!(keep === true && S.acts)) shell('Construction progress', `<div class="empty">${t('Loading…')}</div>`);
     const acts = await loadActs();
     const names = S.project.code_names || {};
     const td = today(), horizon = addDays(td, 7 * (S.project.lookahead_weeks || 3));
@@ -2067,8 +2073,8 @@
           <div class="small muted" style="margin-top:4px">${t(a.done ? 'Complete' : a.started ? 'In progress' : 'Not started')}</div></div>
       </div>`).join('')}</div>` : `<div class="empty">${t('No activities match these filters.')}</div>`;
     shell('Construction progress', `${ro ? `<p class="small" style="margin:0 0 8px"><span class="badge">${t('View only')}</span></p>` : ''}${filters}<p class="small muted" style="margin:0 0 10px">${t('{n} activities · data date {d}', { n: list.length, d: fmt(S.project.data_date) })}</p>${body}`);
-    $$('[data-view]').forEach(b => b.onclick = () => { P.view = b.dataset.view; renderProgress(); });
-    $$('[data-f]').forEach(b => b.onclick = () => { P[b.dataset.f] = b.dataset.v; renderProgress(); });
+    $$('[data-view]').forEach(b => b.onclick = () => { P.view = b.dataset.view; soft(renderProgress); });
+    $$('[data-f]').forEach(b => b.onclick = () => { P[b.dataset.f] = b.dataset.v; soft(renderProgress); });
     const q = $('#q'); q.oninput = () => { clearTimeout(q._t); q._t = setTimeout(() => { P.q = q.value; renderProgress().then(() => { const n = $('#q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }); }, 350); };
     $$('.item[data-id]').forEach(el => el.onclick = () => (ro ? viewSheet : progressSheet)(acts.find(a => a.activity_id === el.dataset.id)));
   }
@@ -2203,10 +2209,11 @@
     return new Promise(r => c.toBlob(r, 'image/jpeg', q));
   }
   const photoSeg = on => isAdmin() ? `<div class="seg" style="margin-bottom:12px"><button class="${on === 'take' ? 'on' : ''}" onclick="location.hash='#/photos'">${t('Take photos')}</button><button class="${on === 'report' ? 'on' : ''}" onclick="location.hash='#/reportphotos'">${t('Report photos')}</button></div>` : '';
-  async function renderPhotos() {
+  async function renderPhotos(keep) {
     if (!can('photos')) return renderHome();
-    shell('Site photos', `<div class="empty">${t('Loading…')}</div>`);
-    const photos = await api.photos(S.project.id);
+    S.memo = S.memo || {};
+    if (!(keep === true && S.memo.photos)) { shell('Site photos', `<div class="empty">${t('Loading…')}</div>`); S.memo.photos = await api.photos(S.project.id); }
+    const photos = S.memo.photos;
     const areas = Object.entries(photoAreas());
     const items = S.project.info?.closeout_items || ['Other'];
     const U = S.up = S.up || { purpose: 'progress' };
@@ -2235,9 +2242,9 @@
 Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd)}</h2><span class="muted small">${byD[dd].length}</span></div>
           ${PURPOSES.filter(([k]) => byD[dd].some(p => purposeOf(p) === k)).map(([k, l]) => { const g = byD[dd].filter(p => purposeOf(p) === k);
             return `<div class="galcat"><span class="pp-tag ${k}">${t(l)}</span> <span class="muted small">${g.length}</span></div><div class="photo-grid">${g.map(p => `<div class="ph" data-ph="${p.id}" style="cursor:pointer"><img src="${esc(p.url)}" loading="lazy" alt=""><span>${esc(p.item ? p.item + ' – ' : '')}${esc(p.caption || '')}</span></div>`).join('')}</div>`; }).join('')}`).join(''); })() : `<div class="empty">${t('No photos yet.')}</div>`}`);
-    $$('[data-pu]').forEach(b => b.onclick = () => { U.purpose = b.dataset.pu; renderPhotos(); });
-    $$('[data-fu]').forEach(b => b.onclick = () => { S.phf.purpose = b.dataset.fu; renderPhotos(); });
-    $$('[data-fa]').forEach(b => b.onclick = () => { S.phf.area = b.dataset.fa; renderPhotos(); });
+    $$('[data-pu]').forEach(b => b.onclick = () => { U.purpose = b.dataset.pu; soft(renderPhotos); });
+    $$('[data-fu]').forEach(b => b.onclick = () => { S.phf.purpose = b.dataset.fu; soft(renderPhotos); });
+    $$('[data-fa]').forEach(b => b.onclick = () => { S.phf.area = b.dataset.fa; soft(renderPhotos); });
     if ($('#item')) $('#item').onchange = $('#item').oninput = () => { if (U.purpose === 'closeout') U.item = $('#item').value; else U.ref = $('#item').value; };
     $$('[data-ph]').forEach(el => el.onclick = () => photoSheet(photos.find(x => String(x.id) === el.dataset.ph), renderPhotos));
     // photos wait here until "Upload" is tapped
@@ -2250,7 +2257,7 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
         <div class="two" style="margin-top:10px"><button class="btn ghost" id="pclr">${t('Clear')}</button><button class="btn" id="pup">${t('Upload {n} photo(s)', { n: P.length })}</button></div><p class="small muted" id="pst" style="margin:6px 0 0"></p>` : '';
       $$('[data-x]', el).forEach(b => b.onclick = () => { const [f] = P.splice(+b.dataset.x, 1); URL.revokeObjectURL(f.url); drawPend(); });
       if (!P.length) return;
-      $('#pclr').onclick = () => { P.forEach(f => URL.revokeObjectURL(f.url)); U.pending = []; renderPhotos(); };
+      $('#pclr').onclick = () => { P.forEach(f => URL.revokeObjectURL(f.url)); U.pending = []; soft(renderPhotos); };
       $('#pup').onclick = async () => {
         const area = $('#area').value, caption = $('#cap').value.trim(), item = $('#item')?.value.trim() || null;
         if (U.purpose === 'closeout' && !item) return toast(t('Choose the closeout item.'), true);
@@ -2266,7 +2273,7 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
       };
     };
     drawPend();
-    $('#pf').onchange = e => { for (const f of e.target.files) U.pending.push({ file: f, url: URL.createObjectURL(f) }); e.target.value = ''; renderPhotos(); };
+    $('#pf').onchange = e => { for (const f of e.target.files) U.pending.push({ file: f, url: URL.createObjectURL(f) }); e.target.value = ''; soft(renderPhotos); };
   }
 
   // ------------------------------------------------------------ ACCOUNT & SETTINGS
