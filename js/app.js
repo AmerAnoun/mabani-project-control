@@ -532,11 +532,30 @@
         ${RV.xer?.warn ? `<div class="warnline">${esc(RV.xer.warn)}</div>` : ''}
         <button class="btn block" id="rvgo" style="margin-top:10px" ${!RV.xer || RV.xer.block || done || (S.project.data_date && RV.cutoff <= S.project.data_date) ? 'disabled' : ''}>${t('Approve WR-{n} and create the P6 file', { n: String(RV.number).padStart(2, '0') })}</button>
         <p class="small muted" id="rvst"></p></div>
-      ${RV.files.length ? `<div class="section-h"><h2>${t('P6 update files')}</h2></div><div class="list">${RV.files.map(f => `<div class="item" data-open="reports|${esc(f.file_path)}|${esc(f.file_path.split('/').pop())}" style="cursor:pointer"><div class="main"><div class="nm" dir="ltr">${esc(f.file_path.split('/').pop())}</div><div class="meta">${t('Approved {d}', { d: fmt(String(f.issued_at).slice(0, 10)) })}</div></div><span class="chev">›</span></div>`).join('')}</div>` : ''}`, { back: true });
+      ${RV.files.length ? `<div class="section-h"><h2>${t('P6 update files')}</h2></div><div class="list">${RV.files.map((f, i) => `<div class="item"><div class="main" data-open="reports|${esc(f.file_path)}|${esc(f.file_path.split('/').pop())}" style="cursor:pointer"><div class="nm" dir="ltr">${esc(f.file_path.split('/').pop())}</div><div class="meta">${t('Created {d}', { d: fmt(String(f.issued_at).slice(0, 10)) })}</div></div>
+        ${f.period_id && !RV.files.slice(0, i).some(g => g.period_id === f.period_id) ? `<button class="btn ghost" data-regen="${f.period_id}" style="padding:6px 10px;font-size:13px">${t('Create again')}</button>` : ''}</div>`).join('')}</div>
+        <p class="small muted">${t('Create again rebuilds the file for an approved period from its approved values, with the latest version of the app – nothing is approved again.')}</p>` : ''}`, { back: true });
     $$('[data-tab]').forEach(b => b.onclick = () => { RV.tab = b.dataset.tab; renderReview(); });
     $('#rvn').onchange = e => { RV.number = +e.target.value || RV.number; renderReview(); };
     $('#rvc').onchange = e => { if (e.target.value) { RV.cutoff = e.target.value; renderReview(); } };
     $$('main [data-open]').forEach(b => b.onclick = () => { const [bk, p, n] = b.dataset.open.split('|'); openFile(bk, p, n); });
+    $$('[data-regen]').forEach(b => b.onclick = async () => {
+      b.disabled = true;
+      try {
+        const per = RV.periods.find(p => +p.id === +b.dataset.regen), cut = String(per.cutoff).slice(0, 10);
+        const base = await api.p6ExportBefore(S.project.id, cut); if (!base) throw new Error(t('The P6 export this period was written into is not kept – load it in Programme (P6) first.'));
+        const rows = await api.periodUpdates(per.id);
+        const out = window.XER.applyUpdates(base, rows.map(r => ({ activity_id: r.activity_id, status: r.final_status, start: r.final_start, finish: r.final_finish, rem: +r.final_rem })), cut);
+        const no = String(per.number).padStart(2, '0'), rev = RV.files.filter(f => f.period_id === per.id).length;
+        const name = `${S.project.code} - WR-${no} P6 update - ${fmt(cut).replace(/[^\w-]/g, '')} - R${rev}.xer`, blob = new Blob([out.bytes], { type: 'application/octet-stream' });
+        if (window.showSaveFilePicker) {
+          try { const fh = await window.showSaveFilePicker({ id: 'pmcs-p6', suggestedName: name, types: [{ description: 'Primavera P6 XER', accept: { 'application/octet-stream': ['.xer'] } }] }); const w = await fh.createWritable(); await w.write(blob); await w.close(); }
+          catch (err) { if (err.name === 'AbortError') { b.disabled = false; return; } throw err; }
+        } else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+        await api.saveP6File(S.project.id, per.id, blob, name);
+        toast(t('{f} created ({n} activities)', { f: name, n: out.updated })); renderReview(true);
+      } catch (err) { toast(err.message, true); b.disabled = false; }
+    });
     $$('.item.rv').forEach(el => el.onclick = () => reviewSheet(shown.find(p => p.activity_id === el.dataset.a)));
     $('#rvx').onchange = async e => {
       const f = e.target.files[0]; if (!f) return; e.target.value = '';
@@ -805,7 +824,8 @@
     const sum = up?.data?.summary;
     const short = n => n.replace(' Submittal Log', '').replace(' Log', '');
     const od = i => SubLog.isOverdue(i, asAt);
-    const filt = all.filter(i => (!E.log || i.log_name === E.log) && (E.st === 'all' ? true : E.st === 'attention' ? (od(i) || ['C', 'D', 'UR'].includes(i.status)) : E.st === 'overdue' ? od(i) : E.st === 'AB' ? ['A', 'B'].includes(i.status) : i.status === E.st)
+    const kpiKeys = ['AB', 'UR', 'C', 'D', 'overdue'];   // the tiles count submittals (MIR/WIR excluded), one per reference, as on Roma's dashboard
+    const filt = all.filter(i => (!kpiKeys.includes(E.st) || i.kind !== 'inspection') && (!E.log || i.log_name === E.log) && (E.st === 'all' ? true : E.st === 'attention' ? (od(i) || ['C', 'D', 'UR'].includes(i.status)) : E.st === 'overdue' ? od(i) : E.st === 'AB' ? ['A', 'B'].includes(i.status) : i.status === E.st)
       && (!E.q || (i.description + ' ' + (i.ref || '')).toLowerCase().includes(E.q.toLowerCase())));
     const logs = [...new Set(all.map(i => i.log_name))];
     const kpi = (k, label, v, cls = '') => `<button class="ek ${cls} ${E.st === k ? 'on' : ''}" data-k="${k}"><b>${v ?? 0}</b><span>${t(label)}</span></button>`;
@@ -820,6 +840,7 @@
         <div class="small muted" style="margin:6px 2px 10px">${t('Overdue submissions {a} · overdue approvals {b} (planned date before {d}).', { a: sum?.overdue_submission || 0, b: sum?.overdue_approval || 0, d: fmt(asAt) })}</div>
         <div class="chips" style="margin-bottom:6px"><button class="chip ${E.st === 'attention' ? 'on' : ''}" data-k="attention">${t('Needs attention')}</button><button class="chip ${!E.log ? 'on' : ''}" data-l="">${t('All logs')}</button>${logs.map(l => `<button class="chip ${E.log === l ? 'on' : ''}" data-l="${esc(l)}">${esc(t(short(l)))}<span class="n">${all.filter(i => i.log_name === l).length}</span></button>`).join('')}</div>
         <input class="input" id="eq" placeholder="${t('Search description or reference')}" value="${esc(E.q)}" style="margin-bottom:10px">
+        ${kpiKeys.includes(E.st) && filt.length ? (() => { const u = new Set(filt.map(i => i.log_name + '|' + (i.ref || '#' + i.sn))).size; return u !== filt.length ? `<p class="small muted" style="margin:0 2px 8px">${t('{s} submittals · {r} log rows – rows with the same reference are one submittal (e.g. several drawings in one submission).', { s: u, r: filt.length })}</p>` : ''; })() : ''}
         <div class="list">${filt.length ? filt.slice(0, 200).map(i => `<div class="item" data-i="${i.id}" style="cursor:pointer"><div class="main"><div class="nm">${esc(i.description)}</div>
           <div class="meta">${esc(t(short(i.log_name)))}${i.ref ? ' · <span dir="ltr">' + esc(i.ref) + '</span>' : ''}${i.extra?.planned_approval ? ' · ' + t('planned approval') + ' ' + fmt(i.extra.planned_approval) : ''}</div></div>
           <div style="text-align:end">${badge(i.status)}${od(i) ? `<div class="small" style="color:var(--late);font-weight:700">${t(i.status === 'NS' ? 'Submission overdue' : 'Approval overdue')}</div>` : ''}</div></div>`).join('') : `<div class="empty">${t('Nothing in this filter.')}</div>`}</div>

@@ -84,26 +84,56 @@
     const nl = text.includes('\r\n') ? '\r\n' : '\n', lines = text.split(nl);
     const U = {}; updates.forEach(u => U[u.activity_id] = u);
     const ST = { 'Complete': 'TK_Complete', 'In Progress': 'TK_Active', 'Not Started': 'TK_NotStart' };
-    let table = null, F = [], done = 0, hpd = {}; const seen = new Set();
-    // hours per day by calendar
-    for (const l of lines) { const f = l.split('\t'); if (f[0] === '%T') table = f[1]; else if (f[0] === '%F') F = f.slice(1); else if (f[0] === '%R' && table === 'CALENDAR') { const r = {}; F.forEach((k, i) => r[k] = f[i + 1]); hpd[r.clndr_id] = +r.day_hr_cnt || 8; } }
-    table = null;
+    // pass 1: calendars and which task_id each update belongs to
+    const cal = {}, byTask = {}; let table = null, F = [];
+    for (const l of lines) { const f = l.split('\t');
+      if (f[0] === '%T') table = f[1]; else if (f[0] === '%F') F = f.slice(1);
+      else if (f[0] === '%R' && (table === 'CALENDAR' || table === 'TASK')) { const r = {}; F.forEach((k, i) => r[k] = f[i + 1]);
+        if (table === 'CALENDAR') { const c = parseCalendar(r); cal[r.clndr_id] = { wd: new Set(c.workdays), hol: new Set(c.holidays), h: +r.day_hr_cnt || 8 }; }
+        else if (U[r.task_code]) byTask[r.task_id] = { u: U[r.task_code], clndr: r.clndr_id }; } }
+    // remaining work from the day after the data date (P6 day 08:00–16:00)
+    const D = s => new Date(s + 'T00:00:00Z'), S = d => d.toISOString().slice(0, 10), next = s => S(new Date(D(s).getTime() + 864e5));
+    const isWork = (c, s) => { const d = D(s).getUTCDay(); return c.wd.has(d === 0 ? 7 : d) && !c.hol.has(s); };
+    const hhmm = h => { const m = Math.round(h * 60); return String(8 + Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
+    const window_ = (clndr, remH) => { const c = cal[clndr] || { wd: new Set([1, 2, 3, 4, 6, 7]), hol: new Set(), h: 8 };
+      let s = next(dataDate); while (!isWork(c, s)) s = next(s);
+      let e = s, h = Math.max(remH, 0); while (h > c.h + 1e-9) { e = next(e); while (!isWork(c, e)) e = next(e); h -= c.h; }
+      return [s + ' 08:00', e + ' ' + hhmm(h || c.h)]; };
+    const num = v => +v || 0, fx = v => String(Math.round(v * 1e6) / 1e6);
+    // pass 2: write
+    let done = 0; const seen = new Set(); table = null;
     for (let n = 0; n < lines.length; n++) {
       const f = lines[n].split('\t');
       if (f[0] === '%T') { table = f[1]; continue; }
       if (f[0] === '%F') { F = f.slice(1); continue; }
       if (f[0] !== '%R') continue;
-      const ix = k => F.indexOf(k) + 1, set = (k, v) => { const i = ix(k); if (i > 0) f[i] = v; };
-      if (table === 'PROJECT' && dataDate) { set('last_recalc_date', dataDate + ' 16:00'); lines[n] = f.join('\t'); }
-      if (table !== 'TASK') continue;
-      const u = U[f[ix('task_code')]]; if (!u) continue;
-      const h = hpd[f[ix('clndr_id')]] || 8, keep = (old, d, t) => (old && old.slice(0, 10) === d ? old : d + ' ' + t);
-      set('status_code', ST[u.status]);
-      set('act_start_date', u.start ? keep(f[ix('act_start_date')], u.start, '08:00') : '');
-      set('act_end_date', u.status === 'Complete' && u.finish ? keep(f[ix('act_end_date')], u.finish, '16:00') : '');
-      set('remain_drtn_hr_cnt', String(u.status === 'Complete' ? 0 : Math.round((+u.rem || 0) * h * 100) / 100));
-      if (u.status === 'Complete') set('phys_complete_pct', '100');
-      lines[n] = f.join('\t'); done++; seen.add(u.activity_id);
+      const ix = k => F.indexOf(k) + 1, get = k => f[ix(k)] ?? '', set = (k, v) => { const i = ix(k); if (i > 0) f[i] = v; };
+      const keep = (old, d, tm) => (old && old.slice(0, 10) === d ? old : d + ' ' + tm);
+      if (table === 'PROJECT' && dataDate) { set('last_recalc_date', dataDate + ' 16:00'); lines[n] = f.join('\t'); continue; }
+      if (table === 'TASK' && U[get('task_code')]) {
+        const u = U[get('task_code')], h = (cal[get('clndr_id')] || {}).h || 8, remH = u.status === 'Complete' ? 0 : Math.round((+u.rem || 0) * h * 100) / 100;
+        set('status_code', ST[u.status]);
+        set('act_start_date', u.start ? keep(get('act_start_date'), u.start, '08:00') : '');
+        set('act_end_date', u.status === 'Complete' && u.finish ? keep(get('act_end_date'), u.finish, '16:00') : '');
+        set('remain_drtn_hr_cnt', String(remH));
+        if (u.status === 'In Progress' && dataDate) { const [rs, re] = window_(get('clndr_id'), remH); set('restart_date', rs); set('reend_date', re); }
+        if (u.status === 'Complete') { set('phys_complete_pct', '100'); set('restart_date', ''); set('reend_date', ''); }
+        lines[n] = f.join('\t'); done++; seen.add(u.activity_id); continue;
+      }
+      // resource assignments: P6 takes the activity's remaining duration from them, so they must agree with the activity
+      if (table === 'TASKRSRC' && byTask[get('task_id')]) {
+        const { u, clndr } = byTask[get('task_id')], h = (cal[clndr] || {}).h || 8, remH = u.status === 'Complete' ? 0 : Math.round((+u.rem || 0) * h * 100) / 100;
+        const tq = num(get('target_qty')), rate = num(get('remain_qty_per_hr')) || num(get('target_qty_per_hr')), cpq = num(get('cost_per_qty')), tc = num(get('target_cost'));
+        const oldAct = num(get('act_reg_qty')), oldActC = num(get('act_reg_cost'));
+        const rq = u.status === 'Complete' ? 0 : Math.min(tq || Infinity, rate * remH), aq = Math.max(0, tq - rq);
+        const rc = u.status === 'Complete' ? 0 : (get('cost_qty_link_flag') === 'Y' ? rq * cpq : Math.min(tc, num(get('remain_cost')))), ac = Math.max(0, tc - rc);
+        set('remain_qty', fx(rq)); set('act_reg_qty', fx(aq)); set('remain_cost', rc.toFixed(2)); set('act_reg_cost', ac.toFixed(2));
+        set('act_this_per_qty', fx(Math.max(0, aq - oldAct))); set('act_this_per_cost', Math.max(0, ac - oldActC).toFixed(2));
+        if (u.start) set('act_start_date', keep(get('act_start_date'), u.start, '08:00'));
+        if (u.status === 'Complete') { set('act_end_date', u.finish ? keep(get('act_end_date'), u.finish, '16:00') : ''); set('restart_date', ''); set('reend_date', ''); }
+        else if (u.status === 'In Progress' && dataDate) { const [rs, re] = window_(clndr, remH); set('act_end_date', ''); set('restart_date', rs); set('reend_date', re); }
+        lines[n] = f.join('\t');
+      }
     }
     const missing = updates.filter(u => !seen.has(u.activity_id)).map(u => u.activity_id);
     const out = lines.join(nl), b = new Uint8Array(out.length); for (let i = 0; i < out.length; i++) b[i] = out.charCodeAt(i) & 255;

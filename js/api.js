@@ -153,6 +153,18 @@
         const d = await sb.storage.from('reports').download(r.file_path); if (d.error) throw new Error(d.error.message);
         return { name: r.file_path.split('/').pop(), issued_at: r.issued_at, bytes: new Uint8Array(await d.data.arrayBuffer()) };
       },
+      async periodUpdates(periodId) { return chk(await sb.from('activity_updates').select('activity_id, final_status, final_start, final_finish, final_rem').eq('period_id', periodId)); },
+      async p6ExportBefore(pid, date) {   // the kept P6 export the period was written into (latest one with an earlier data date)
+        const rows = chk(await sb.from('reports').select('*').eq('project_id', pid).eq('kind', 'P6 export').order('issued_at', { ascending: false }));
+        const r = rows.find(x => (/exports\/(\d{4}-\d{2}-\d{2})-/.exec(x.file_path) || [])[1] < date); if (!r) return null;
+        const d = await sb.storage.from('reports').download(r.file_path); if (d.error) throw new Error(d.error.message);
+        return new Uint8Array(await d.data.arrayBuffer());
+      },
+      async saveP6File(pid, periodId, blob, name) {
+        const path = `${pid}/p6/${name.replace(/[^\w. -]+/g, '_')}`;
+        chk(await sb.storage.from('reports').upload(path, blob, { contentType: 'application/octet-stream' }));
+        chk(await sb.from('reports').insert({ project_id: pid, period_id: periodId, kind: 'P6 update file', file_path: path })); return path;
+      },
       async p6Files(pid) { return chk(await sb.from('reports').select('*, periods(kind, number, cutoff)').eq('project_id', pid).eq('kind', 'P6 update file').order('issued_at', { ascending: false })); },
       async hseReports(pid) { return chk(await sb.from('hse_reports').select('*').eq('project_id', pid).order('cutoff', { ascending: false })); },
       async issueHse(pid, file, meta) {

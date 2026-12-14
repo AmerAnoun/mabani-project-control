@@ -149,7 +149,10 @@
     'Work done = earned value at BOQ rates (P6 % complete × baseline BOQ cost), from the Progress Dashboard. Progress % itself is by physical weightage.': 'الأعمال المنجزة = القيمة المكتسبة بأسعار جدول الكميات (نسبة الإنجاز في P6 × تكلفة الأساس)، من لوحة التقدّم. نسبة الإنجاز نفسها حسب الوزن الفعلي (PW).',
     'Not in the baseline (N/A)': 'غير موجود في البرنامج الأساسي (N/A)', '(type the P6 IDs, or N/A if the item is not in the baseline)': '(اكتب أرقام أنشطة P6، أو N/A إذا لم يكن البند في البرنامج الأساسي)',
     'Download the latest log': 'تنزيل آخر سجل',
+    '{s} submittals · {r} log rows – rows with the same reference are one submittal (e.g. several drawings in one submission).': '{s} تقديمات · {r} صف في السجل – الصفوف بنفس المرجع تقديم واحد (مثل عدة مخططات في تقديم واحد).',
     // v1.7 – review & approve
+    'Created {d}': 'أُنشئ {d}', 'Create again': 'إنشاء مرة أخرى', 'Create again rebuilds the file for an approved period from its approved values, with the latest version of the app – nothing is approved again.': 'إعادة الإنشاء تبني ملف الفترة المعتمدة من قيمها المعتمدة بأحدث إصدار من التطبيق – دون اعتماد جديد.',
+    'The P6 export this period was written into is not kept – load it in Programme (P6) first.': 'تصدير P6 الذي كُتبت فيه هذه الفترة غير محفوظ – حمّله في البرنامج (P6) أولاً.', '{f} created ({n} activities)': 'تم إنشاء {f} ({n} نشاط)',
     'The file is kept for Review & approve.': 'يُحفظ الملف لخطوة المراجعة والاعتماد.', 'From Programme (P6) import': 'من استيراد البرنامج (P6)',
     'The app writes the approved status into the P6 programme last loaded in Programme (P6); nothing else in the file changes.': 'يكتب التطبيق الحالة المعتمدة في آخر برنامج P6 تم تحميله في البرنامج (P6)؛ لا يتغير شيء آخر في الملف.',
     'P6 programme': 'برنامج P6', 'No P6 programme kept yet – load the latest P6 export once in Programme (P6) › P6 update, or choose it below.': 'لا يوجد برنامج P6 محفوظ بعد – حمّل آخر تصدير مرة واحدة في البرنامج (P6) › تحديث P6، أو اختره بالأسفل.',
