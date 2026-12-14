@@ -402,3 +402,11 @@ label.drop.dragon { outline: 3px solid var(--slate) !important; background: #d6e
 .actbl td:nth-child(2), .actbl td:nth-child(3), .actbl th:nth-child(2), .actbl th:nth-child(3) { text-align: end; white-space: nowrap; }
 .actbl td:last-child { text-align: center; color: var(--ok); font-weight: 700; width: 20px; }
 .actbl tr.diff td { background: #fbedea; } .actbl tr.diff td:last-child { color: var(--late); }
+/* v2.5 – issue the report */
+.isph { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+@media (min-width: 700px) { .isph { grid-template-columns: repeat(3, 1fr); } }
+.isf { padding: 10px; margin: 0; }
+.isimg { display: grid; place-items: center; width: 100%; aspect-ratio: 4 / 3; border: 0; background: var(--lteal); border-radius: 8px; overflow: hidden; margin: 6px 0; padding: 0; cursor: pointer; }
+.isimg img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.dpwrap { position: relative; overflow: hidden; border-radius: 8px; box-shadow: var(--shadow); background: #F3F1EB; }
+#pv { position: absolute; top: 0; left: 0; width: 1810px; height: 1280px; transform-origin: 0 0; }
