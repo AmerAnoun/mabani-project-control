@@ -18,7 +18,8 @@
     const H = rows[hi].map(txt), find = re => H.findIndex(h => re.test(h));
     const iRev0 = find(/^Rev\.?\s*0?0$/i), iRem = find(/^Remarks/i);
     const iSubId = find(/^Submission Activity ID/i), iAppId = find(/^Approval Activity ID/i);   // P6 IDs kept by Document Control (added 14-Dec-2026)
-    const id = (r, i) => i >= 0 ? (txt(r[i]).toUpperCase() || null) : undefined;
+    // "N/A" = deliberately not in the baseline (e.g. an extra material); blank = not linked yet
+    const id = (r, i) => { if (i < 0) return undefined; const v = txt(r[i]).toUpperCase(); return !v ? null : /^(N\/?A|NONE|NIL|-+|NOT IN (BASELINE|P6)|NO P6.*)$/.test(v) ? 'N/A' : v; };
     let iStatus = -1; H.forEach((h, i) => { if (/^Status$/i.test(h) && i > iRev0 + 6) iStatus = i; });
     const col = { ref: find(/Ref\.?\s*No/i), desc: find(/Description/i), cat: 3, extra: 4, supplier: 5, plannedSub: 6, review: 7, plannedApp: 8, requiredFor: 9, requiredBy: 10 };
     let section = '';
@@ -78,10 +79,11 @@
   // links submittal rows to P6 by log + S/N (description must agree), otherwise by description
   function link(items, links) {
     const by = {}; links.forEach(l => (by[l.log_name] = by[l.log_name] || []).push(l));
-    let linked = 0, fromLog = 0; const unmatched = [];
+    let linked = 0, fromLog = 0, notInP6 = 0; const unmatched = [];
     for (const it of items) {
       // 1. the log's own Submission / Approval Activity ID columns
-      if (it.log_sub_id || it.log_app_id) { it.sub_activity_id = it.log_sub_id || null; it.app_activity_id = it.log_app_id || null; linked++; fromLog++; continue; }
+      if (it.log_sub_id === 'N/A' && (!it.log_app_id || it.log_app_id === 'N/A')) { it.sub_activity_id = it.app_activity_id = null; it.no_p6 = true; notInP6++; continue; }
+      if (it.log_sub_id || it.log_app_id) { it.sub_activity_id = it.log_sub_id === 'N/A' ? null : it.log_sub_id || null; it.app_activity_id = it.log_app_id === 'N/A' ? null : it.log_app_id || null; linked++; fromLog++; continue; }
       // 2. otherwise the planner's link list
       const L = by[it.log_name]; if (!L) { if (it.kind !== 'inspection' && it.log_sub_id === null) unmatched.push(it); continue; }
       const l = L.find(x => x.sn === it.sn && norm(x.description) === norm(it.description)) || L.find(x => x.ref && it.ref && x.ref === it.ref) || L.find(x => norm(x.description) === norm(it.description))
@@ -90,7 +92,7 @@
       if (l) { it.sub_activity_id = l.sub_activity_id; it.app_activity_id = l.app_activity_id; if (l.sub_activity_id || l.app_activity_id) linked++; else it.no_p6 = true; }
       else unmatched.push(it);
     }
-    return { linked, fromLog, unmatched };
+    return { linked, fromLog, notInP6, unmatched };
   }
   // KPIs as on Roma's Engineering Dashboard: submittal logs only (not MIR/WIR), one count per reference
   function summary(items, asAt) {

@@ -703,18 +703,19 @@
         const sm = SubLog.summary(parsed.items, parsed.as_at);
         const p6logs = new Set(links.map(l => l.log_name)); const unl = lk.unmatched.filter(i => p6logs.has(i.log_name) || i.log_sub_id === null);
         const known = new Set((await api.activities(S.project.id)).map(a => a.activity_id)), badIds = [];
-        parsed.items.forEach(i => [i.log_sub_id, i.log_app_id].forEach(x => { if (x && !known.has(x)) badIds.push({ log_name: i.log_name, sn: i.sn, id: x }); }));
+        parsed.items.forEach(i => [i.log_sub_id, i.log_app_id].forEach(x => { if (x && x !== 'N/A' && !known.has(x)) badIds.push({ log_name: i.log_name, sn: i.sn, id: x }); }));
         parsed.procurement.forEach(r => [r.po_activity_id, r.fab_activity_id, r.del_activity_id].forEach(x => { if (x && !known.has(x)) badIds.push({ log_name: 'Procurement Log', sn: r.sn, id: x }); }));
         const older = up?.log_date && parsed.as_at < up.log_date, same = up?.log_date === parsed.as_at;
         $('#sr').innerHTML = `<div class="card flat" style="margin-top:10px">
           <div class="kvrow"><span>${t('Status as at')}</span><b>${fmt(parsed.as_at)}</b></div>
           <div class="kvrow"><span>${t('Submittals')}</span><b>${sm.total} · ${t('approved')} ${sm.approved} · ${t('under review')} ${sm.review}</b></div>
           <div class="kvrow"><span>${t('Linked to P6')}</span><b>${lk.linked}${lk.fromLog ? ' · ' + t('{n} by the log’s activity IDs', { n: lk.fromLog }) : ''}</b></div>
+          ${lk.notInP6 ? `<div class="kvrow"><span>${t('Not in the baseline (N/A)')}</span><b>${lk.notInP6}</b></div>` : ''}
           ${badIds.length ? `<div class="warnline">${t('{n} activity ID(s) in the log are not in P6 – check the spelling:', { n: badIds.length })}<br>${badIds.slice(0, 8).map(x => esc(x.log_name.replace(' Log', '') + ' #' + x.sn + ': ' + x.id)).join('<br>')}</div>` : ''}
           <div class="kvrow"><span>${t('Procurement items')}</span><b>${parsed.procurement.length}${parsed.long_lead.length ? ' · ' + t('long lead {n}', { n: parsed.long_lead.length }) : ''}</b></div>
           ${older ? `<div class="warnline">${t('This file is older than the last upload ({d}). It cannot replace it.', { d: fmt(up.log_date) })}</div>` : ''}
           ${same ? `<div class="warnline">${t('A log with the same status date was already uploaded – this one will replace it.')}</div>` : ''}
-          ${unl.length ? `<div class="warnline">${t('{n} row(s) are new and not linked to P6 yet – the planner will link them:', { n: unl.length })}<br>${unl.slice(0, 8).map(i => esc(i.log_name.replace(' Log', '') + ' #' + i.sn + ' ' + i.description)).join('<br>')}</div>` : ''}
+          ${unl.length ? `<div class="warnline">${t('{n} row(s) are new and not linked to P6 yet – the planner will link them:', { n: unl.length })} ${t('(type the P6 IDs, or N/A if the item is not in the baseline)')}<br>${unl.slice(0, 8).map(i => esc(i.log_name.replace(' Log', '') + ' #' + i.sn + ' ' + i.description)).join('<br>')}</div>` : ''}
           <button class="btn block" id="sgo" style="margin-top:10px" ${older ? 'disabled' : ''}>${t('Confirm and upload')}</button></div>`;
         if (!older) $('#sgo').onclick = async () => {
           $('#sgo').disabled = true; $('#sgo').textContent = t('Uploading…');
