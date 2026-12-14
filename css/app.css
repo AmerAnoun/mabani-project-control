@@ -414,3 +414,15 @@ label.drop.dragon { outline: 3px solid var(--slate) !important; background: #d6e
 /* v2.6 – gallery: categories under each date */
 .galcat { margin: 10px 2px 6px; display: flex; align-items: center; gap: 6px; }
 .galcat .pp-tag { position: static; }
+/* v2.7 – field legibility: nothing smaller than 12 px; finger-size targets on touch screens */
+.badge, .pp-tag, .sb, .filters label, .ek span, .rph figcaption, .rph figcaption span, .facts span, .sheet .facts span, .kpi .s, .seg2 button, .cmp-t th, .cmp-t .st, .cmp-gain span,
+.com .lg, .com .com-kpi span, .com .com-kpi em, .com .com-g > div, .lpi em, .actbl th, .tabs button, .gal button i, .msr .sl, .hb.sm, .pj-hero .code, .pj-hero .tags span, .demo-flag { font-size: 12px; }
+@media (pointer: coarse) {
+  .chip { min-height: 40px; padding: 8px 14px; font-size: 14px; }
+  .linkbtn { min-height: 40px; padding: 8px 4px; }
+  .seg button, .seg2 button { min-height: 40px; }
+  .tabs button { min-height: 52px; }
+  .grid-table input.num { min-height: 40px; }
+}
+.warn-card { background: #FCEFD9; border: 1px solid #E8B565; }
+.tile .s.info { color: var(--teal-dark, #4f8a94); font-weight: 600; }
