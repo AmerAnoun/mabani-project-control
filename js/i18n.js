@@ -429,7 +429,26 @@
     'Notifications are blocked for this app. Allow them in the phone or browser settings, then try again.': 'التنبيهات محظورة لهذا التطبيق. اسمح بها من إعدادات الهاتف أو المتصفح ثم حاول مرة أخرى.',
     'Notifications are not set up on the server yet.': 'التنبيهات غير مفعّلة على الخادم بعد.',
     'Get these updates as alerts on this phone, even when the app is closed.': 'استلم هذه التحديثات كتنبيهات على هذا الهاتف، حتى لو كان التطبيق مغلقاً.',
-    'Turn on': 'تفعيل'
+    'Turn on': 'تفعيل',
+    'App calculation check': 'تحقق حساب التطبيق',
+    'The app calculates this report from the baseline plan and the P6 export, and compares every figure with the issued Excel dashboard.': 'يحسب التطبيق هذا التقرير من البرنامج الأساسي وملف P6، ويقارن كل رقم مع لوحة Excel الصادرة.',
+    'Check': 'تحقق',
+    'Calculating…': 'جارٍ الحساب…',
+    'No issued dashboard workbook is kept yet. Publish the dashboard (.xlsm) once, then check again.': 'لا يوجد ملف لوحة صادر محفوظ بعد. انشر ملف اللوحة (.xlsm) مرة واحدة ثم أعد التحقق.',
+    'No P6 export with data date {d} is kept in the app. Load it in Review & approve (P6 export), then check again.': 'لا يوجد ملف P6 بتاريخ بيانات {d} في التطبيق. حمّله في المراجعة والاعتماد ثم أعد التحقق.',
+    '{a} of {b} figures differ from the issued Excel dashboard.': '{a} من {b} رقماً تختلف عن لوحة Excel الصادرة.',
+    'All {n} figures agree with the issued Excel dashboard.': 'جميع الأرقام ({n}) مطابقة للوحة Excel الصادرة.',
+    'Source: {f} · {n} activities ({m} in the baseline plan)': 'المصدر: {f} · {n} نشاط ({m} في البرنامج الأساسي)',
+    'Figure': 'البند',
+    'App': 'التطبيق',
+    'Excel': 'Excel',
+    'Manpower actual in the app = average of the {n} day(s) entered in Daily for the week ending on the data date; Excel uses the figure typed on the Input sheet.': 'العمالة الفعلية في التطبيق = متوسط {n} يوم مُدخل في اليومية للأسبوع المنتهي بتاريخ البيانات؛ بينما يستخدم Excel الرقم المكتوب في صفحة الإدخال.',
+    'Planned cum %': 'المخطط التراكمي %',
+    'Actual cum %': 'الفعلي التراكمي %',
+    'Planned this period': 'المخطط لهذه الفترة',
+    'Actual this period': 'الفعلي لهذه الفترة',
+    'Earned value (AED)': 'القيمة المكتسبة (درهم)',
+    'Manpower actual': 'العمالة الفعلية'
   };
   let lang = 'en';
   function t(s, v) { let out = (lang === 'ar' && AR[s]) || s; if (v) for (const k in v) out = out.split('{' + k + '}').join(v[k]); return out; }

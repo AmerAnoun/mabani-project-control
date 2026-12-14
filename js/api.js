@@ -168,6 +168,14 @@
         chk(await sb.from('reports').insert({ project_id: pid, period_id: periodId, kind: 'P6 update file', file_path: path })); return path;
       },
       async p6Files(pid) { return chk(await sb.from('reports').select('*, periods(kind, number, cutoff)').eq('project_id', pid).eq('kind', 'P6 update file').order('issued_at', { ascending: false })); },
+      async dashSetup(pid) { return chk(await sb.from('dashboard_setup').select('data, updated_at').eq('project_id', pid).maybeSingle()); },
+      async saveDashSetup(pid, data) { chk(await sb.from('dashboard_setup').upsert({ project_id: pid, data, updated_at: new Date().toISOString() })); },
+      async p6ExportFor(pid, date) {   // the kept P6 export whose data date is this date (latest upload of that day's file)
+        const r = chk(await sb.from('reports').select('*').eq('project_id', pid).eq('kind', 'P6 export').like('file_path', `${pid}/p6/exports/${date}-%`).order('issued_at', { ascending: false }).limit(1))[0];
+        if (!r) return null;
+        const d = await sb.storage.from('reports').download(r.file_path); if (d.error) throw new Error(d.error.message);
+        return { name: r.file_path.split('/').pop(), issued_at: r.issued_at, bytes: new Uint8Array(await d.data.arrayBuffer()) };
+      },
       async feed(pid) { return chk(await sb.from('activity_feed').select('*').eq('project_id', pid).order('updated_at', { ascending: false }).limit(80)); },
       async pushKey() { const r = await sb.rpc('push_public_key'); if (r.error) throw r.error; return r.data; },
       async savePushSub(sub) { const j = sub.toJSON(); chk(await sb.from('push_subscriptions').upsert({ endpoint: j.endpoint, keys: j.keys }, { onConflict: 'endpoint' })); },

@@ -469,6 +469,60 @@
         toast(t('Report photos saved')); renderOverview();
       } catch (err) { toast(err.message, true); }
     };
+    if (can('review')) {
+      $('main').insertAdjacentHTML('beforeend', `<div class="card" id="appcalc" style="margin-top:12px"><div class="kvrow"><span><b>${t('App calculation check')}</b><div class="small muted">${t('The app calculates this report from the baseline plan and the P6 export, and compares every figure with the issued Excel dashboard.')}</div></span>
+        <button class="btn ghost" style="flex:none" id="acgo">${t('Check')}</button></div><div id="acout"></div></div>`);
+      $('#acgo').onclick = () => appCalcCheck(pick, reps);
+    }
+  }
+
+  // ------------------------------------------------------------ the app's own dashboard calculation, checked against Excel
+  async function dashSetupFor(pick, reps) {
+    const have = await api.dashSetup(S.project.id).catch(() => null);
+    if (have?.data?.baseline?.length) return have.data;
+    // first time: read the plan set-up from the issued dashboard workbook kept with a report
+    const withX = [pick, ...reps].find(r => r.xlsm_path);
+    if (!withX) throw new Error(t('No issued dashboard workbook is kept yet. Publish the dashboard (.xlsm) once, then check again.'));
+    const XLSX = await loadXLSX();
+    const blob = await api.fileBlob('reports', withX.xlsm_path);
+    const setup = window.DashCalc.setupFromWorkbook(XLSX, XLSX.read(await blob.arrayBuffer(), { type: 'array' }));
+    await api.saveDashSetup(S.project.id, setup);
+    return setup;
+  }
+  async function appCalcFor(pick, reps, setup) {
+    const exp = await api.p6ExportFor(S.project.id, pick.data_date);
+    if (!exp) throw new Error(t('No P6 export with data date {d} is kept in the app. Load it in Review & approve (P6 export), then check again.', { d: fmt(pick.data_date).replace(/[\u2066\u2069]/g, '') }));
+    const text = new TextDecoder('latin1').decode(exp.bytes);
+    const prog = window.DashCalc.progressFromXER(window.XER, text);
+    const weekly = pick.report_type !== 'Monthly';
+    const prevDate = weekly ? addDays(pick.data_date, -7) : (() => { const x = new Date(pick.data_date + 'T00:00:00Z'); return new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth(), 0)).toISOString().slice(0, 10); })();
+    const prevSnap = reps.find(r => r.data_date === prevDate && r.data?.actual !== null && r.data?.actual !== undefined);
+    // manpower: average of the days entered in Daily for the 7 days ending on the data date
+    const rows = await api.dailyRange(S.project.id, addDays(pick.data_date, -6), pick.data_date).catch(() => []);
+    const per = {}; rows.forEach(r => { per[r.day] = (per[r.day] || 0) + (r.mabani || 0) + (r.subcontractor || 0); });
+    const days = Object.keys(per).length;
+    const mpApp = days ? Math.round(Object.values(per).reduce((a, b) => a + b, 0) / days * 10) / 10 : null;
+    const app = window.DashCalc.calc(setup, prog, { dataDate: pick.data_date, reportType: pick.report_type, prevActual: prevSnap ? prevSnap.data.actual : null, manpowerActual: mpApp });
+    return { app, exp, prog, mpDays: days, prevSnap };
+  }
+  async function appCalcCheck(pick, reps) {
+    const out = $('#acout'), btn = $('#acgo'); btn.disabled = true;
+    out.innerHTML = `<p class="small muted">${t('Calculating…')}</p>`;
+    try {
+      const setup = await dashSetupFor(pick, reps);
+      const { app, exp, prog, mpDays } = await appCalcFor(pick, reps, setup);
+      const rows = window.DashCalc.compare(app, pick.data || {});
+      const bad = rows.filter(r => !r.ok);
+      const f = (v, k) => v === null || v === undefined || v === '' ? '–' : k === 'pct' ? pctTxt(v, 2) : k === 'num2' ? ltr(Number(v).toFixed(3)) : k === 'aed' ? ltr(Math.round(v).toLocaleString('en-US')) : k === 'date' && /^\d{4}-/.test(v) ? fmt(v) : k === 'num1' ? ltr(Number(v).toFixed(1)) : esc(String(v));
+      const mpRow = rows.find(r => r.label === 'Manpower actual');
+      out.innerHTML = `
+        <div class="${bad.length ? 'warnline' : 'okline'}" style="margin-top:10px">${bad.length ? t('{a} of {b} figures differ from the issued Excel dashboard.', { a: bad.length, b: rows.length }) : t('All {n} figures agree with the issued Excel dashboard.', { n: rows.length })}</div>
+        <p class="small muted" style="margin:8px 0">${t('Source: {f} · {n} activities ({m} in the baseline plan)', { f: esc(exp.name), n: prog.count, m: app.matched })}${app.checks.length ? ' · <b class="bad">' + app.checks.map(esc).join(' · ') + '</b>' : ''}</p>
+        <div class="tbl-wrap"><table class="tbl actbl"><thead><tr><th>${t('Figure')}</th><th>${t('App')}</th><th>${t('Excel')}</th><th></th></tr></thead><tbody>
+        ${rows.map(r => `<tr class="${r.ok ? '' : 'diff'}"><td>${esc(t(r.label))}</td><td>${f(r.app, r.kind)}</td><td>${f(r.excel, r.kind)}</td><td>${r.ok ? '✓' : '≠'}</td></tr>`).join('')}</tbody></table></div>
+        ${mpRow && !mpRow.ok ? `<p class="small muted" style="margin-top:8px">${t('Manpower actual in the app = average of the {n} day(s) entered in Daily for the week ending on the data date; Excel uses the figure typed on the Input sheet.', { n: mpDays })}</p>` : ''}`;
+    } catch (err) { out.innerHTML = `<div class="warnline" style="margin-top:10px">${esc(err.message)}</div>`; }
+    btn.disabled = false;
   }
 
 
@@ -1891,6 +1945,7 @@
         $('#dsave').onclick = async () => {
           $('#dsave').disabled = true;
           try { const n = await api.saveReports(S.project.id, snapshots); await api.saveCurve(S.project.id, curve);
+            try { await api.saveDashSetup(S.project.id, window.DashCalc.setupFromWorkbook(window.XLSX, wb)); } catch (e) { console.warn('dashboard set-up', e); }
             if (input.frames?.length) { await api.saveFrames(S.project.id, input.frames); S.project.info = { ...(S.project.info || {}), photo_frames: input.frames }; } S.reports = null; S.curve = null;
             const snap = snapshots.find(x => x.data_date === input.data_date && x.report_type === 'Weekly') || snapshots.find(x => x.data_date === input.data_date);
             if (pics.length && snap) for (const [i, ph] of pics.entries()) {
