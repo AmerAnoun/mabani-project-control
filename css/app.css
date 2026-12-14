@@ -352,3 +352,5 @@ a.btn { text-decoration: none; box-sizing: border-box; }
 /* v1.5.4 – drag and drop anywhere */
 body.dragging label.drop { outline: 2px dashed var(--teal); outline-offset: 2px; background: var(--lteal); }
 label.drop.dragon { outline: 3px solid var(--slate) !important; background: #d6e7ea !important; }
+/* v1.6.1 – on computers (mouse) filter chips wrap onto a second line instead of running off the right edge; phones keep the swipe row */
+@media (hover: hover) and (pointer: fine) { .chips { flex-wrap: wrap; overflow: visible; } }

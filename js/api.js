@@ -138,7 +138,7 @@
         return chk(await sb.from('hse_reports').upsert({ project_id: pid, file_path: path, issued_at: new Date().toISOString(), ...meta }, { onConflict: 'project_id,cutoff' }).select().single());
       },
       async fileBlob(bucket, path) { const r = await sb.storage.from(bucket).download(path); if (r.error) throw new Error(r.error.message); return r.data; },
-      async fileUrl(bucket, path) { const r = await sb.storage.from(bucket).createSignedUrl(path, 900); if (r.error) throw new Error(r.error.message); return r.data.signedUrl; },
+      async fileUrl(bucket, path, name) { const r = await sb.storage.from(bucket).createSignedUrl(path, 900, name ? { download: name } : undefined); if (r.error) throw new Error(r.error.message); return r.data.signedUrl; },
       async updatePhoto(id, fields) { return chk(await sb.from('photos').update(fields).eq('id', id).select().single()); },
       async uploadPhoto(pid, blob, meta, thumb) {
         const path = `${pid}/${meta.taken_on}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`;

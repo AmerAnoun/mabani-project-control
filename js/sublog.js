@@ -78,7 +78,9 @@
     let linked = 0; const unmatched = [];
     for (const it of items) {
       const L = by[it.log_name]; if (!L) continue;
-      const l = L.find(x => x.sn === it.sn && norm(x.description) === norm(it.description)) || L.find(x => x.ref && it.ref && x.ref === it.ref) || L.find(x => norm(x.description) === norm(it.description));
+      const l = L.find(x => x.sn === it.sn && norm(x.description) === norm(it.description)) || L.find(x => x.ref && it.ref && x.ref === it.ref) || L.find(x => norm(x.description) === norm(it.description))
+        // same row number in the same log, and the row got its reference since the P6 list was made (description often reworded then)
+        || L.find(x => x.sn === it.sn && !x.ref && it.ref && !items.some(o => o !== it && o.log_name === it.log_name && o.sn === it.sn));
       if (l) { it.sub_activity_id = l.sub_activity_id; it.app_activity_id = l.app_activity_id; if (l.sub_activity_id || l.app_activity_id) linked++; else it.no_p6 = true; }
       else unmatched.push(it);
     }

@@ -490,10 +490,10 @@
         <input type="file" id="hif" accept=".xlsx" class="hidden"><div id="hir"></div>
       </div>
       <div class="section-h"><h2>${t('Issued HSE reports')}</h2><span class="muted small">${list.length}</span></div>
-      <div class="list">${list.length ? list.map(r => `<div class="item" data-open="reports|${esc(r.file_path)}" style="cursor:pointer"><div class="main"><div class="nm" dir="ltr">${esc(r.report_no)}</div>
+      <div class="list">${list.length ? list.map(r => `<div class="item" data-open="reports|${esc(r.file_path)}|${esc(r.file_name || r.report_no + '.xlsx')}" style="cursor:pointer"><div class="main"><div class="nm" dir="ltr">${esc(r.report_no)}</div>
         <div class="meta">${t('Cut-off {d}', { d: fmt(r.cutoff) })}${r.summary?.manhours_to_date != null ? ' · ' + t('{n} man-hours to date', { n: Math.round(r.summary.manhours_to_date).toLocaleString('en-US') }) : ''}${r.summary?.lti_to_date != null ? ' · LTI ' + r.summary.lti_to_date : ''}</div></div><span class="chev">›</span></div>`).join('')
         : `<div class="empty">${t('No HSE report issued yet.')}</div>`}</div>`, { back: true });
-    $$('main [data-open]').forEach(b => b.onclick = () => { const [bk, p] = b.dataset.open.split('|'); openFile(bk, p); });
+    $$('main [data-open]').forEach(b => b.onclick = () => { const [bk, p, n] = b.dataset.open.split('|'); openFile(bk, p, n); });
     $('#hif').onchange = async e => {
       const f = e.target.files[0]; if (!f) return; e.target.value = '';
       const box = $('#hir'); box.innerHTML = `<p class="muted">${t('Reading…')}</p>`;
@@ -647,7 +647,7 @@
     if (pdf) { if (files.length > 1) throw new Error(t('Choose one PDF, or photos only.')); return pdf; }
     return imagesToPdf(files);
   }
-  async function openFile(bucket, path) { const w = window.open('', '_blank'); try { const u = await api.fileUrl(bucket, path); if (w) w.location = u; else location.href = u; } catch (e) { w?.close(); toast(e.message, true); } }
+  async function openFile(bucket, path, name) { const w = window.open('', '_blank'); try { const u = await api.fileUrl(bucket, path, name); if (w) w.location = u; else location.href = u; } catch (e) { w?.close(); toast(e.message, true); } }
   const sBadge = st => ({ A: ['ok', 'A – Approved'], B: ['ok', 'B – Approved as noted'], UR: ['rev', 'Under review'], C: ['warn', 'C – Revise & resubmit'], D: ['bad', 'D – Rejected'], NS: ['ns', 'Not submitted'] }[st] || ['ns', st || '–']);
   const badge = st => { const [c, l] = sBadge(st); return `<span class="sb ${c}">${t(l)}</span>`; };
 
@@ -1272,7 +1272,8 @@
         if (errs.length) { const pe = $('#perr', el); pe.innerHTML = errs.map(esc).join('<br>'); pe.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
         try {
           await api.saveProgress({ project_id: S.project.id, activity_id: a.activity_id, pct: v, act_start: as, act_finish: af, remark: rm || null });
-          S.acts = null; close(); toast(t('Submitted – the administrator will review it')); renderProgress();
+          const y = window.scrollY; S.acts = null; close(); toast(t('Submitted – the administrator will review it'));
+          await renderProgress(); window.scrollTo(0, y);   // stay at the same place in the list for the next activity
         } catch (err) { toast(err.message, true); }
       };
     });
