@@ -39,7 +39,14 @@
       const notes = [];
       if (a.act_start && to.start !== a.act_start && to.status !== 'Not Started') { if (to.start) notes.push(`rule start ${to.start} → kept existing actual start ${a.act_start}`); to.start = a.act_start; }
       if (a.act_start && to.status === 'Not Started') { to = { status: 'In Progress', start: a.act_start, finish: null, rem: from.rem }; notes.push('already started in P6 – kept in progress'); }
-      if (to.status === 'In Progress' && to.rem_by_elapsed) to.rem = elapsedRem(a, to.start, to.hold !== false);
+      if (to.status === 'In Progress' && to.rem_by_elapsed) {
+        const prevRem = (I.prevApproved || {})[id];
+        if (I.prevCutoff && a.status === 'In Progress' && to.start === a.act_start && prevRem !== undefined && prevRem !== null && a.rem_dur !== null && Number(prevRem) !== Number(a.rem_dur)) {
+          // the planner changed the remaining duration in P6 after the last approval: continue from his value (decision 14-Dec-2026, FAB-1000)
+          to.rem = Math.max(to.hold !== false ? 1 : 0, Number(a.rem_dur) - calOf(a).elapsed(add(I.prevCutoff, 1), cutoff));
+          notes.push(`continued from your P6 value ${Number(a.rem_dur)} d (app had approved ${Number(prevRem)} d)`);
+        } else to.rem = elapsedRem(a, to.start, to.hold !== false);
+      }
       delete to.rem_by_elapsed; delete to.hold;
       if (to.status === 'Complete') to.rem = 0;
       if (to.status === 'Not Started') { to.start = null; to.finish = null; to.rem = a.orig_dur; }

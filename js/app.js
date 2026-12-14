@@ -622,6 +622,10 @@
       const dd = S.project.data_date;
       const lastNo = Math.max(0, ...periods.filter(p => p.kind === 'weekly').map(p => p.number), ...reps.filter(r => r.report_type === 'Weekly' && r.data_date <= (dd || '9999')).map(r => +r.report_no || 0));
       if (!RV.xer || RV.pid !== pid) { RV.xer = null; try { const x = await api.latestP6Export(pid); if (x) RV.xer = checkXer(x.bytes, t('From Programme (P6) import'), true); } catch (err) { console.warn(err); } }
+      // the last approved period's values: an in-progress remaining duration changed by hand in P6 since then is respected
+      const lastAp = periods.filter(p => p.status === 'approved' && p.kind === 'weekly').sort((x, y) => y.number - x.number)[0];
+      let prevApproved = null; if (lastAp) { try { prevApproved = {}; (await api.periodUpdates(lastAp.id)).forEach(u => { if (u.final_status === 'In Progress') prevApproved[u.activity_id] = u.final_rem; }); } catch (err) { prevApproved = null; } }
+      RV.prevApproved = prevApproved; RV.prevCutoff = lastAp ? String(lastAp.cutoff).slice(0, 10) : null;
       Object.assign(RV, { pid, acts, cals, links, subs, procs, up, dns, entries, periods, files, dec: rerun ? RV.dec : {}, cutoff: RV.pid === pid && RV.cutoff ? RV.cutoff : (dd ? addDays(dd, 7) : today()), number: RV.pid === pid && RV.number ? RV.number : lastNo + 1 });
     }
     // procurement items with their row in the uploaded log (by P6 IDs, else by S/N)
@@ -629,7 +633,7 @@
     const logById = {}, logBySn = {}; (RV.up?.data?.procurement || []).forEach(r => { logBySn[r.sn] = r; if (r.po_activity_id || r.del_activity_id) logById[pk(r)] = r; });
     const procItems = RV.procs.map(i => ({ ...i, log: logById[pk(i)] || logBySn[i.sn] || null }));
     const pending = RV.entries.filter(e => (e.review || 'pending') === 'pending');
-    const res = Rules.run({ cutoff: RV.cutoff, projectStart: S.project.commencement || null, activities: RV.acts, calendars: RV.cals, links: RV.links, subItems: RV.subs.map(i => ({ ...i, kind: i.extra?.kind })), procItems, dns: RV.dns, entries: pending });
+    const res = Rules.run({ prevApproved: RV.prevApproved, prevCutoff: RV.prevCutoff, cutoff: RV.cutoff, projectStart: S.project.commencement || null, activities: RV.acts, calendars: RV.cals, links: RV.links, subItems: RV.subs.map(i => ({ ...i, kind: i.extra?.kind })), procItems, dns: RV.dns, entries: pending });
     RV.res = res;
     const shown = res.proposals.filter(p => p.changed || p.group === 'construction');
     const G = { construction: shown.filter(p => p.group === 'construction'), documents: shown.filter(p => p.group === 'documents'), procurement: shown.filter(p => p.group === 'procurement') };
