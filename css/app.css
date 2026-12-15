@@ -533,3 +533,5 @@ body.dvopen { overflow: hidden; }
 .fdet { border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; margin-bottom: 10px; }
 .fdet > summary { padding: 10px 0; font-weight: 700; cursor: pointer; }
 .sheet .btn svg { width: 18px; height: 18px; flex: none; }
+.backlink { border: 0; background: none; color: var(--slate); font-weight: 700; font-size: 14px; padding: 4px 0 8px; cursor: pointer; }
+.main-acts .btn svg, .two > .btn svg, .two > label.btn svg { width: 22px; height: 22px; flex: none; }
