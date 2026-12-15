@@ -432,3 +432,8 @@ details[data-g] > summary::-webkit-details-marker { display: none; }
 details[data-g][open] > summary .chev { transform: rotate(180deg); }
 details[data-g] > summary { border-bottom: 1px solid transparent; }
 details[data-g][open] > summary { border-bottom-color: var(--line, rgba(0,0,0,.08)); }
+
+/* 2.7.5 iPhone: date boxes keep inside their column */
+.two > * { min-width: 0; }
+input[type="date"].input, input[type="time"].input { -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; width: 100%; box-sizing: border-box; display: block; min-height: 44px; }
+input[type="date"].input::-webkit-date-and-time-value { text-align: start; }
