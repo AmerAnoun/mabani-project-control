@@ -1624,6 +1624,22 @@
           try { await api.delProcItem(r.id); toast(t('Deleted')); close(); quiet(renderProcurement); } catch (err) { toast(err.message, true); } }; });
   }
 
+  const supKey = x => String(x || '').toLowerCase().replace(/\b(l\.?l\.?c|sole|co|est|fze|fzc|trading)\b/g, '').replace(/[^a-z0-9\u0600-\u06ff]/g, '');
+  // LPO list grouped per supplier / subcontractor: subcontract first, then its LPOs, oldest first (the first PO is the one reported)
+  function lpoGroups(D, R) {
+    const G = new Map();
+    D.lpos.forEach(l => { const sc = l.doc_type === 'subcontract' ? l : D.lpos.find(x => x.id === l.parent_id && x.doc_type === 'subcontract');
+      const k = sc ? 'sc' + sc.id : 's' + supKey(l.supplier); if (!G.has(k)) G.set(k, { name: (sc || l).supplier || t('No supplier'), rows: [] }); G.get(k).rows.push(l); });
+    const groups = [...G.values()].map(g => (g.rows.sort((a, b) => (b.doc_type === 'subcontract') - (a.doc_type === 'subcontract') || (a.po_date < b.po_date ? -1 : 1)), g.last = g.rows.reduce((m, l) => l.po_date > m ? l.po_date : m, ''), g))
+      .sort((a, b) => a.last < b.last ? 1 : -1);
+    const row = (l, k, g) => `<div class="item" data-lpo="${l.id}" style="cursor:pointer;${g.rows.length > 1 ? 'margin-inline-start:14px' : ''}"><div class="main"><div class="nm" dir="ltr">${esc(l.po_number)}${l.doc_type && l.doc_type !== 'lpo' ? ` <span class="badge">${t(DOCT[l.doc_type])}</span>` : ''}${g.rows.length > 1 && l.doc_type !== 'subcontract' && k === g.rows.findIndex(x => x.doc_type !== 'subcontract') ? ` <span class="badge">${t('first')}</span>` : ''}</div>
+      <div class="meta">${fmt(l.po_date)} · ${(l.item_ids || []).map(id => R.find(r => r.id === id)?.material).filter(Boolean).map(esc).join(', ') || t('{n} item(s)', { n: 0 })}</div></div><span class="chev">›</span></div>`;
+    return groups.map(g => g.rows.length > 1
+      ? `<div class="section-h" style="margin-top:12px"><h2 style="font-size:14px">${esc(g.name)}</h2><span class="muted small">${t('{n} documents', { n: g.rows.length })}</span></div><div class="list">${g.rows.map((l, k) => row(l, k, g)).join('')}</div>`
+      : `<div class="list" style="margin-top:8px">${g.rows.map((l, k) => `<div class="item" data-lpo="${l.id}" style="cursor:pointer"><div class="main"><div class="nm"><span dir="ltr">${esc(l.po_number)}</span>${l.doc_type && l.doc_type !== 'lpo' ? ` <span class="badge">${t(DOCT[l.doc_type])}</span>` : ''}</div>
+        <div class="meta">${esc(l.supplier || '')} · ${fmt(l.po_date)} · ${(l.item_ids || []).map(id => R.find(r => r.id === id)?.material).filter(Boolean).map(esc).join(', ')}</div></div><span class="chev">›</span></div>`).join('')}</div>`).join('');
+  }
+
   // Gerly records what the subcontractor reports for an item (when he gives no LPO): order date, expected / actual delivery
   function subStatus(r) {
     const man = r.po_source === 'subcontractor' || !r.lpo_id, mx = today();
@@ -1758,7 +1774,7 @@
         <div class="meta"><span dir="ltr">${esc(r.head.po_number)}</span> · ${t('awarded {d}', { d: fmt(r.head.po_date) })} · ${t('{n} item(s)', { n: R.filter(x => x.sc?.id === r.head.id).length })} · ${t('{n} LPO(s)', { n: D.lpos.filter(x => x.parent_id === r.head.id).length })}</div></div><span class="chev">›</span></div>` : `<div class="item" data-r="${r.id}" style="cursor:pointer${r.sc ? ';margin-inline-start:14px' : ''}"><div class="main"><div class="nm">${esc(r.material)}</div>
         <div class="meta">${esc(r.discipline || '')}${r.longLead ? ' · <b>' + t('Long lead') + '</b>' : ''} · ${r.po ? t('PO {d}', { d: fmt(r.po) }) : t('latest PO {d}', { d: fmt(r.L.po_latest) })}${r.del ? ' · ' + t('delivered {d}', { d: fmt(r.del) }) : r.po ? ' · ' + t('delivery by {d}', { d: fmt(r.L.delivery_latest) }) : ''}</div></div>
         <div style="text-align:end"><span class="sb ${PST[r.state][0]}">${t(PST[r.state][1])}</span>${r.mism.length ? `<div class="small" style="color:var(--warn);font-weight:700">${t('Differs from log')}</div>` : ''}</div></div>`).join('') : `<div class="empty">${t('Nothing in this filter.')}</div>`}</div>
-      ${D.lpos.length ? `<div class="section-h"><h2>${t('LPOs and subcontracts')}</h2><span class="muted small">${D.lpos.length}</span></div><div class="list">${D.lpos.slice(0, 30).map(l => `<div class="item" data-lpo="${l.id}" style="cursor:pointer"><div class="main"><div class="nm" dir="ltr">${esc(l.po_number)}${l.doc_type && l.doc_type !== 'lpo' ? ` <span class="badge">${t(DOCT[l.doc_type])}</span>` : ''}</div><div class="meta">${(() => { const sc = l.parent_id && D.lpos.find(x => x.id === l.parent_id); return sc ? esc(t('Subcontract') + ': ' + (sc.supplier || sc.po_number)) + (l.supplier && l.supplier !== sc.supplier ? ' · ' + esc(l.supplier) : '') : esc(l.supplier || ''); })()} · ${fmt(l.po_date)} · ${t('{n} item(s)', { n: (l.item_ids || []).length || R.filter(r => r.lpo_id === l.id).length })}</div></div><span class="chev">›</span></div>`).join('')}</div>` : ''}`, { back: true });
+      ${D.lpos.length ? `<div class="section-h"><h2>${t('LPOs and subcontracts')}</h2><span class="muted small">${D.lpos.length}</span></div>${lpoGroups(D, R)}` : ''}`, { back: true });
     const lpoRows = D.lpos.map(l => ({ id: l.id, archived: l.archived, date: l.po_date, bucket: 'lpos', path: l.file_path, name: `${l.po_date} LPO ${safeName(l.po_number)}${l.supplier ? ' - ' + safeName(l.supplier) : ''} (${l.id}).${(l.file_path.split('.').pop() || 'pdf').toLowerCase()}` }));
     if (can('review')) { $('main').insertAdjacentHTML('beforeend', docArchiveCard('lpo', lpoRows)); bindDocArchive('lpo', lpoRows); }
     $$('[data-f]').forEach(b => b.onclick = () => { P.f = P.f === b.dataset.f && b.dataset.f !== 'attention' ? 'all' : b.dataset.f; soft(renderProcurement); });
@@ -1782,7 +1798,7 @@
       <p class="small muted hidden" id="lscn" style="margin:0 0 8px">${t('Tick all the items of this subcontract. They move under the subcontract; each item shows as ordered when you record the subcontractor’s order date or upload his LPO.')}</p>
       <label class="drop" for="lf">${I.upload}<div><b id="lfn">${t('File – PDF or photos')}</b></div></label><input type="file" id="lf" accept="application/pdf,image/*" multiple class="hidden">
       <div class="two" style="margin-top:10px"><div class="field"><label id="lnol">${t('PO number')}</label><input class="input" id="lno" dir="ltr" placeholder="BBMLPO1020-4"></div><div class="field"><label id="ldtl">${t('PO date')}</label><input class="input" type="date" id="ldt" max="${today()}"></div></div>
-      <div class="field"><label id="lsul">${t('Supplier')}</label><input class="input" id="lsu" placeholder="${t('e.g. Bucomac')}" value="${esc(pre.supplier || '')}"></div>
+      <div class="field"><label id="lsul">${t('Supplier')}</label><input class="input" id="lsu" list="lsul2" autocomplete="off" placeholder="${t('e.g. Bucomac')}" value="${esc(pre.supplier || '')}"><datalist id="lsul2">${[...new Map(D.lpos.filter(l => l.supplier).map(l => [supKey(l.supplier), l.supplier])).values()].map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>
       <div class="field"><label id="litl">${t('Items covered by this LPO')} <span class="muted small" id="lcnt"></span></label><input class="input sm" id="lq" placeholder="${t('Search material')}" style="margin-bottom:6px">
         <div class="lpo-items" id="lit">${order.map(lpi).join('')}</div>
         <button type="button" class="linkbtn" id="lnew" style="margin-top:6px">+ ${t('Item not in the list')}</button>
@@ -1819,7 +1835,7 @@
         } catch (err) { toast(err.message, true); } b.disabled = false;
       };
       $('#lgo', el).onclick = async () => {
-        const no = $('#lno', el).value.trim(), dt = $('#ldt', el).value, su = $('#lsu', el).value.trim();
+        const no = $('#lno', el).value.trim(), dt = $('#ldt', el).value, su0 = $('#lsu', el).value.trim(), su = (su0 && D.lpos.find(l => l.supplier && supKey(l.supplier) === supKey(su0))?.supplier) || su0;
         if (!files.length) return toast(t('Attach the file.'), true);
         if (!no || !dt) return toast(t('Enter the number and date.'), true);
         if (dt > today()) return toast(t('The date cannot be in the future.'), true);
