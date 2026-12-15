@@ -847,6 +847,8 @@
     'A new version is ready – it opens the next time you start the app.': 'نسخة جديدة جاهزة – ستفتح عند تشغيل التطبيق في المرة القادمة.',
     'Date': 'التاريخ',
     'Filters': 'الفلاتر',
+    'Saves LPOs, contracts and delivery notes, each completed week in its own folder (WR-xx, Monday – Sunday), inside "LPOs" and "Delivery Notes". Choose the project folder once. The files also stay in the app.': 'يحفظ أوامر الشراء والعقود وإشعارات التسليم، كل أسبوع مكتمل في مجلد خاص (WR-xx، من الاثنين إلى الأحد) داخل "LPOs" و"Delivery Notes". اختر مجلد المشروع مرة واحدة. تبقى الملفات أيضًا في التطبيق.',
+    '{a} LPO / contract file(s) · {b} delivery note(s)': '{a} ملف أمر شراء / عقد · {b} إشعار تسليم',
     'LPO due by': 'أمر الشراء مطلوب بحلول',
     '{n} ordered / delivered': '{n} تم طلبها / تسليمها',
     'Scan document': 'مسح المستند ضوئيًا',

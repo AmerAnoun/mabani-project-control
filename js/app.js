@@ -2206,19 +2206,23 @@ Document Controller – MABANI`;
 
   // ------------------------------------------------------------ ARCHIVE delivery notes / LPOs to the laptop, one folder per reporting week (files stay in the app)
   const weekEnd = d => { const w = new Date(d + 'T00:00:00Z').getUTCDay(); return addDays(d, (7 - w) % 7); };   // Sunday cut-off on or after the date
-  function docArchiveCard(kind, rows) {
+  // one archive card for all procurement documents (2.9.6): LPOs and contracts go to "LPOs", delivery notes to "Delivery Notes", one folder per reporting week
+  const ARCH_DIR = { lpo: 'LPOs', dn: 'Delivery Notes' };
+  const archDue = groups => { const dd = S.project.data_date; return groups.flatMap(g => g.rows.filter(r => !r.archived && r.date && dd && r.date <= dd).map(r => ({ ...r, kind: g.kind }))); };
+  function docArchiveCard(groups) {
     if (!can('review')) return '';
-    const dd = S.project.data_date, due = rows.filter(r => !r.archived && r.date && dd && r.date <= dd);
+    const dd = S.project.data_date, due = archDue(groups), done = groups.reduce((n, g) => n + g.rows.filter(r => r.archived).length, 0);
+    const nL = due.filter(r => r.kind === 'lpo').length, nD = due.filter(r => r.kind === 'dn').length;
     return `<div class="card" style="margin-top:16px"><div class="ov-h">${t('Archive to the laptop')}</div>
-      <p class="small muted" style="margin-top:0">${t('Saves each completed week in its own folder (WR-xx, Monday – Sunday). Choose the project folder once; the app creates "{f}" inside it. The files also stay in the app.', { f: kind === 'dn' ? 'Delivery Notes' : 'LPOs' })}</p>
+      <p class="small muted" style="margin-top:0">${t('Saves LPOs, contracts and delivery notes, each completed week in its own folder (WR-xx, Monday – Sunday), inside "LPOs" and "Delivery Notes". Choose the project folder once. The files also stay in the app.')}</p>
       <button class="btn ghost block" id="docarch" ${window.showDirectoryPicker && due.length ? '' : 'disabled'}>${t('Archive {n} file(s) up to {d}', { n: due.length, d: fmt(dd) })}</button>
-      <p class="small muted" id="docst">${window.showDirectoryPicker ? (rows.some(r => r.archived) ? t('{n} already archived.', { n: rows.filter(r => r.archived).length }) : '') : t('Saving to a folder needs Chrome or Edge on the laptop.')}</p></div>`;
+      ${due.length ? `<p class="small muted" style="margin:6px 0 0">${t('{a} LPO / contract file(s) · {b} delivery note(s)', { a: nL, b: nD })}</p>` : ''}
+      <p class="small muted" id="docst">${window.showDirectoryPicker ? (done ? t('{n} already archived.', { n: done }) : '') : t('Saving to a folder needs Chrome or Edge on the laptop.')}</p></div>`;
   }
-  function bindDocArchive(kind, rows) {
+  function bindDocArchive(groups) {
     const b = $('#docarch'); if (!b) return;
     b.onclick = async () => {
-      const dd = S.project.data_date, due = rows.filter(r => !r.archived && r.date && dd && r.date <= dd);
-      if (!due.length) return;
+      const due = archDue(groups); if (!due.length) return;
       b.disabled = true;
       try {
         const reps = (S.reports || await api.reports(S.project.id)).filter(r => r.report_type === 'Weekly' && r.report_no);
@@ -2226,11 +2230,11 @@ Document Controller – MABANI`;
         const wr = cut => { if (!ref) return ''; const n = ref.report_no + Math.round((new Date(cut) - new Date(ref.data_date)) / 6048e5); return 'WR-' + String(n).padStart(2, '0') + ' '; };
         const clean = s => fmt(s).replace(/[⁦⁩]/g, '');
         const items = due.map(r => { const cut = weekEnd(r.date);
-          return { dir: [kind === 'dn' ? 'Delivery Notes' : 'LPOs', `${wr(cut)}${clean(addDays(cut, -6))} to ${clean(cut)}`], name: r.name, blob: () => api.fileBlob(r.bucket, r.path),
+          return { dir: [ARCH_DIR[r.kind], `${wr(cut)}${clean(addDays(cut, -6))} to ${clean(cut)}`], name: r.name, blob: () => api.fileBlob(r.bucket, r.path),
             onStep: i => $('#docst').textContent = t('Saving {a} of {b}…', { a: i + 1, b: due.length }) }; });
         const where = await writeFiles('pmcs-docs', items);
-        await api.markArchived(kind, due.map(r => r.id));
-        toast(t('{n} file(s) archived in "{d}"', { n: due.length, d: where })); quiet(kind === 'dn' ? renderDelivery : renderProcurement);
+        for (const k of ['lpo', 'dn']) { const ids = due.filter(r => r.kind === k).map(r => r.id); if (ids.length) await api.markArchived(k, ids); }
+        toast(t('{n} file(s) archived in "{d}"', { n: due.length, d: where })); quiet(renderProcurement);
       } catch (err) { if (err.name !== 'AbortError') toast(err.message, true); b.disabled = false; $('#docst').textContent = t('Nothing was marked as archived.'); }
     };
   }
@@ -2279,7 +2283,7 @@ Document Controller – MABANI`;
     const nm0 = {}; R.forEach(r => nm0[r.id] = r.material);
     const dnRows = D.dns.map(d => ({ id: d.id, archived: d.archived, date: d.received_date, bucket: 'delivery-notes', path: d.file_path,
       name: `${d.received_date} DN ${safeName(d.dn_number || 'no number')}${d.supplier ? ' - ' + safeName(d.supplier) : ''} - ${safeName(d.record_only ? 'Record only' : nm0[d.procurement_item_id] || '')} (${d.id}).pdf` }));
-    if (can('review') && V === 'docs') { $('main').insertAdjacentHTML('beforeend', docArchiveCard('lpo', lpoRows) + docArchiveCard('dn', dnRows)); bindDocArchive('lpo', lpoRows); bindDocArchive('dn', dnRows); }
+    if (can('review') && V === 'docs') { const ag = [{ kind: 'lpo', rows: lpoRows }, { kind: 'dn', rows: dnRows }]; $('main').insertAdjacentHTML('beforeend', docArchiveCard(ag)); bindDocArchive(ag); }
     $$('main [data-dn]').forEach(el => el.onclick = () => dnSheet(D.dns.find(x => String(x.id) === el.dataset.dn), D));
     $$('main [data-adddn]').forEach(b => b.onclick = () => dnForm(D, { supplier: b.dataset.adddn }));
     if ($('#adddn')) $('#adddn').onclick = () => dnForm(D);
