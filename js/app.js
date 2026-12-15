@@ -1471,7 +1471,8 @@
   async function renderEngineering(keep) {
     if (!can('submittal_upload') && !can('view_status') && !can('po_dates') && !can('delivery_notes')) return renderHome();
     S.memo = S.memo || {};
-    if (!(keep === true && S.memo.eng)) { shell('Engineering', `<div class="empty">${t('Loading…')}</div>`, { back: true }); S.memo.eng = await Promise.all([api.subLatest(S.project.id), api.subItems(S.project.id)]); S.memo.rem = await api.reminders(S.project.id).catch(() => []); S.memo.cals = await api.calendars(S.project.id).catch(() => []); }
+    if (!(keep === true && S.memo.eng)) { shell('Engineering', `<div class="empty">${t('Loading…')}</div>`, { back: true }); S.memo.eng = await Promise.all([api.subLatest(S.project.id), api.subItems(S.project.id)]); S.memo.rem = await api.reminders(S.project.id).catch(() => []); S.memo.cals = await api.calendars(S.project.id).catch(() => []);
+      S.memo.tf = Object.fromEntries((await api.activities(S.project.id).catch(() => [])).filter(a => a.total_float != null).map(a => [a.activity_id, +a.total_float])); }
     const [up, items] = S.memo.eng;
     const E = S.eng = S.eng || { log: '', st: 'attention', q: '' };
     const asAt = up?.log_date || today();
@@ -1491,6 +1492,9 @@
       return { since: r.submitted, days: wdBetween(r.submitted, now), due, late: due < now ? wdBetween(due, now) : 0 }; };
     const REM = S.memo.rem || []; const remOf = i => REM.filter(r => (r.refs || []).includes(i.ref || '')).map(r => r.sent_at).sort().pop();
     const od = i => subLate(i) || !!wc(i)?.late;
+    const tfOf = i => S.memo.tf?.[i.sub_activity_id] ?? null;   // total float of the submission activity in the latest P6 update
+    const lateTag = i => { if (i.status !== 'NS') return { txt: t('Consultant late'), c: 'var(--late)' }; const f = tfOf(i);
+      return f != null && f > 0 ? { txt: t('Behind baseline · {n} days float available', { n: f % 1 ? f.toFixed(1) : f }), c: 'var(--warn)' } : { txt: t('Behind baseline') + (f != null ? ' · ' + t('no float') : ''), c: 'var(--late)' }; };
     const lateW = all.filter(i => wc(i)?.late).filter((i, k, A) => A.findIndex(x => x.log_name + '|' + (x.ref || '#' + x.sn) === i.log_name + '|' + (i.ref || '#' + i.sn)) === k);   // one per submittal (drawings of one reference count once)
     const kpiKeys = ['AB', 'UR', 'C', 'D', 'overdue'];   // the tiles count submittals (MIR/WIR excluded), one per reference, as on Roma's dashboard
     const filt = all.filter(i => (!kpiKeys.includes(E.st) || i.kind !== 'inspection') && (!E.log || i.log_name === E.log) && (E.st === 'all' ? true : E.st === 'attention' ? (od(i) || ['C', 'D', 'UR'].includes(i.status)) : E.st === 'overdue' ? od(i) : E.st === 'late' ? !!wc(i)?.late : E.st === 'AB' ? ['A', 'B'].includes(i.status) : i.status === E.st)
@@ -1506,7 +1510,7 @@
           ${up.file_path ? `<button class="btn ghost" id="sdl" style="padding:6px 12px;font-size:13px;margin-inline-start:auto">${I.doc} ${t('Download the latest log')}</button>` : ''}</div>
           ${up.file_path && mine(up.uploaded_by) ? `<button class="linkbtn" id="sundo" style="margin-top:6px">${t('Undo this upload (uploaded by mistake)')}</button>` : ''}
         <div class="ekpi">${kpi('all', 'Total submittals', sum?.total)}${kpi('AB', 'Approved (A+B)', sum?.approved, 'ok')}${kpi('UR', 'Under review', sum?.review, 'rev')}${kpi('C', 'Revise & resubmit', sum?.C, 'warn')}${kpi('D', 'Rejected', sum?.D, 'bad')}${kpi('overdue', 'Overdue', (sum?.overdue_submission || 0) + lateW.length, 'bad')}</div>
-        <div class="small muted" style="margin:6px 2px 10px">${t('Overdue = {a} not submitted by the baseline date (as at {d}) + {b} late with the consultant.', { a: sum?.overdue_submission || 0, b: lateW.length, d: fmt(asAt) })}</div>
+        <div class="small muted" style="margin:6px 2px 10px">${t('Overdue = {a} not submitted by the baseline date (as at {d}) + {b} late with the consultant.', { a: sum?.overdue_submission || 0, b: lateW.length, d: fmt(asAt) })}${(n => n ? ' ' + t('{n} of the late submissions still have float in P6.', { n }) : '')(all.filter((i, k, A) => subLate(i) && tfOf(i) > 0 && A.findIndex(x => x.log_name + '|' + (x.ref || '#' + x.sn) === i.log_name + '|' + (i.ref || '#' + i.sn)) === k).length)}</div>
         ${lateW.length && (can('submittal_upload') || isAdmin()) ? `<button class="btn block" id="remall" style="margin:4px 0 10px">${t('Remind the consultant ({n} late)', { n: lateW.length })}</button>` : ''}
         <div class="chips" style="margin-bottom:6px"><button class="chip ${E.st === 'all' ? 'on' : ''}" data-k="all">${t('All')}</button><button class="chip ${E.st === 'attention' ? 'on' : ''}" data-k="attention">${t('Needs attention')}</button>${lateW.length ? `<button class="chip ${E.st === 'late' ? 'on' : ''}" data-k="late">${t('Late with consultant')}<span class="n">${lateW.length}</span></button>` : ''}</div>
         <div class="chips" style="margin-bottom:6px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Log:')}</span><button class="chip ${!E.log ? 'on' : ''}" data-l="">${t('All logs')}</button>${logs.map(l => `<button class="chip ${E.log === l ? 'on' : ''}" data-l="${esc(l)}">${esc(t(short(l)))}<span class="n">${all.filter(i => i.log_name === l).length}</span></button>`).join('')}</div>
@@ -1515,7 +1519,7 @@
         <div class="list">${filt.length ? filt.slice(0, 200).map(i => `<div class="item" data-i="${i.id}" style="cursor:pointer"><div class="main"><div class="nm">${esc(i.description)}</div>
           <div class="meta">${esc(t(short(i.log_name)))}${i.ref ? ' · <span dir="ltr">' + esc(i.ref) + '</span>' : ''}${i.extra?.planned_approval ? ' · ' + t('baseline approval {d}', { d: fmt(i.extra.planned_approval) }) : ''}</div>
           ${(w => w ? `<div class="small" style="${w.late ? 'color:var(--late);font-weight:700' : 'color:var(--muted)'}">${t('With consultant {n} working days', { n: w.days })} · ${w.late ? t('{n} working days late (due {d})', { n: w.late, d: fmt(w.due) }) : w.due ? t('due {d}', { d: fmt(w.due) }) : ''}${remOf(i) ? ' · ' + t('reminded {d}', { d: fmt(remOf(i).slice(0, 10)) }) : ''}</div>` : '')(wc(i))}</div>
-          <div style="text-align:end">${badge(i.status)}${od(i) ? `<div class="small" style="color:var(--late);font-weight:700">${t(i.status === 'NS' ? 'Submission behind baseline' : 'Consultant late')}</div>` : ''}</div></div>`).join('') : `<div class="empty">${t('Nothing in this filter.')}</div>`}</div>
+          <div style="text-align:end">${badge(i.status)}${od(i) ? (g => `<div class="small" style="color:${g.c};font-weight:700">${g.txt}</div>`)(lateTag(i)) : ''}</div></div>`).join('') : `<div class="empty">${t('Nothing in this filter.')}</div>`}</div>
         ${filt.length > 200 ? `<p class="small muted">${t('Showing the first 200 – narrow the filter.')}</p>` : ''}`
       : `<div class="empty">${t('No submittal log uploaded yet.')}</div>`}
       <div id="pcpsbox"></div>`, { back: true });
@@ -1526,7 +1530,7 @@
     if ($('#eq')) $('#eq').oninput = e => { E.q = e.target.value; clearTimeout(E.tq); E.tq = setTimeout(() => { soft(renderEngineering).then(() => { const q = $('#eq'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }); }, 350); };
     $$('[data-i]').forEach(el => el.onclick = () => { const i = all.find(x => String(x.id) === el.dataset.i), x = i.extra || {};
       sheet(`<h2 style="margin:0 0 4px">${esc(i.description)}</h2><div class="small muted">${esc(t(short(i.log_name)))} · #${i.sn}${i.ref ? ' · <span dir="ltr">' + esc(i.ref) + '</span>' : ''}</div>
-        <div style="margin:10px 0">${badge(i.status)} ${od(i) ? `<span class="sb bad">${t(i.status === 'NS' ? 'Submission behind baseline' : 'Consultant late')}</span>` : ''}</div>
+        <div style="margin:10px 0">${badge(i.status)} ${od(i) ? (g => `<span class="sb ${g.c === 'var(--warn)' ? 'warn' : 'bad'}">${g.txt}</span>`)(lateTag(i)) : ''}</div>
         ${(w => w ? `<div class="card flat" style="margin-bottom:10px"><div class="kv"><span>${t('With the consultant since')}</span><b>${fmt(w.since)} · ${t('{n} working days', { n: w.days })}</b>
           <span>${t('Review period')}</span><b>${t('{n} working days', { n: REVIEW_WD })} · ${t('due {d}', { d: fmt(w.due) })}</b>
           <span>${t('Status')}</span><b style="${w.late ? 'color:var(--late)' : ''}">${w.late ? t('{n} working days late', { n: w.late }) : t('Within the review period')}</b>

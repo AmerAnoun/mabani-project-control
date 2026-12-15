@@ -333,7 +333,7 @@
       async importProgramme(pid, prog, onStep, mode = 'baseline') {
         if (mode === 'update') {
           const have = new Set(await this.activityIds(pid));
-          const rows = prog.activities.filter(a => have.has(a.activity_id)).map(a => ({ project_id: pid, activity_id: a.activity_id, name: a.name, status: a.status, act_start: a.act_start, act_finish: a.act_finish, rem_dur: a.rem_dur }));
+          const rows = prog.activities.filter(a => have.has(a.activity_id)).map(a => ({ project_id: pid, activity_id: a.activity_id, name: a.name, status: a.status, act_start: a.act_start, act_finish: a.act_finish, rem_dur: a.rem_dur, total_float: a.total_float }));
           for (let i = 0; i < rows.length; i += 400) {
             onStep?.(`Status ${Math.min(i + 400, rows.length)} / ${rows.length}`);
             chk(await sb.from('activities').upsert(rows.slice(i, i + 400), { onConflict: 'project_id,activity_id' }));

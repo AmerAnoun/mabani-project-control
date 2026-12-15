@@ -67,7 +67,8 @@
         bl_start: d10(t.target_start_date), bl_finish: d10(t.target_end_date),
         orig_dur: Math.round(+t.target_drtn_hr_cnt / 8 * 100) / 100, codes: taskCodes[t.task_id] || {},
         status: st[t.status_code] || 'Not Started', act_start: d10(t.act_start_date), act_finish: d10(t.act_end_date),
-        rem_dur: Math.round(+(t.remain_drtn_hr_cnt || 0) / 8 * 100) / 100
+        rem_dur: Math.round(+(t.remain_drtn_hr_cnt || 0) / 8 * 100) / 100,
+        total_float: t.total_float_hr_cnt === '' || t.total_float_hr_cnt == null ? null : Math.round(+t.total_float_hr_cnt / 8 * 10) / 10   // working days, from the P6 schedule (F9)
       };
     });
     const links = (T.TASKPRED?.rows || []).filter(r => id2code[r.task_id] && id2code[r.pred_task_id])
