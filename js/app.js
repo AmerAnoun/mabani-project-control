@@ -337,6 +337,27 @@
   const bindWhen = (st, attr, redraw) => { $$(`[data-${attr}ev]`).forEach(b => b.onclick = () => { st.ev = msel(st.ev, b.getAttribute(`data-${attr}ev`)); redraw(); });
     $$(`[data-${attr}win]`).forEach(b => b.onclick = () => { st.win = b.getAttribute(`data-${attr}win`); redraw(); }); };
   const revIn = (i, w, test) => (i.revisions || []).some(r => test(r, w));
+  // phones (2.8.12): filter rows sit in a "Filters" panel that slides up; one line on the page shows the filters that are on (tap × to remove)
+  const fPanel = (inner, n) => `<div class="fbar"><button class="chip fbtn" data-fopen><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>${t('Filters')}<span class="n fcount"></span></button><div class="fsum"></div></div>
+    <div class="fbox"><div class="fbox-h"><b>${t('Filters')}</b><button class="fx" data-fclose aria-label="${t('Close')}">×</button></div>${inner}
+      <button class="btn block fgo" data-fclose>${t('Show {n} results', { n })}</button></div><div class="fbg" data-fclose></div>`;
+  const isAllChip = b => [...b.attributes].some(a => a.name.startsWith('data-') && !a.name.endsWith('win') && (a.value === '' || a.value === 'all'));
+  function fillFsum() {
+    $$('main .fbar').forEach(bar => { const box = bar.parentElement.querySelector('.fbox'); if (!box) return;
+      const on = [...box.querySelectorAll('.chip.on, .seg button.on')].filter(b => !isAllChip(b)), real = on.filter(b => ![...b.attributes].some(a => a.name.endsWith('win')));
+      const sig = on.map(b => b.textContent).join('|') + '#' + box.querySelectorAll('.chip.on').length; if (bar.dataset.sig === sig) return; bar.dataset.sig = sig;
+      bar.querySelector('.fcount').textContent = real.length || '';
+      const sum = bar.querySelector('.fsum'); sum.innerHTML = '';
+      on.forEach(b => { const x = document.createElement('button'), lab = b.cloneNode(true); lab.querySelectorAll('.n').forEach(n => n.remove());
+        const win = [...b.attributes].some(a => a.name.endsWith('win')); x.className = 'chip on fs'; x.textContent = lab.textContent.trim() + (win ? '' : ' ×');
+        if (!win) x.onclick = () => b.click(); sum.appendChild(x); });
+      if (real.length) { const c = document.createElement('button'); c.className = 'chip fs fclear'; c.textContent = t('Clear'); c.onclick = async () => { for (let n = 0; n < 20; n++) { const bx = $('main .fbox'); const b = bx && [...bx.querySelectorAll('.chip.on, .seg button.on')].find(x => !isAllChip(x) && ![...x.attributes].some(a => a.name.endsWith('win')));
+          if (!b) break; b.click(); await new Promise(r => setTimeout(r, 150)); } }; sum.appendChild(c); } });
+  }
+  document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-fopen]')) { document.body.classList.add('fopen'); }
+    else if (e.target.closest && e.target.closest('[data-fclose]')) document.body.classList.remove('fopen'); });
+  addEventListener('hashchange', () => document.body.classList.remove('fopen'));
+  let fRaf = 0; new MutationObserver(() => { if (fRaf || !$('main .fbar')) return; fRaf = requestAnimationFrame(() => { fRaf = 0; fillFsum(); }); }).observe(document.getElementById('app') || document.body, { childList: true, subtree: true });
   const anyOf = (v, test) => { const a = arr(v); return !a.length || a.some(test); };
   // ------------------------------------------------------------ "i" help tips (tap the small i for a short explanation)
   const TIPS = {
@@ -1590,9 +1611,9 @@
         <div class="ekpi">${kpi('all', 'Total submittals', sum?.total)}${kpi('AB', 'Approved (A+B)', sum?.approved, 'ok')}${kpi('UR', 'Under review', sum?.review, 'rev')}${kpi('C', 'Revise & resubmit', sum?.C, 'warn')}${kpi('D', 'Rejected', sum?.D, 'bad')}${kpi('overdue', 'Overdue', nSubLate + lateW.length, 'bad')}</div>
         <div class="small muted" style="margin:6px 2px 10px">${t('Overdue = {a} not submitted by the baseline date (as at {d}) + {b} late with the consultant.', { a: nSubLate, b: lateW.length, d: fmt(asAt) })}${(n => n ? ' ' + t('{n} of the late submissions still have float in P6.', { n }) : '')(all.filter((i, k, A) => subLate(i) && tfOf(i) > 0 && A.findIndex(x => x.log_name + '|' + (x.ref || '#' + x.sn) === i.log_name + '|' + (i.ref || '#' + i.sn)) === k).length)}</div>
         ${lateW.length && (can('submittal_upload') || isAdmin()) ? `<button class="btn block" id="remall" style="margin:4px 0 10px">${t('Remind the consultant ({n} late)', { n: lateW.length })}</button>` : ''}
-        <div class="chips" style="margin-bottom:6px"><button class="chip ${isOn(E.st, 'all') ? 'on' : ''}" data-k="all">${t('All')}</button><button class="chip ${isOn(E.st, 'attention') ? 'on' : ''}" data-k="attention">${t('Needs attention')}</button>${lateW.length ? `<button class="chip ${isOn(E.st, 'late') ? 'on' : ''}" data-k="late">${t('Late with consultant')}<span class="n">${lateW.length}</span></button>` : ''}</div>
+        ${fPanel(`        <div class="chips" style="margin-bottom:6px"><button class="chip ${isOn(E.st, 'all') ? 'on' : ''}" data-k="all">${t('All')}</button><button class="chip ${isOn(E.st, 'attention') ? 'on' : ''}" data-k="attention">${t('Needs attention')}</button>${lateW.length ? `<button class="chip ${isOn(E.st, 'late') ? 'on' : ''}" data-k="late">${t('Late with consultant')}<span class="n">${lateW.length}</span></button>` : ''}</div>
         <div class="chips" style="margin-bottom:6px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Log:')}</span><button class="chip ${isOn(E.log, '') ? 'on' : ''}" data-l="">${t('All logs')}</button>${logs.map(l => `<button class="chip ${isOn(E.log, l) ? 'on' : ''}" data-l="${esc(l)}">${esc(t(short(l)))}<span class="n">${all.filter(i => i.log_name === l).length}</span></button>`).join('')}</div>
-        ${whenRow(E, [['sub', 'Submitted'], ['appr', 'Approved'], ['cd', 'Returned C / D']], 'e')}
+        ${whenRow(E, [['sub', 'Submitted'], ['appr', 'Approved'], ['cd', 'Returned C / D']], 'e')}`, filt.length)}
         <input class="input" id="eq" placeholder="${t('Search description or reference')}" value="${esc(E.q)}" style="margin-bottom:10px">
         ${kpiSel && filt.length ? (() => { const u = new Set(filt.map(i => i.log_name + '|' + (i.ref || '#' + i.sn))).size; return u !== filt.length ? `<p class="small muted" style="margin:0 2px 8px">${t('{s} submittals · {r} log rows – rows with the same reference are one submittal (e.g. several drawings in one submission).', { s: u, r: filt.length })}</p>` : ''; })() : ''}
         <div class="list">${filt.length ? filt.slice(0, 200).map(i => `<div class="item" data-i="${i.id}" style="cursor:pointer"><div class="main"><div class="nm">${esc(i.description)}</div>
@@ -2035,9 +2056,9 @@ Document Controller – MABANI`;
       <div class="seg2" style="display:flex;gap:6px;margin:4px 0 12px"><button class="chip ${V === 'items' ? 'on' : ''}" data-v="items" style="flex:1">${t('Items')} <span class="n">${R.length}</span></button><button class="chip ${V === 'docs' ? 'on' : ''}" data-v="docs" style="flex:1">${t('Suppliers & subcontracts')} <span class="n">${nDocs}</span></button></div>
       ${V === 'items' ? `
       <div class="ekpi">${kpi('all', 'Items', R.length)}${kpi('podue', 'Due for LPO', c('podue'), 'warn')}${kpi('polate', 'LPO overdue', c('polate'), 'bad')}${kpi('po', 'Ordered – not delivered', c('po') + c('dlate'), 'rev')}${kpi('dlate', 'Delivery late', c('dlate'), 'bad')}${kpi('delivered', 'Delivered', c('delivered'), 'ok')}</div>
-      <div class="chips" style="margin:10px 0 6px"><button class="chip ${isOn(P.f, 'all') ? 'on' : ''}" data-f="all">${t('All')}</button><button class="chip ${isOn(P.f, 'attention') ? 'on' : ''}" data-f="attention">${t('Needs attention')}</button><button class="chip ${isOn(P.f, 'await') ? 'on' : ''}" data-f="await">${t('Awaiting approval')}</button>${R.some(r => r.sc) ? `<button class="chip ${isOn(P.f, 'sub') ? 'on' : ''}" data-f="sub">${t('Under subcontract / supplier – order pending')}<span class="n">${c('sub')}</span></button>` : ''}${R.some(r => r.stale) ? `<button class="chip ${isOn(P.f, 'stale') ? 'on' : ''}" data-f="stale">${t('No subcontractor update 14+ days')}<span class="n">${R.filter(r => r.stale).length}</span></button>` : ''}<button class="chip ${isOn(P.f, 'mism') ? 'on' : ''}" data-f="mism">${t('Differs from log')}<span class="n">${R.filter(r => r.mism.length).length}</span></button>
+      <div style="margin-top:10px">${fPanel(`      <div class="chips" style="margin:10px 0 6px"><button class="chip ${isOn(P.f, 'all') ? 'on' : ''}" data-f="all">${t('All')}</button><button class="chip ${isOn(P.f, 'attention') ? 'on' : ''}" data-f="attention">${t('Needs attention')}</button><button class="chip ${isOn(P.f, 'await') ? 'on' : ''}" data-f="await">${t('Awaiting approval')}</button>${R.some(r => r.sc) ? `<button class="chip ${isOn(P.f, 'sub') ? 'on' : ''}" data-f="sub">${t('Under subcontract / supplier – order pending')}<span class="n">${c('sub')}</span></button>` : ''}${R.some(r => r.stale) ? `<button class="chip ${isOn(P.f, 'stale') ? 'on' : ''}" data-f="stale">${t('No subcontractor update 14+ days')}<span class="n">${R.filter(r => r.stale).length}</span></button>` : ''}<button class="chip ${isOn(P.f, 'mism') ? 'on' : ''}" data-f="mism">${t('Differs from log')}<span class="n">${R.filter(r => r.mism.length).length}</span></button>
         </div><div class="chips" style="margin:0 0 8px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Lead time:')}</span><button class="chip ${isOn(P.lead, '') ? 'on' : ''}" data-lead="">${t('Any')}</button><button class="chip ${isOn(P.lead, 'long') ? 'on' : ''}" data-lead="long">${t('Long lead')}</button><button class="chip ${isOn(P.lead, 'short') ? 'on' : ''}" data-lead="short">${t('Short lead')}</button></div>
-        ${whenRow(P, [['appr', 'Material approved'], ['lpo', 'LPO issued'], ['del', 'Delivered']], 'p')}
+        ${whenRow(P, [['appr', 'Material approved'], ['lpo', 'LPO issued'], ['del', 'Delivered']], 'p')}`, list.length)}</div>
         <div class="chips" style="margin:0 0 8px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Sort:')}</span>${[['urg', 'Priority'], ['date', 'Date needed'], ['disc', 'Discipline'], ['az', 'A–Z']].map(([k, l]) => `<button class="chip ${(P.sort || 'urg') === k ? 'on' : ''}" data-sort="${k}">${t(l)}</button>`).join('')}</div>
       <input class="input" id="pq" placeholder="${t('Search material or supplier')}" value="${esc(P.q)}" style="margin-bottom:10px">
       <div class="list">${list.length ? sortedItems(list, P.sort || 'urg') : `<div class="empty">${t('Nothing in this filter.')}</div>`}</div>`
@@ -2239,8 +2260,8 @@ Document Controller – MABANI`;
     const used = PURPOSES.filter(([k]) => photos.some(p => purposeOf(p) === k));
     const byDay = {}; list.forEach(p => (byDay[p.taken_on] = byDay[p.taken_on] || []).push(p));
     shell('Site photos', `
-      ${used.length > 1 ? `<div class="chips" style="margin-bottom:6px"><button class="chip ${isOn(G.purpose, '') ? 'on' : ''}" data-u="">${t('All purposes')}</button>${used.map(([k, l]) => `<button class="chip ${isOn(G.purpose, k) ? 'on' : ''}" data-u="${k}">${t(l)}</button>`).join('')}</div>` : ''}
-      ${areas.length ? `<div class="chips" style="margin-bottom:10px"><button class="chip ${isOn(G.area, '') ? 'on' : ''}" data-a="">${t('All')}</button>${areas.map(a => `<button class="chip ${isOn(G.area, a) ? 'on' : ''}" data-a="${esc(a)}">${esc(areaLabel(a))}</button>`).join('')}</div>` : ''}
+      ${used.length > 1 || areas.length ? fPanel(`      ${used.length > 1 ? `<div class="chips" style="margin-bottom:6px"><button class="chip ${isOn(G.purpose, '') ? 'on' : ''}" data-u="">${t('All purposes')}</button>${used.map(([k, l]) => `<button class="chip ${isOn(G.purpose, k) ? 'on' : ''}" data-u="${k}">${t(l)}</button>`).join('')}</div>` : ''}
+      ${areas.length ? `<div class="chips" style="margin-bottom:10px"><button class="chip ${isOn(G.area, '') ? 'on' : ''}" data-a="">${t('All')}</button>${areas.map(a => `<button class="chip ${isOn(G.area, a) ? 'on' : ''}" data-a="${esc(a)}">${esc(areaLabel(a))}</button>`).join('')}</div>` : ''}`, list.length) : ''}
       ${list.length ? Object.keys(byDay).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd)}</h2><span class="muted small">${byDay[dd].length}</span></div>
         ${PURPOSES.filter(([k]) => byDay[dd].some(p => purposeOf(p) === k)).map(([k, l]) => { const g = byDay[dd].filter(p => purposeOf(p) === k);
           return `<div class="galcat"><span class="pp-tag ${k}">${t(l)}</span> <span class="muted small">${g.length}</span></div><div class="gal">${g.map(p => `<button data-p="${p.id}"><img src="${esc(p.url)}" alt="" loading="lazy"></button>`).join('')}</div>`; }).join('')}`).join('')
@@ -2660,8 +2681,8 @@ Document Controller – MABANI`;
       `<button class="chip ${isOn(P[key], v) ? 'on' : ''}" data-f="${key}" data-v="${esc(v)}">${esc((names[k] || {})[v] || v)}<span class="n">${cnt(k, v)}</span></button>`).join('')}</div>`;
     const filters = `<div class="filters" style="margin-bottom:12px">
         <div class="seg" style="margin:0">${views.map(([k, l, n]) => `<button class="${isOn(P.view, k) ? 'on' : ''}" data-view="${k}">${t(l)} ${n}</button>`).join('')}</div>
-        ${chipRow('area', 'Area', 'All areas')}${chipRow('level', 'Location / Level', 'All levels')}${chipRow('disc', 'Discipline', 'All disciplines')}
-        ${whenRow(P, [['start', 'Started'], ['fin', 'Finished']], 'g')}
+        ${fPanel(`${chipRow('area', 'Area', 'All areas')}${chipRow('level', 'Location / Level', 'All levels')}${chipRow('disc', 'Discipline', 'All disciplines')}
+        ${whenRow(P, [['start', 'Started'], ['fin', 'Finished']], 'g')}`, list.length)}
         <input class="search" placeholder="${t('Search activity name or ID')}" value="${esc(P.q)}" id="q"></div>`;
     const body = list.length ? `<div class="list">${list.map(a => `
       <div class="item" data-id="${esc(a.activity_id)}">
@@ -2855,9 +2876,10 @@ Document Controller – MABANI`;
         const fl = photos.filter(p => anyOf(F.area, a => p.area === a) && anyOf(F.purpose, u => purposeOf(p) === u));
         const chips = `${pUsed.length > 1 ? `<div class="chips" style="margin-bottom:6px"><button class="chip ${isOn(F.purpose, '') ? 'on' : ''}" data-fu="">${t('All purposes')}</button>${pUsed.map(([k, l]) => `<button class="chip ${isOn(F.purpose, k) ? 'on' : ''}" data-fu="${k}">${t(l)}</button>`).join('')}</div>` : ''}
           ${pAreas.length > 1 ? `<div class="chips" style="margin-bottom:10px"><button class="chip ${isOn(F.area, '') ? 'on' : ''}" data-fa="">${t('All')}</button>${pAreas.map(a => `<button class="chip ${isOn(F.area, a) ? 'on' : ''}" data-fa="${esc(a)}">${esc(areaLabel(a))}</button>`).join('')}</div>` : ''}`;
+        const chipsP = chips.trim() ? fPanel(chips, fl.length) : '';
         const byD = {}; fl.forEach(p => (byD[p.taken_on] = byD[p.taken_on] || []).push(p));
-        if (!fl.length) return chips + `<div class="empty">${t('Nothing in this filter.')}</div>`;
-        return chips + 
+        if (!fl.length) return chipsP + `<div class="empty">${t('Nothing in this filter.')}</div>`;
+        return chipsP + 
 Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd)}</h2><span class="muted small">${byD[dd].length}</span></div>
           ${PURPOSES.filter(([k]) => byD[dd].some(p => purposeOf(p) === k)).map(([k, l]) => { const g = byD[dd].filter(p => purposeOf(p) === k);
             return `<div class="galcat"><span class="pp-tag ${k}">${t(l)}</span> <span class="muted small">${g.length}</span></div><div class="photo-grid">${g.map(p => `<div class="ph" data-ph="${p.id}" style="cursor:pointer"><img src="${esc(p.url)}" loading="lazy" alt=""><span>${esc(p.item ? p.item + ' – ' : '')}${esc(p.caption || '')}</span></div>`).join('')}</div>`; }).join('')}`).join(''); })() : `<div class="empty">${t('No photos yet.')}</div>`}`);

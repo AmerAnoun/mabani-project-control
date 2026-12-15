@@ -846,6 +846,8 @@
     'Replace the numbers on this day with {d}? Nothing is saved until you tap Save day.': 'استبدال أرقام هذا اليوم بأرقام {d}؟ لا يُحفظ شيء حتى تضغط حفظ اليوم.',
     'A new version is ready – it opens the next time you start the app.': 'نسخة جديدة جاهزة – ستفتح عند تشغيل التطبيق في المرة القادمة.',
     'Date': 'التاريخ',
+    'Filters': 'الفلاتر',
+    'Show {n} results': 'عرض {n} نتيجة',
     'When:': 'متى:',
     'Last week': 'الأسبوع الماضي',
     'This month': 'هذا الشهر',
