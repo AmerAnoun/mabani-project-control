@@ -122,10 +122,14 @@
         const path = `${pid}/submittal-log/${parsed.as_at || 'undated'}-${Date.now()}.xlsx`;
         chk(await sb.storage.from('logs').upload(path, file, { contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
         const up = chk(await sb.from('submittal_uploads').insert({ project_id: pid, file_path: path, log_date: parsed.as_at, data }).select().single());
+        await this.putSubItems(pid, up.id, parsed);
+        return up;
+      },
+      async putSubItems(pid, upId, parsed) {
+        const up = { id: upId };
         chk(await sb.from('submittal_items').delete().eq('project_id', pid));
         const rows = parsed.items.map(i => ({ project_id: pid, upload_id: up.id, log_name: i.log_name, sn: i.sn, ref: i.ref, description: i.description, sub_activity_id: i.sub_activity_id || null, app_activity_id: i.app_activity_id || null, revisions: i.revisions, status: i.status, extra: { ...i.extra, kind: i.kind, status_text: i.status_text, no_p6: !!i.no_p6 } }));
         for (let k = 0; k < rows.length; k += 400) chk(await sb.from('submittal_items').insert(rows.slice(k, k + 400)));
-        return up;
       },
       async procItems(pid) { return chk(await sb.from('procurement_items').select('*').eq('project_id', pid).order('sn')); },
       async poApprovals(pid, poIds) { let out = []; for (let k = 0; k < poIds.length; k += 100) out = out.concat(chk(await sb.from('activity_links').select('activity_id, pred_id').eq('project_id', pid).in('activity_id', poIds.slice(k, k + 100)).like('pred_id', '%-APP-%'))); return out; },
@@ -134,10 +138,51 @@
         const { by, ...rec } = meta;
         const path = `${pid}/${String(rec.po_number).replace(/[^\w.-]+/g, '_')}-${Date.now()}.${ext}`;
         chk(await sb.storage.from('lpos').upload(path, blob, { contentType: blob.type || 'application/pdf' }));
-        const l = chk(await sb.from('lpos').insert({ project_id: pid, file_path: path, ...rec }).select().single());
-        if (itemIds.length) chk(await sb.from('procurement_items').update({ lpo_id: l.id, po_number: rec.po_number, po_date: rec.po_date, po_entered_by: by, po_entered_at: new Date().toISOString() }).in('id', itemIds));
+        const l = chk(await sb.from('lpos').insert({ project_id: pid, file_path: path, item_ids: itemIds, ...rec }).select().single());
+        await this.firstPo(pid, itemIds);
         return l;
       },
+      // an item can have several LPOs (e.g. steel in batches): the item keeps the FIRST PO number and date for reporting
+      async firstPo(pid, itemIds) {
+        if (!itemIds.length) return;
+        const ls = chk(await sb.from('lpos').select('id, po_number, po_date, entered_by, entered_at, item_ids').eq('project_id', pid).overlaps('item_ids', itemIds));
+        for (const id of itemIds) {
+          const f = ls.filter(l => (l.item_ids || []).includes(id)).sort((a, b) => a.po_date < b.po_date ? -1 : a.po_date > b.po_date ? 1 : a.id - b.id)[0];
+          chk(await sb.from('procurement_items').update(f ? { lpo_id: f.id, po_number: f.po_number, po_date: f.po_date, po_entered_by: f.entered_by, po_entered_at: f.entered_at } : { lpo_id: null, po_number: null, po_date: null, po_entered_by: null, po_entered_at: null }).eq('id', id));
+        }
+      },
+      // ---- 2.7.1: the person who uploaded something (or the administrator) can delete it or replace the file
+      async rmFiles(bucket, paths) { paths = paths.filter(Boolean); if (paths.length) await sb.storage.from(bucket).remove(paths); },   // best effort
+      async delRow(table, id) { const r = await sb.from(table).delete().eq('id', id).select('id'); if (r.error) throw r.error; if (!r.data?.length) throw new Error('Only the person who uploaded it, or the administrator, can delete it.'); },
+      async swapFile(table, row, bucket, blob, ext, type) {
+        const path = row.file_path.replace(/[^/]+$/, `${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`);
+        chk(await sb.storage.from(bucket).upload(path, blob, { contentType: type }));
+        const r = await sb.from(table).update({ file_path: path }).eq('id', row.id).select().single();
+        if (r.error) { await this.rmFiles(bucket, [path]); throw r.error; }
+        await this.rmFiles(bucket, [row.file_path]); return r.data;
+      },
+      async delLpo(l) { await this.delRow('lpos', l.id); await this.rmFiles('lpos', [l.file_path]); await this.firstPo(l.project_id, l.item_ids || []); },
+      async replaceLpoFile(l, blob) { return this.swapFile('lpos', l, 'lpos', blob, 'pdf', blob.type || 'application/pdf'); },
+      async addProcItem(pid, rec) { return chk(await sb.from('procurement_items').insert({ project_id: pid, ...rec, added_at: new Date().toISOString() }).select().single()); },
+      async delProcItem(id) { await this.delRow('procurement_items', id); },
+      async delDn(d) { await this.delRow('delivery_notes', d.id); await this.rmFiles('delivery-notes', [d.file_path]); },
+      async replaceDnFile(d, blob) { return this.swapFile('delivery_notes', d, 'delivery-notes', blob, 'pdf', 'application/pdf'); },
+      async delPhoto(p) { await this.delRow('photos', p.id); await this.rmFiles('site-photos', [p.file_path, thumbOf(p.file_path)]); },
+      async replacePhoto(p, blob, thumb) {
+        const r = await this.swapFile('photos', p, 'site-photos', blob, 'jpg', 'image/jpeg');
+        await this.rmFiles('site-photos', [thumbOf(p.file_path)]);
+        if (thumb) await sb.storage.from('site-photos').upload(thumbOf(r.file_path), thumb, { contentType: 'image/jpeg' });
+        return r;
+      },
+      async subUploads(pid) { return chk(await sb.from('submittal_uploads').select('*').eq('project_id', pid).order('uploaded_at', { ascending: false }).limit(2)); },
+      async undoSubLog(pid, up, prev, prevParsed) {   // the previous log becomes the latest again
+        if (prev && prevParsed) await this.putSubItems(pid, prev.id, prevParsed);
+        else chk(await sb.from('submittal_items').delete().eq('project_id', pid));
+        await this.delRow('submittal_uploads', up.id); await this.rmFiles('logs', [up.file_path]);
+      },
+      async delFinance(f) { await this.delRow('finance_updates', f.id); await this.rmFiles('finance', [f.file_path]); },
+      async delHse(r) { await this.delRow('hse_reports', r.id); await this.rmFiles('reports', [r.file_path]); },
+      async lastActive() { const r = await sb.rpc('admin_last_active'); return r.error ? [] : r.data; },
       async dns(pid) { return chk(await sb.from('delivery_notes').select('*').eq('project_id', pid).order('received_date', { ascending: false }).order('id', { ascending: false })); },
       async saveDn(pid, blob, meta) {
         const path = `${pid}/${meta.received_date}-${Date.now()}.pdf`;

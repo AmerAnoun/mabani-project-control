@@ -64,6 +64,7 @@
   }
   const isAdmin = () => !!S.me?.is_admin;
   const can = p => isAdmin() || S.perms.includes(p);
+  const mine = by => isAdmin() || (!!by && by === S.me?.id);   // the person who uploaded it, or the administrator
   const displayName = u => (isAr() && u.full_name_ar) ? u.full_name_ar : (u.known_as || u.full_name || u.email || '');
   const accessFor = pid => (S.me.access || []).find(a => a.project_id === pid) || (S.me.access || []).find(a => a.project_id === null);
   function selectProject(p) {
@@ -597,7 +598,7 @@
         <div class="meta">${STAGES.filter(([k]) => it[k]).map(([k, l]) => { const s = it[k]; return `<span class="badge ${st(s)}">${t(l)}: ${esc(s.status)}${s.app_act ? ' ' + fmt(s.app_act) : s.sub_act ? ' · ' + t('submitted') + ' ' + fmt(s.sub_act) : ' · ' + t('plan') + ' ' + fmt(s.app_plan || s.sub_plan)}</span>`; }).join(' ')}</div></div></div>`; }).join('') : '';
     shell('Authorities', `
       <div class="card"><div class="ov-h">${t('Authority Matrix')}</div>
-        ${F ? `<p class="small muted" style="margin:0 0 8px">${esc(F.name)} · ${t('uploaded by {n} on {d}', { n: F.by_name || '–', d: fmt(String(F.at).slice(0, 10)) })}</p><button class="btn ghost block" id="adl">${I.doc} ${t('Download the latest matrix')}</button>`
+        ${F ? `<p class="small muted" style="margin:0 0 8px">${esc(F.name)} · ${t('uploaded by {n} on {d}', { n: F.by_name || '–', d: fmt(String(F.at).slice(0, 10)) })}</p><button class="btn ghost block" id="adl">${I.doc} ${t('Download the latest matrix')}</button>${mine(F.by) && A.prev ? `<button class="linkbtn" id="aundo" style="margin-top:6px">${t('Undo this upload (go back to {n})', { n: A.prev.file?.name || t('the previous version') })}</button>` : ''}`
           : `<p class="small muted" style="margin:0">${A ? t('No file uploaded yet – the items below are from the Baseline Rev.01 submission.') : t('No Authority Matrix uploaded yet.')}</p>`}
         ${up ? `<p class="small muted" style="margin:12px 0 6px">${t('Update the dates and status in the Excel matrix, then upload it here. It replaces the previous version and everyone can download it.')}</p>
           <label class="drop" for="af">${I.upload}<div><b>${t('Upload the updated matrix (.xlsx)')}</b></div><div class="small muted">${esc(S.project.code)} - Authority Matrix Rev.01.xlsx</div></label><input type="file" id="af" accept=".xlsx" class="hidden"><div id="ar"></div>` : ''}</div>
@@ -608,6 +609,8 @@
           <button class="btn ghost block" id="acp" style="margin-top:8px">${t('Copy the list')}</button>` : `<p class="small muted" style="margin:0">${t('P6 already shows every actual date of the matrix.')}</p>`}</div>` : ''}
       ${list || ''}`, { back: true });
     if ($('#adl')) $('#adl').onclick = () => openFile('logs', F.path, F.name);
+    if ($('#aundo')) $('#aundo').onclick = async () => { if (!confirm(t('Remove {n} and go back to the previous matrix?', { n: F.name }))) return;
+      try { await api.saveRegister(pid, 'authority', A.prev, `Undo – back to ${A.prev.file?.name || 'previous version'}`); await api.rmFiles?.('logs', [F.path]); toast(t('Upload removed')); quiet(renderAuthorities); } catch (err) { toast(err.message, true); } };
     if ($('#acp')) $('#acp').onclick = async () => { const txt = feed.rows.map(r => `${r.act || '(no P6 activity)'}\t${r.field}\t${fmt(r.date).replace(/[⁦⁩]/g, '')}\t${r.item}`).join('\n'); try { await navigator.clipboard.writeText(txt); toast(t('Copied')); } catch (e) { toast(e.message, true); } };
     if ($('#af')) $('#af').onchange = async e => {
       const file = e.target.files[0]; if (!file) return;
@@ -623,6 +626,7 @@
           try {
             const path = await api.uploadAuthority(pid, file);
             reg.file = { path, name: file.name, at: new Date().toISOString(), by: S.me.id, by_name: S.me.full_name || S.me.email || '' };
+            if (A) { const { prev, ...old } = A; reg.prev = old; }   // one step back, for Undo
             await api.saveRegister(pid, 'authority', reg, `${file.name} – uploaded by ${reg.file.by_name}`);
             toast(t('Saved')); quiet(renderAuthorities);
           } catch (err) { toast(err.message, true); $('#asv').disabled = false; }
@@ -1299,10 +1303,13 @@
         <input type="file" id="hif" accept=".xlsx" class="hidden"><div id="hir"></div>
       </div>` : ''}
       <div class="section-h"><h2>${t('Issued HSE reports')}</h2><span class="muted small">${list.length}</span></div>
-      <div class="list">${list.length ? list.map(r => `<div class="item" data-open="reports|${esc(r.file_path)}|${esc(r.file_name || r.report_no + '.xlsx')}" style="cursor:pointer"><div class="main"><div class="nm" dir="ltr">${esc(r.report_no)}</div>
+      <div class="list">${list.length ? list.map(r => `<div class="item" data-hse="${r.id}" style="cursor:pointer"><div class="main"><div class="nm" dir="ltr">${esc(r.report_no)}</div>
         <div class="meta">${t('Cut-off {d}', { d: fmt(r.cutoff) })}${r.summary?.manhours_to_date != null ? ' · ' + t('{n} man-hours to date', { n: Math.round(r.summary.manhours_to_date).toLocaleString('en-US') }) : ''}${r.summary?.lti_to_date != null ? ' · LTI ' + r.summary.lti_to_date : ''}</div></div><span class="chev">›</span></div>`).join('')
         : `<div class="empty">${t('No HSE report issued yet.')}</div>`}</div>`, { back: true });
-    $$('main [data-open]').forEach(b => b.onclick = () => { const [bk, p, n] = b.dataset.open.split('|'); openFile(bk, p, n); });
+    $$('main [data-hse]').forEach(b => b.onclick = () => { const r = list.find(x => String(x.id) === b.dataset.hse);
+      fileSheet({ title: r.report_no, sub: t('Cut-off {d}', { d: fmt(r.cutoff).replace(/[⁦⁩]/g, '') }), bucket: 'reports', path: r.file_path, name: r.file_name || r.report_no + '.xlsx', by: r.issued_by,
+        what: t('this HSE report'), note: r === list[0] ? t('The previous report becomes the base for next week again. To correct it, delete it and issue the right file.') : '',
+        remove: () => api.delHse(r), after: () => quiet(renderMakeReports) }); });
     if ($('#hif')) $('#hif').onchange = async e => {
       const f = e.target.files[0]; if (!f) return; e.target.value = '';
       const box = $('#hir'); box.innerHTML = `<p class="muted">${t('Reading…')}</p>`;
@@ -1484,6 +1491,7 @@
         <input type="file" id="sf" accept=".xlsx,.xlsm" class="hidden"><div id="sr"></div></div>` : ''}
       ${up ? `<div class="small muted" style="margin:4px 2px 8px;display:flex;flex-wrap:wrap;align-items:center;gap:8px"><span>${t('Status as at {d}', { d: fmt(asAt) })} · ${t('uploaded {d}', { d: fmt(up.uploaded_at) })}</span>
           ${up.file_path ? `<button class="btn ghost" id="sdl" style="padding:6px 12px;font-size:13px;margin-inline-start:auto">${I.doc} ${t('Download the latest log')}</button>` : ''}</div>
+          ${up.file_path && mine(up.uploaded_by) ? `<button class="linkbtn" id="sundo" style="margin-top:6px">${t('Undo this upload (uploaded by mistake)')}</button>` : ''}
         <div class="ekpi">${kpi('all', 'Total submittals', sum?.total)}${kpi('AB', 'Approved (A+B)', sum?.approved, 'ok')}${kpi('UR', 'Under review', sum?.review, 'rev')}${kpi('C', 'Revise & resubmit', sum?.C, 'warn')}${kpi('D', 'Rejected', sum?.D, 'bad')}${kpi('overdue', 'Overdue', (sum?.overdue_submission || 0) + (sum?.overdue_approval || 0), 'bad')}</div>
         <div class="small muted" style="margin:6px 2px 10px">${t('Overdue submissions {a} · overdue approvals {b} (planned date before {d}).', { a: sum?.overdue_submission || 0, b: sum?.overdue_approval || 0, d: fmt(asAt) })}</div>
         <div class="chips" style="margin-bottom:6px"><button class="chip ${E.st === 'attention' ? 'on' : ''}" data-k="attention">${t('Needs attention')}</button><button class="chip ${!E.log ? 'on' : ''}" data-l="">${t('All logs')}</button>${logs.map(l => `<button class="chip ${E.log === l ? 'on' : ''}" data-l="${esc(l)}">${esc(t(short(l)))}<span class="n">${all.filter(i => i.log_name === l).length}</span></button>`).join('')}</div>
@@ -1508,6 +1516,18 @@
           <span>${t('P6 activities')}</span><b dir="ltr" style="font-size:12px">${i.sub_activity_id || i.app_activity_id ? esc([i.sub_activity_id, i.app_activity_id].filter(Boolean).join(' · ')) : esc(t(x.no_p6 ? 'No P6 activity' : 'Not linked'))}</b>
           ${x.remarks ? `<span>${t('Remarks')}</span><b>${esc(x.remarks)}</b>` : ''}</div>`); });
     if ($('#sdl')) $('#sdl').onclick = () => { const n = up.data?.file_name || `${S.project.code}-SUBMITTAL LOG ${fmt(up.log_date)}.xlsx`; openFile('logs', up.file_path, n); };
+    if ($('#sundo')) $('#sundo').onclick = async () => {
+      try {
+        const [cur, prev] = await api.subUploads(S.project.id);
+        if (!cur || cur.id !== up.id) return toast(t('The log was changed by someone else – reload the page.'), true);
+        if (!confirm(prev ? t('Remove the log of {a} and go back to the log of {b}?', { a: fmt(cur.log_date).replace(/[⁦⁩]/g, ''), b: fmt(prev.log_date).replace(/[⁦⁩]/g, '') }) : t('Remove this log? There is no earlier log, so Engineering will be empty until a new upload.'))) return;
+        toast(t('Working…'));
+        let parsed = null;
+        if (prev) { const XLSX = await loadXLSX(); parsed = SubLog.fromWorkbook(XLSX, XLSX.read(await (await api.fileBlob('logs', prev.file_path)).arrayBuffer(), { type: 'array' })); SubLog.link(parsed.items, await api.docLinks(S.project.id)); }
+        await api.undoSubLog(S.project.id, cur, prev, parsed);
+        toast(t('Upload removed')); quiet(renderEngineering);
+      } catch (err) { toast(err.message, true); }
+    };
     if ($('#sf')) $('#sf').onchange = async e => {
       const file = e.target.files[0]; if (!file) return;
       $('#sr').innerHTML = `<p class="muted">${t('Reading…')}</p>`;
@@ -1567,7 +1587,7 @@
       const mism = [];
       if (i.po_date && L.actual_po && i.po_date !== L.actual_po) mism.push(t('PO date: app {a}, log {b}', { a: fmt(i.po_date), b: fmt(L.actual_po) }));
       if (firstDn[i.id] && L.actual_delivery && firstDn[i.id] !== L.actual_delivery) mism.push(t('First delivery: app {a}, log {b}', { a: fmt(firstDn[i.id]), b: fmt(L.actual_delivery) }));
-      return { ...i, L, approved, appIds, po, poSrc, del, delSrc, state, mism, longLead: /long/i.test(i.lead_class || '') || ll.has(SubLog.norm(i.material)), lpo: lpos.find(l => l.id === i.lpo_id), subs: appIds.flatMap(a => subByApp[a] || []) };
+      return { ...i, L, approved, appIds, po, poSrc, del, delSrc, state, mism, longLead: /long/i.test(i.lead_class || '') || ll.has(SubLog.norm(i.material)), lpos: lpos.filter(l => (l.item_ids || []).includes(i.id) || l.id === i.lpo_id).sort((a, b) => a.po_date < b.po_date ? -1 : 1), lpo: lpos.find(l => l.id === i.lpo_id), subs: appIds.flatMap(a => subByApp[a] || []) };
     });
     return { rows, lpos, dns, up };
   }
@@ -1584,9 +1604,34 @@
         <span>${t('P6 activities')}</span><b dir="ltr" style="font-size:12px">${esc([r.po_activity_id, r.fab_activity_id, r.del_activity_id].filter(Boolean).join(' · ') || '–')}</b>
         ${r.subs.length ? `<span>${t('Material submittal')}</span><b>${r.subs.map(s => `${esc(s.ref || s.description)} ${badge(s.status)}`).join('<br>')}</b>` : ''}</div>
       ${r.mism.length ? `<div class="warnline">${t('Differs from the submittal log:')}<br>${r.mism.join('<br>')}</div>` : ''}
-      ${r.lpo ? `<button class="btn ghost block" style="margin-top:10px" data-open="lpos|${esc(r.lpo.file_path)}">${t('Open LPO')} ${esc(r.lpo.po_number)}</button>` : ''}
+      ${r.lpos.map((l, k) => `<button class="btn ghost block" style="margin-top:${k ? 8 : 10}px" data-open="lpos|${esc(l.file_path)}">${t('Open LPO')} <span dir="ltr">${esc(l.po_number)}</span> · ${fmt(l.po_date)}${k === 0 && r.lpos.length > 1 ? ' · ' + t('first PO – used in reports') : ''}</button>`).join('')}
+      ${r.added_by ? `<p class="small muted" style="margin-top:10px">${t('Added from the LPO form (not in the baseline list).')}</p>${mine(r.added_by) && !r.lpos.length ? `<button class="btn ghost block" id="pdel" style="color:var(--late)">${t('Delete this item')}</button>` : ''}` : ''}
       ${dn.map(d => `<button class="btn ghost block" style="margin-top:8px" data-open="delivery-notes|${esc(d.file_path)}">${t('Delivery note')} ${esc(d.dn_number || '')} · ${fmt(d.received_date)}</button>`).join('')}`,
-      el => $$('[data-open]', el).forEach(b => b.onclick = () => { const [bk, p] = b.dataset.open.split('|'); openFile(bk, p); }));
+      (el, close) => { $$('[data-open]', el).forEach(b => b.onclick = () => { const [bk, p] = b.dataset.open.split('|'); openFile(bk, p); });
+        if ($('#pdel', el)) $('#pdel', el).onclick = async () => { if (!confirm(t('Delete "{n}" from the procurement list?', { n: r.material }))) return;
+          try { await api.delProcItem(r.id); toast(t('Deleted')); close(); quiet(renderProcurement); } catch (err) { toast(err.message, true); } }; });
+  }
+
+  // ------------------------------------------------------------ UPLOADS: open, replace or delete (the person who uploaded it, or the administrator)
+  function fileSheet(o) {
+    const own = mine(o.by), acc = o.accept || 'application/pdf,image/*';
+    sheet(`<h2 style="margin:0 0 4px" dir="auto">${esc(o.title)}</h2>${o.sub ? `<div class="small muted">${esc(o.sub)}</div>` : ''}
+      ${o.path ? `<button class="btn block" id="fso" style="margin-top:12px">${I.doc} ${t('Open the file')}</button>` : ''}
+      ${own && o.replace ? `<label class="drop" for="fsr" style="margin-top:10px">${I.upload}<div><b id="fsrn">${t('Replace the file')}</b></div><div class="small muted">${t('Choose the correct file – the details stay the same.')}</div></label><input type="file" id="fsr" accept="${acc}" ${o.multiple === false ? '' : 'multiple'} class="hidden">` : ''}
+      ${own && o.remove ? `<button class="btn ghost block" id="fsd" style="margin-top:10px;color:var(--late)">${t('Delete {w}', { w: o.what })}</button>${o.note ? `<p class="small muted">${esc(o.note)}</p>` : ''}` : ''}
+      ${!own && (o.replace || o.remove) ? `<p class="small muted" style="margin-top:10px">${t('Only the person who uploaded it, or the administrator, can replace or delete it.')}</p>` : ''}`, (el, close) => {
+      if ($('#fso', el)) $('#fso', el).onclick = () => openFile(o.bucket, o.path, o.name);
+      if ($('#fsr', el)) $('#fsr', el).onchange = async e => {
+        const files = [...e.target.files]; e.target.value = ''; if (!files.length) return;
+        $('#fsrn', el).textContent = t('Uploading…');
+        try { await o.replace(files); toast(t('File replaced')); close(); o.after?.(); } catch (err) { toast(err.message, true); $('#fsrn', el).textContent = t('Replace the file'); }
+      };
+      if ($('#fsd', el)) $('#fsd', el).onclick = async () => {
+        if (!confirm(t('Delete {w}? This cannot be undone.', { w: o.what }))) return;
+        const b = $('#fsd', el); b.disabled = true;
+        try { await o.remove(); toast(t('Deleted')); close(); o.after?.(); } catch (err) { toast(err.message, true); b.disabled = false; }
+      };
+    });
   }
 
   // ------------------------------------------------------------ ARCHIVE delivery notes / LPOs to the laptop, one folder per reporting week (files stay in the app)
@@ -1640,39 +1685,63 @@
       <div class="list">${list.length ? list.map(r => `<div class="item" data-r="${r.id}" style="cursor:pointer"><div class="main"><div class="nm">${esc(r.material)}</div>
         <div class="meta">${esc(r.discipline || '')}${r.longLead ? ' · <b>' + t('Long lead') + '</b>' : ''} · ${r.po ? t('PO {d}', { d: fmt(r.po) }) : t('latest PO {d}', { d: fmt(r.L.po_latest) })}${r.del ? ' · ' + t('delivered {d}', { d: fmt(r.del) }) : r.po ? ' · ' + t('delivery by {d}', { d: fmt(r.L.delivery_latest) }) : ''}</div></div>
         <div style="text-align:end"><span class="sb ${PST[r.state][0]}">${t(PST[r.state][1])}</span>${r.mism.length ? `<div class="small" style="color:var(--warn);font-weight:700">${t('Differs from log')}</div>` : ''}</div></div>`).join('') : `<div class="empty">${t('Nothing in this filter.')}</div>`}</div>
-      ${D.lpos.length ? `<div class="section-h"><h2>${t('LPOs')}</h2><span class="muted small">${D.lpos.length}</span></div><div class="list">${D.lpos.slice(0, 30).map(l => `<div class="item" data-open="lpos|${esc(l.file_path)}" style="cursor:pointer"><div class="main"><div class="nm" dir="ltr">${esc(l.po_number)}</div><div class="meta">${esc(l.supplier || '')} · ${fmt(l.po_date)} · ${t('{n} item(s)', { n: R.filter(r => r.lpo_id === l.id).length })}</div></div><span class="chev">›</span></div>`).join('')}</div>` : ''}`, { back: true });
+      ${D.lpos.length ? `<div class="section-h"><h2>${t('LPOs')}</h2><span class="muted small">${D.lpos.length}</span></div><div class="list">${D.lpos.slice(0, 30).map(l => `<div class="item" data-lpo="${l.id}" style="cursor:pointer"><div class="main"><div class="nm" dir="ltr">${esc(l.po_number)}</div><div class="meta">${esc(l.supplier || '')} · ${fmt(l.po_date)} · ${t('{n} item(s)', { n: (l.item_ids || []).length || R.filter(r => r.lpo_id === l.id).length })}</div></div><span class="chev">›</span></div>`).join('')}</div>` : ''}`, { back: true });
     const lpoRows = D.lpos.map(l => ({ id: l.id, archived: l.archived, date: l.po_date, bucket: 'lpos', path: l.file_path, name: `${l.po_date} LPO ${safeName(l.po_number)}${l.supplier ? ' - ' + safeName(l.supplier) : ''} (${l.id}).${(l.file_path.split('.').pop() || 'pdf').toLowerCase()}` }));
     if (can('review')) { $('main').insertAdjacentHTML('beforeend', docArchiveCard('lpo', lpoRows)); bindDocArchive('lpo', lpoRows); }
     $$('[data-f]').forEach(b => b.onclick = () => { P.f = P.f === b.dataset.f && b.dataset.f !== 'attention' ? 'all' : b.dataset.f; soft(renderProcurement); });
     $$('[data-lead]').forEach(b => b.onclick = () => { P.lead = b.dataset.lead; soft(renderProcurement); });
     $('#pq').oninput = e => { P.q = e.target.value; clearTimeout(P.tq); P.tq = setTimeout(() => soft(renderProcurement).then(() => { const q = $('#pq'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }), 350); };
     $$('[data-r]').forEach(el => el.onclick = () => procSheet(R.find(r => String(r.id) === el.dataset.r), D));
+    $$('[data-lpo]').forEach(el => el.onclick = () => { const l = D.lpos.find(x => String(x.id) === el.dataset.lpo);
+      fileSheet({ title: l.po_number, sub: `${l.supplier || ''} · ${fmt(l.po_date)} · ${(l.item_ids || []).map(id => R.find(r => r.id === id)?.material).filter(Boolean).join(', ')}`, bucket: 'lpos', path: l.file_path, by: l.entered_by,
+        what: t('this LPO'), note: t('The items keep their first PO date from the remaining LPOs.'),
+        replace: async files => api.replaceLpoFile(l, await docFromFiles(files)), remove: () => api.delLpo(l), after: () => quiet(renderProcurement) }); });
     $$('main [data-open]').forEach(b => b.onclick = () => { const [bk, p] = b.dataset.open.split('|'); openFile(bk, p); });
     if ($('#addlpo')) $('#addlpo').onclick = () => lpoForm(D);
   }
   function lpoForm(D) {
     const pick = new Set();
+    const lpi = r => `<label class="lpi" data-m="${esc((r.material + ' ' + (r.discipline || '')).toLowerCase())}"><input type="checkbox" value="${r.id}"><span>${esc(r.material)}<em>${esc(r.discipline || '')} · ${t(PST[r.state][1])}${r.po ? ' · ' + t('PO {d}', { d: fmt(r.po) }) : ''}${r.added_by ? ' · ' + t('Added') : ''}</em></span></label>`;
     const order = D.rows.slice().sort((a, b) => ({ polate: 0, podue: 1, appr: 2, await: 3, po: 4, dlate: 4, delivered: 5 }[a.state] - { polate: 0, podue: 1, appr: 2, await: 3, po: 4, dlate: 4, delivered: 5 }[b.state]) || a.sn - b.sn);
     sheet(`<h2 style="margin:0 0 10px">${t('Add LPO')}</h2>
       <label class="drop" for="lf">${I.upload}<div><b id="lfn">${t('LPO file – PDF or photos')}</b></div></label><input type="file" id="lf" accept="application/pdf,image/*" multiple class="hidden">
       <div class="two" style="margin-top:10px"><div class="field"><label>${t('PO number')}</label><input class="input" id="lno" dir="ltr" placeholder="BBMLPO1020-4"></div><div class="field"><label>${t('PO date')}</label><input class="input" type="date" id="ldt" max="${today()}"></div></div>
       <div class="field"><label>${t('Supplier')}</label><input class="input" id="lsu" placeholder="${t('e.g. Bucomac')}"></div>
       <div class="field"><label>${t('Items covered by this LPO')} <span class="muted small" id="lcnt"></span></label><input class="input sm" id="lq" placeholder="${t('Search material')}" style="margin-bottom:6px">
-        <div class="lpo-items" id="lit">${order.map(r => `<label class="lpi" data-m="${esc((r.material + ' ' + (r.discipline || '')).toLowerCase())}"><input type="checkbox" value="${r.id}"><span>${esc(r.material)}<em>${esc(r.discipline || '')} · ${t(PST[r.state][1])}${r.po ? ' · ' + t('PO {d}', { d: fmt(r.po) }) : ''}</em></span></label>`).join('')}</div></div>
+        <div class="lpo-items" id="lit">${order.map(lpi).join('')}</div>
+        <button type="button" class="linkbtn" id="lnew" style="margin-top:6px">+ ${t('Item not in the list')}</button>
+        <div id="lnewf" class="hidden card flat" style="margin-top:6px"><div class="two"><div class="field"><label>${t('Material')}</label><input class="input" id="lnm" placeholder="${t('e.g. Post-tension')}"></div>
+          <div class="field"><label>${t('Discipline')}</label><select class="input" id="lnd">${[...new Set(D.rows.map(r => r.discipline).filter(Boolean))].map(d => `<option>${esc(d)}</option>`).join('')}</select></div></div>
+          <button type="button" class="btn ghost block" id="lnadd">${t('Add to the procurement list')}</button></div>
+        <p class="small muted hidden" id="lmore" style="margin:6px 0 0"></p></div>
       <div class="field"><label>${t('Remarks')}</label><input class="input" id="lre"></div>
       <button class="btn block" id="lgo">${t('Save LPO')}</button>`, (el, close) => {
       let files = [];
       $('#lf', el).onchange = e => { files = [...e.target.files]; $('#lfn', el).textContent = files.length === 1 ? files[0].name : t('{n} photos', { n: files.length }); };
-      $('#lq', el).oninput = e => { const q = e.target.value.toLowerCase(); $$('.lpi', el).forEach(x => x.classList.toggle('hidden', !!q && !x.dataset.m.includes(q))); };
-      $$('.lpi input', el).forEach(c => c.onchange = () => { c.checked ? pick.add(+c.value) : pick.delete(+c.value); $('#lcnt', el).textContent = pick.size ? t('{n} selected', { n: pick.size }) : ''; });
+      $('#lq', el).oninput = e => { const q = e.target.value.toLowerCase(); $$('.lpi', el).forEach(x => x.classList.toggle('hidden', !!q && !x.dataset.m.includes(q)));
+        if (q.length > 2 && !$$('.lpi:not(.hidden)', el).length) { $('#lnewf', el).classList.remove('hidden'); $('#lnm', el).value = e.target.value; } };
+      const more = () => { const a = D.rows.filter(r => pick.has(r.id) && r.po); const m = $('#lmore', el); m.classList.toggle('hidden', !a.length);
+        m.textContent = a.length ? t('{m} already has a PO – this LPO is added as another PO. Reports keep the first PO date.', { m: a.map(r => `${r.material} (${fmt(r.po).replace(/[⁦⁩]/g, '')})`).join(', ') }) : ''; };
+      const bindPick = c => c.onchange = () => { c.checked ? pick.add(+c.value) : pick.delete(+c.value); $('#lcnt', el).textContent = pick.size ? t('{n} selected', { n: pick.size }) : ''; more(); };
+      $$('.lpi input', el).forEach(bindPick);
+      $('#lnew', el).onclick = () => { $('#lnewf', el).classList.toggle('hidden'); $('#lnm', el).value = $('#lq', el).value; $('#lnm', el).focus(); };
+      $('#lnadd', el).onclick = async () => {
+        const nm = $('#lnm', el).value.trim(), dc = $('#lnd', el).value; if (!nm) return toast(t('Type the material name.'), true);
+        if (D.rows.some(r => r.material.toLowerCase() === nm.toLowerCase())) return toast(t('"{n}" is already in the list – search for it.', { n: nm }), true);
+        const b = $('#lnadd', el); b.disabled = true;
+        try { const it = await api.addProcItem(S.project.id, { sn: Math.max(0, ...D.rows.map(r => r.sn || 0)) + 1, material: nm, discipline: dc || null, added_by: S.me.id });
+          const r = { ...it, L: {}, state: 'await', po: null, lpos: [], mism: [], subs: [] }; D.rows.push(r);
+          $('#lit', el).insertAdjacentHTML('afterbegin', lpi(r)); const c = $('#lit .lpi input', el); c.checked = true; bindPick(c); c.onchange();
+          $('#lnewf', el).classList.add('hidden'); $('#lq', el).value = ''; $$('.lpi', el).forEach(x => x.classList.remove('hidden'));
+          toast(t('Added – ticked for this LPO')); S.memo.proc = null;
+        } catch (err) { toast(err.message, true); } b.disabled = false;
+      };
       $('#lgo', el).onclick = async () => {
         const no = $('#lno', el).value.trim(), dt = $('#ldt', el).value, su = $('#lsu', el).value.trim();
         if (!files.length) return toast(t('Attach the LPO file.'), true);
         if (!no || !dt) return toast(t('Enter the PO number and date.'), true);
         if (dt > today()) return toast(t('The PO date cannot be in the future.'), true);
         if (!pick.size) return toast(t('Tick at least one item.'), true);
-        const already = D.rows.filter(r => pick.has(r.id) && r.po_date);
-        if (already.length && !confirm(t('{n} item(s) already have a PO ({m}). Replace with this LPO?', { n: already.length, m: already.map(r => r.material).join(', ') }))) return;
         if (D.lpos.some(l => l.po_number.toLowerCase() === no.toLowerCase()) && !confirm(t('LPO {n} was already entered. Add it again?', { n: no }))) return;
         const b = $('#lgo', el); b.disabled = true; b.textContent = t('Saving…');
         try { const doc = await docFromFiles(files); const ext = /pdf$/i.test(doc.type) || /\.pdf$/i.test(doc.name || '') ? 'pdf' : 'pdf';
@@ -1703,12 +1772,15 @@
         <div class="field"><label>${t('Order / LPO reference')}</label><input class="input" id="dor" dir="ltr" list="dorl"><datalist id="dorl">${D.lpos.map(l => `<option value="${esc(l.po_number)}">`).join('')}</datalist></div>
         <button class="btn block" id="dgo">${t('Save delivery note')}</button></div>` : ''}
       <div class="section-h"><h2>${t('Delivery notes')}</h2><span class="muted small">${D.dns.length}</span></div>
-      <div class="list">${D.dns.length ? D.dns.slice(0, 60).map(d => `<div class="item" data-open="delivery-notes|${esc(d.file_path)}" style="cursor:pointer"><div class="main"><div class="nm">${esc(d.record_only ? t('Record only') : byId[d.procurement_item_id]?.material || '–')}</div>
+      <div class="list">${D.dns.length ? D.dns.slice(0, 60).map(d => `<div class="item" data-dn="${d.id}" style="cursor:pointer"><div class="main"><div class="nm">${esc(d.record_only ? t('Record only') : byId[d.procurement_item_id]?.material || '–')}</div>
         <div class="meta">${fmt(d.received_date)} · <span dir="ltr">${esc(d.dn_number || '–')}</span>${d.supplier ? ' · ' + esc(d.supplier) : ''}${d.order_ref ? ' · <span dir="ltr">' + esc(d.order_ref) + '</span>' : ''}</div></div><span class="chev">›</span></div>`).join('') : `<div class="empty">${t('No delivery notes yet.')}</div>`}</div>`, { back: true });
     const dnRows = D.dns.map(d => ({ id: d.id, archived: d.archived, date: d.received_date, bucket: 'delivery-notes', path: d.file_path,
       name: `${d.received_date} DN ${safeName(d.dn_number || 'no number')}${d.supplier ? ' - ' + safeName(d.supplier) : ''} - ${safeName(d.record_only ? 'Record only' : byId[d.procurement_item_id]?.material || '')} (${d.id}).pdf` }));
     if (can('review')) { $('main').insertAdjacentHTML('beforeend', docArchiveCard('dn', dnRows)); bindDocArchive('dn', dnRows); }
-    $$('main [data-open]').forEach(b => b.onclick = () => { const [bk, p] = b.dataset.open.split('|'); openFile(bk, p); });
+    $$('main [data-dn]').forEach(b => b.onclick = () => { const d = D.dns.find(x => String(x.id) === b.dataset.dn);
+      fileSheet({ title: d.record_only ? t('Record only') : byId[d.procurement_item_id]?.material || t('Delivery note'), sub: `${fmt(d.received_date).replace(/[⁦⁩]/g, '')} · DN ${d.dn_number || '–'}${d.supplier ? ' · ' + d.supplier : ''}`,
+        bucket: 'delivery-notes', path: d.file_path, by: d.entered_by, what: t('this delivery note'), note: d.procurement_item_id ? t('The item keeps its first delivery date from the remaining delivery notes.') : '',
+        replace: async files => api.replaceDnFile(d, await docFromFiles(files)), remove: () => api.delDn(d), after: () => quiet(renderDelivery) }); });
     if (!canAdd) return;
     let files = [];
     $('#df2').onchange = e => { files = [...e.target.files]; $('#dfn').textContent = files.length === 1 ? files[0].name : t('{n} photos', { n: files.length }); };
@@ -1742,7 +1814,13 @@
     sheet(`<img src="${esc(p.full_url || p.url)}" style="width:100%;border-radius:10px" alt="">
       <p style="margin:8px 0 4px">${purposeTag(p)} ${p.item ? `<b>${esc(p.item)}</b> · ` : ''}${p.area ? `<b>${esc(areaLabel(p.area))}</b> · ` : ''}${fmt(p.taken_on)}</p>
       ${edit ? `<div class="field" style="margin-top:8px"><label>${t('Caption')}</label><input class="input" id="pcap" value="${esc(p.caption || '')}" placeholder="${t('Add a caption')}"></div>
-        <button class="btn block" id="pcsave">${t('Save caption')}</button>` : `<p>${esc(p.caption || '')}</p>`}`, (el, close) => {
+        <button class="btn block" id="pcsave">${t('Save caption')}</button>` : `<p>${esc(p.caption || '')}</p>`}
+      ${p.id && mine(p.entered_by) && !p.archived ? `<div class="two" style="margin-top:10px"><label class="btn ghost" for="prf" style="text-align:center">${t('Replace photo')}</label><input type="file" id="prf" accept="image/*" class="hidden">
+        <button class="btn ghost" id="pdl" style="color:var(--late)">${t('Delete photo')}</button></div>` : ''}`, (el, close) => {
+      if ($('#prf', el)) $('#prf', el).onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+        try { toast(t('Uploading…')); await api.replacePhoto(p, await shrink(f, 2560, 0.9), await shrink(f, 480, 0.75)); toast(t('Photo replaced')); close(); S.memo = {}; quiet(() => after ? after() : route()); } catch (err) { toast(err.message, true); } };
+      if ($('#pdl', el)) $('#pdl', el).onclick = async () => { if (!confirm(t('Delete this photo? This cannot be undone.'))) return;
+        try { await api.delPhoto(p); toast(t('Deleted')); close(); S.memo = {}; quiet(() => after ? after() : route()); } catch (err) { toast(err.message, true); } };
       if (!edit) return;
       $('#pcsave', el).onclick = async () => {
         const v = $('#pcap', el).value.trim() || null; if (v === (p.caption || null)) return close();
@@ -2025,9 +2103,11 @@
         <label class="drop" for="ff">${I.upload}<div><b>${t('Choose Finance Update (.xlsx)')}</b></div><div class="small muted">${esc(S.project.code)} - Finance Update.xlsx</div></label>
         <input type="file" id="ff" accept=".xlsx,.xlsm" class="hidden"><div id="fr"></div></div>` : ''}
       <div class="card"><div class="ov-h">${t('Latest finance update')}</div>
-        ${last ? `<div class="small muted" style="margin-bottom:8px">${t('As of')} ${fmt(last.as_of)} · ${t('uploaded')} ${fmt(String(last.uploaded_at).slice(0, 10))} · <span dir="ltr">${esc(last.file_name || '')}</span></div>${finTable(last.summary)}
+        ${last ? `<div class="small muted" style="margin-bottom:8px">${t('As of')} ${fmt(last.as_of)} · ${t('uploaded')} ${fmt(String(last.uploaded_at).slice(0, 10))} · <span dir="ltr">${esc(last.file_name || '')}</span>${mine(last.uploaded_by) ? ` · <button class="linkbtn" id="fdel">${t('Delete this update')}</button>` : ''}</div>${finTable(last.summary)}
           ${canDl ? `<button class="btn block" id="dl" style="margin-top:14px">${t('Download for dashboard')}</button><p class="small muted">${t('Save it in "7- Finance Updates" (next to the Progress Dashboard), then click "5. Get commercial from app" in the dashboard.')}</p>` : ''}`
         : `<p class="muted">${t('No finance update uploaded yet.')}</p>`}</div>`, { back: true });
+    if ($('#fdel')) $('#fdel').onclick = async () => { if (!confirm(t('Delete the finance update as of {d}? The previous update becomes the latest again.', { d: fmt(last.as_of).replace(/[⁦⁩]/g, '') }))) return;
+      try { await api.delFinance(last); toast(t('Deleted')); quiet(renderPayments); } catch (err) { toast(err.message, true); } };
     if (canDl) $('#dl').onclick = async () => {
       const name = `${S.project.code} - Finance Update - ${last.as_of || 'latest'}.xlsx`;
       try {
@@ -2398,7 +2478,9 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
   async function renderUsers() {
     if (!isAdmin()) return renderHome();
     shell('Users & permissions', `<div class="empty">${t('Loading…')}</div>`, { back: true });
-    const users = await api.users();
+    const [users, act] = await Promise.all([api.users(), api.lastActive ? api.lastActive().catch(() => []) : []]);
+    const seen = {}; (act || []).forEach(r => seen[r.user_id] = r.last_active);
+    const ago = d => { if (!d) return t('Never used the app'); const h = (Date.now() - new Date(d)) / 36e5; return t('Last active {d}', { d: h < 1 ? t('within the hour') : h < 24 ? t('{n} h ago', { n: Math.round(h) }) : fmt(String(d).slice(0, 10)) }); };
     const projName = id => id === null ? t('All projects') : (S.projects.find(p => p.id === id)?.code || '?');
     shell('Users & permissions', `
       <p class="small muted" style="margin-top:0">${t('Accounts are created here. Each person receives a temporary password and sets his own at first sign-in.')}</p>
@@ -2406,6 +2488,7 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
       <div class="list">${users.map(u => `<div class="item" data-u="${u.id}"><div class="main">
         <div class="nm">${esc(displayName(u))} ${u.status === 'inactive' ? `<span class="badge late">${t('Inactive')}</span>` : ''}</div>
         <div class="id">${esc(u.designation || '')} · <span dir="ltr">${esc(u.email || '')}</span></div>
+        ${act?.length ? `<div class="meta" style="${seen[u.id] ? '' : 'color:var(--late)'}">${ago(seen[u.id])}</div>` : ''}
         <div class="meta">${u.is_admin ? `<b>${t('Administrator')}</b>` : (u.access || []).length ? (u.access || []).map(a => `${esc(projName(a.project_id))}: ${esc(t(a.preset || 'Custom'))}`).join(' · ') : t('No access yet')}</div></div>${I.chev}</div>`).join('')}</div>`, { back: true });
     $('#add').onclick = () => userSheet(null);
     $$('.item[data-u]').forEach(r => r.onclick = () => userSheet(users.find(u => u.id === r.dataset.u)));
