@@ -1164,7 +1164,7 @@
     shell('Review & approve', `
       <div class="card"><div class="ov-h">${t('Period')}</div>
         <div class="row2"><div class="field"><label>${t('Weekly report no.')}</label><input class="input" type="number" id="rvn" min="1" value="${RV.number}"></div>
-          <div class="field"><label>${t('Cut-off (16:00)')}</label><input class="input" type="date" id="rvc" value="${RV.cutoff}"></div></div>
+          <div class="field"><label>${t('Cut-off')}</label><input class="input" type="date" id="rvc" value="${RV.cutoff}"></div></div>
         <div class="kvrow"><span>${t('Current data date')}</span><b>${fmt(S.project.data_date)}</b></div>
         <div class="kvrow"><span>${t('Submittal log')}</span><b>${RV.up ? fmt(RV.up.log_date) : '–'}</b></div>
         <div class="kvrow"><span>${t('Site entries waiting')}</span><b>${pending.length}</b></div>
