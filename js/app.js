@@ -1471,7 +1471,7 @@
   async function renderEngineering(keep) {
     if (!can('submittal_upload') && !can('view_status') && !can('po_dates') && !can('delivery_notes')) return renderHome();
     S.memo = S.memo || {};
-    if (!(keep === true && S.memo.eng)) { shell('Engineering', `<div class="empty">${t('Loading…')}</div>`, { back: true }); S.memo.eng = await Promise.all([api.subLatest(S.project.id), api.subItems(S.project.id)]); }
+    if (!(keep === true && S.memo.eng)) { shell('Engineering', `<div class="empty">${t('Loading…')}</div>`, { back: true }); S.memo.eng = await Promise.all([api.subLatest(S.project.id), api.subItems(S.project.id)]); S.memo.rem = await api.reminders(S.project.id).catch(() => []); }
     const [up, items] = S.memo.eng;
     const E = S.eng = S.eng || { log: '', st: 'attention', q: '' };
     const asAt = up?.log_date || today();
@@ -1479,8 +1479,14 @@
     const sum = up?.data?.summary;
     const short = n => n.replace(' Submittal Log', '').replace(' Log', '');
     const od = i => SubLog.isOverdue(i, asAt);
+    // with the consultant: since the latest submission not yet returned; due after the review days in the log
+    const wc = i => { if (i.status !== 'UR' || i.kind === 'inspection') return null; const r = (i.revisions || []).filter(x => x.submitted && !x.returned).pop(); if (!r) return null;
+      const days = Math.max(0, Math.round((new Date(today()) - new Date(r.submitted)) / 864e5)), rd = i.extra?.review_days, due = rd != null ? addDays(r.submitted, rd) : null;
+      return { since: r.submitted, days, due, late: due && due < today() ? Math.round((new Date(today()) - new Date(due)) / 864e5) : 0 }; };
+    const REM = S.memo.rem || []; const remOf = i => REM.filter(r => (r.refs || []).includes(i.ref || '')).map(r => r.sent_at).sort().pop();
+    const lateW = all.filter(i => wc(i)?.late).filter((i, k, A) => A.findIndex(x => x.log_name + '|' + (x.ref || '#' + x.sn) === i.log_name + '|' + (i.ref || '#' + i.sn)) === k);   // one per submittal (drawings of one reference count once)
     const kpiKeys = ['AB', 'UR', 'C', 'D', 'overdue'];   // the tiles count submittals (MIR/WIR excluded), one per reference, as on Roma's dashboard
-    const filt = all.filter(i => (!kpiKeys.includes(E.st) || i.kind !== 'inspection') && (!E.log || i.log_name === E.log) && (E.st === 'all' ? true : E.st === 'attention' ? (od(i) || ['C', 'D', 'UR'].includes(i.status)) : E.st === 'overdue' ? od(i) : E.st === 'AB' ? ['A', 'B'].includes(i.status) : i.status === E.st)
+    const filt = all.filter(i => (!kpiKeys.includes(E.st) || i.kind !== 'inspection') && (!E.log || i.log_name === E.log) && (E.st === 'all' ? true : E.st === 'attention' ? (od(i) || ['C', 'D', 'UR'].includes(i.status)) : E.st === 'overdue' ? od(i) : E.st === 'late' ? !!wc(i)?.late : E.st === 'AB' ? ['A', 'B'].includes(i.status) : i.status === E.st)
       && (!E.q || (i.description + ' ' + (i.ref || '')).toLowerCase().includes(E.q.toLowerCase())));
     const logs = [...new Set(all.map(i => i.log_name))];
     const kpi = (k, label, v, cls = '') => `<button class="ek ${cls} ${E.st === k ? 'on' : ''}" data-k="${k}"><b>${v ?? 0}</b><span>${t(label)}</span></button>`;
@@ -1494,27 +1500,36 @@
           ${up.file_path && mine(up.uploaded_by) ? `<button class="linkbtn" id="sundo" style="margin-top:6px">${t('Undo this upload (uploaded by mistake)')}</button>` : ''}
         <div class="ekpi">${kpi('all', 'Total submittals', sum?.total)}${kpi('AB', 'Approved (A+B)', sum?.approved, 'ok')}${kpi('UR', 'Under review', sum?.review, 'rev')}${kpi('C', 'Revise & resubmit', sum?.C, 'warn')}${kpi('D', 'Rejected', sum?.D, 'bad')}${kpi('overdue', 'Overdue', (sum?.overdue_submission || 0) + (sum?.overdue_approval || 0), 'bad')}</div>
         <div class="small muted" style="margin:6px 2px 10px">${t('Overdue submissions {a} · overdue approvals {b} (planned date before {d}).', { a: sum?.overdue_submission || 0, b: sum?.overdue_approval || 0, d: fmt(asAt) })}</div>
-        <div class="chips" style="margin-bottom:6px"><button class="chip ${E.st === 'attention' ? 'on' : ''}" data-k="attention">${t('Needs attention')}</button><button class="chip ${!E.log ? 'on' : ''}" data-l="">${t('All logs')}</button>${logs.map(l => `<button class="chip ${E.log === l ? 'on' : ''}" data-l="${esc(l)}">${esc(t(short(l)))}<span class="n">${all.filter(i => i.log_name === l).length}</span></button>`).join('')}</div>
+        ${lateW.length && (can('submittal_upload') || isAdmin()) ? `<button class="btn block" id="remall" style="margin:4px 0 10px">${t('Remind the consultant ({n} late)', { n: lateW.length })}</button>` : ''}
+        <div class="chips" style="margin-bottom:6px"><button class="chip ${E.st === 'all' ? 'on' : ''}" data-k="all">${t('All')}</button><button class="chip ${E.st === 'attention' ? 'on' : ''}" data-k="attention">${t('Needs attention')}</button>${lateW.length ? `<button class="chip ${E.st === 'late' ? 'on' : ''}" data-k="late">${t('Late with consultant')}<span class="n">${lateW.length}</span></button>` : ''}</div>
+        <div class="chips" style="margin-bottom:6px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Log:')}</span><button class="chip ${!E.log ? 'on' : ''}" data-l="">${t('All logs')}</button>${logs.map(l => `<button class="chip ${E.log === l ? 'on' : ''}" data-l="${esc(l)}">${esc(t(short(l)))}<span class="n">${all.filter(i => i.log_name === l).length}</span></button>`).join('')}</div>
         <input class="input" id="eq" placeholder="${t('Search description or reference')}" value="${esc(E.q)}" style="margin-bottom:10px">
         ${kpiKeys.includes(E.st) && filt.length ? (() => { const u = new Set(filt.map(i => i.log_name + '|' + (i.ref || '#' + i.sn))).size; return u !== filt.length ? `<p class="small muted" style="margin:0 2px 8px">${t('{s} submittals · {r} log rows – rows with the same reference are one submittal (e.g. several drawings in one submission).', { s: u, r: filt.length })}</p>` : ''; })() : ''}
         <div class="list">${filt.length ? filt.slice(0, 200).map(i => `<div class="item" data-i="${i.id}" style="cursor:pointer"><div class="main"><div class="nm">${esc(i.description)}</div>
           <div class="meta">${esc(t(short(i.log_name)))}${i.ref ? ' · <span dir="ltr">' + esc(i.ref) + '</span>' : ''}${i.extra?.planned_approval ? ' · ' + t('planned approval') + ' ' + fmt(i.extra.planned_approval) : ''}</div></div>
+          ${(w => w ? `<div class="small" style="${w.late ? 'color:var(--late);font-weight:700' : 'color:var(--muted)'}">${t('With consultant {n} days', { n: w.days })} · ${w.late ? t('{n} days late (due {d})', { n: w.late, d: fmt(w.due) }) : w.due ? t('due {d}', { d: fmt(w.due) }) : ''}${remOf(i) ? ' · ' + t('reminded {d}', { d: fmt(remOf(i).slice(0, 10)) }) : ''}</div>` : '')(wc(i))}</div>
           <div style="text-align:end">${badge(i.status)}${od(i) ? `<div class="small" style="color:var(--late);font-weight:700">${t(i.status === 'NS' ? 'Submission overdue' : 'Approval overdue')}</div>` : ''}</div></div>`).join('') : `<div class="empty">${t('Nothing in this filter.')}</div>`}</div>
         ${filt.length > 200 ? `<p class="small muted">${t('Showing the first 200 – narrow the filter.')}</p>` : ''}`
       : `<div class="empty">${t('No submittal log uploaded yet.')}</div>`}
       <div id="pcpsbox"></div>`, { back: true });
     renderPCPS();
-    $$('[data-k]').forEach(b => b.onclick = () => { E.st = E.st === b.dataset.k && b.dataset.k !== 'attention' ? 'all' : b.dataset.k; soft(renderEngineering); });
-    $$('[data-l]').forEach(b => b.onclick = () => { E.log = b.dataset.l; if (E.st === 'attention' && b.dataset.l) E.st = 'all'; soft(renderEngineering); });
+    $$('[data-k]').forEach(b => b.onclick = () => { E.st = E.st === b.dataset.k && !['attention', 'all'].includes(b.dataset.k) ? 'all' : b.dataset.k; soft(renderEngineering); });
+    $$('[data-l]').forEach(b => b.onclick = () => { E.log = b.dataset.l; soft(renderEngineering); });
+    if ($('#remall')) $('#remall').onclick = () => remindConsultant(lateW, wc);
     if ($('#eq')) $('#eq').oninput = e => { E.q = e.target.value; clearTimeout(E.tq); E.tq = setTimeout(() => { soft(renderEngineering).then(() => { const q = $('#eq'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }); }, 350); };
     $$('[data-i]').forEach(el => el.onclick = () => { const i = all.find(x => String(x.id) === el.dataset.i), x = i.extra || {};
       sheet(`<h2 style="margin:0 0 4px">${esc(i.description)}</h2><div class="small muted">${esc(t(short(i.log_name)))} · #${i.sn}${i.ref ? ' · <span dir="ltr">' + esc(i.ref) + '</span>' : ''}</div>
         <div style="margin:10px 0">${badge(i.status)} ${od(i) ? `<span class="sb bad">${t(i.status === 'NS' ? 'Submission overdue' : 'Approval overdue')}</span>` : ''}</div>
+        ${(w => w ? `<div class="card flat" style="margin-bottom:10px"><div class="kv"><span>${t('With the consultant since')}</span><b>${fmt(w.since)} · ${t('{n} days', { n: w.days })}</b>
+          <span>${t('Review period')}</span><b>${i.extra?.review_days != null ? t('{n} days', { n: i.extra.review_days }) + ' · ' + t('due {d}', { d: fmt(w.due) }) : '–'}</b>
+          <span>${t('Status')}</span><b style="${w.late ? 'color:var(--late)' : ''}">${w.late ? t('{n} days late', { n: w.late }) : t('Within the review period')}</b>
+          ${remOf(i) ? `<span>${t('Last reminder')}</span><b>${fmt(remOf(i).slice(0, 10))}</b>` : ''}</div>
+          ${w.late && (can('submittal_upload') || isAdmin()) ? `<button class="btn block" id="rem1" style="margin-top:8px">${t('Remind the consultant')}</button>` : ''}</div>` : '')(wc(i))}
         <div class="facts"><div><span>${t('Planned submission')}</span><b>${fmt(x.planned_submission)}</b></div><div><span>${t('Planned approval')}</span><b>${fmt(x.planned_approval)}</b></div><div><span>${t('Review days')}</span><b>${x.review_days ?? '–'}</b></div></div>
         ${i.revisions?.length ? `<table class="cmp-t"><thead><tr><th>${t('Revision')}</th><th>${t('Submitted')}</th><th>${t('Returned')}</th><th>${t('Code')}</th></tr></thead><tbody>${i.revisions.map((r, k) => `<tr><td>Rev.${String(k).padStart(2, '0')}</td><td>${fmt(r.submitted)}</td><td>${fmt(r.returned)}</td><td><b>${r.code || '–'}</b></td></tr>`).join('')}</tbody></table>` : ''}
         <div class="kv" style="margin-top:10px">${x.supplier ? `<span>${t('Supplier / subcontractor')}</span><b>${esc(x.supplier)}</b>` : ''}${x.required_for ? `<span>${t('Required for')}</span><b>${esc(x.required_for)}</b>` : ''}
           <span>${t('P6 activities')}</span><b dir="ltr" style="font-size:12px">${i.sub_activity_id || i.app_activity_id ? esc([i.sub_activity_id, i.app_activity_id].filter(Boolean).join(' · ')) : esc(t(x.no_p6 ? 'No P6 activity' : 'Not linked'))}</b>
-          ${x.remarks ? `<span>${t('Remarks')}</span><b>${esc(x.remarks)}</b>` : ''}</div>`); });
+          ${x.remarks ? `<span>${t('Remarks')}</span><b>${esc(x.remarks)}</b>` : ''}</div>`, (el, close) => { if ($('#rem1', el)) $('#rem1', el).onclick = () => { close(); remindConsultant([i], wc); }; }); });
     if ($('#sdl')) $('#sdl').onclick = () => { const n = up.data?.file_name || `${S.project.code}-SUBMITTAL LOG ${fmt(up.log_date)}.xlsx`; openFile('logs', up.file_path, n); };
     if ($('#sundo')) $('#sundo').onclick = async () => {
       try {
@@ -1701,6 +1716,44 @@
     });
   }
 
+  // Roma reminds the consultant: her own email (Outlook) opens ready to send, listing the late submittals; the reminder is recorded
+  function remindConsultant(list, wc) {
+    const info = S.project.info || {}, cons = (info.contacts || []).filter(c => /consult/i.test(c.company || '') && c.email);
+    const team = (info.team || []).filter(m => /project manager|planning/i.test(m.role || '') && m.email).map(m => m.email).filter(e => e !== S.me.email);
+    sheet(`<h2 style="margin:0 0 4px">${t('Remind the consultant')}</h2><div class="small muted">${esc(info.consultant || '')}</div>
+      <div class="field" style="margin-top:10px"><label>${t('To')}</label><input class="input" id="rto" dir="ltr" value="${esc(cons.map(c => c.email).join('; '))}"></div>
+      <div class="field"><label>${t('Cc')}</label><input class="input" id="rcc" dir="ltr" value="${esc(team.join('; '))}"></div>
+      <div class="field"><label>${t('Submittals')} <span class="muted small" id="rcn"></span></label><div class="lpo-items">${list.map(i => { const w = wc(i); return `<label class="lpi"><input type="checkbox" value="${i.id}" checked><span dir="ltr">${esc(i.ref || '#' + i.sn)}<em>${esc(i.description)} · ${t('submitted {d}', { d: fmt(w.since) })} · ${t('{n} days late', { n: w.late })}</em></span></label>`; }).join('')}</div></div>
+      <p class="small muted">${t('Your email app opens with the message ready – check it and press Send. The reminder date is recorded in the app.')}</p>
+      <button class="btn block" id="rgo">${t('Open the email')}</button>`, (el, close) => {
+      const cnt = () => { $('#rcn', el).textContent = t('{n} selected', { n: $$('.lpi input:checked', el).length }); }; cnt(); $$('.lpi input', el).forEach(c => c.onchange = cnt);
+      $('#rgo', el).onclick = async () => {
+        const sel = list.filter(i => $$('.lpi input:checked', el).some(c => c.value === String(i.id))); if (!sel.length) return toast(t('Tick at least one submittal.'), true);
+        const to = $('#rto', el).value.trim(); if (!to) return toast(t('Enter the consultant’s email.'), true);
+        const d = x => fmt(x).replace(/[⁦⁩]/g, ''), p = S.project;
+        const lines = sel.map((i, k) => { const w = wc(i); return `${k + 1}. ${i.ref || '#' + i.sn} – ${i.description}
+    Submitted: ${d(w.since)} · review period ${i.extra?.review_days} days (due ${d(w.due)}) · ${w.late} days overdue`; });
+        const subj = `${p.code} ${p.name} – Submittals pending your review (${sel.length})`;
+        const body = `Dear Eng. ${(cons[0]?.name || '').replace(/^Eng\.\s*/, '') || 'Sir'},
+
+Good day.
+
+Kindly note that the following submittals for ${p.code} ${p.name} are still under your review beyond the review period:
+
+${lines.join('\n')}
+
+We would appreciate your review and return of the above at your earliest, as they affect the procurement and construction programme.
+
+Best regards,
+${S.me.full_name || ''}
+Document Controller – MABANI`;
+        try { await api.logReminder(p.id, sel.map(i => i.ref || '#' + i.sn), to); } catch (err) { console.warn(err); }
+        location.href = `mailto:${encodeURIComponent(to).replace(/%3B/g, ';').replace(/%40/g, '@')}?cc=${encodeURIComponent($('#rcc', el).value.trim()).replace(/%3B/g, ';').replace(/%40/g, '@')}&subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(body)}`;
+        toast(t('Reminder recorded')); close(); S.memo.rem = await api.reminders(p.id).catch(() => S.memo.rem); quiet(renderEngineering, true);
+      };
+    });
+  }
+
   // ------------------------------------------------------------ UPLOADS: open, replace or delete (the person who uploaded it, or the administrator)
   function fileSheet(o) {
     const own = mine(o.by), acc = o.accept || 'application/pdf,image/*';
@@ -1783,8 +1836,8 @@
       <div class="seg2" style="display:flex;gap:6px;margin:4px 0 12px"><button class="chip ${V === 'items' ? 'on' : ''}" data-v="items" style="flex:1">${t('Items')} <span class="n">${R.length}</span></button><button class="chip ${V === 'docs' ? 'on' : ''}" data-v="docs" style="flex:1">${t('Suppliers & subcontracts')} <span class="n">${nDocs}</span></button></div>
       ${V === 'items' ? `
       <div class="ekpi">${kpi('all', 'Items', R.length)}${kpi('podue', 'Due for LPO', c('podue'), 'warn')}${kpi('polate', 'LPO overdue', c('polate'), 'bad')}${kpi('po', 'Ordered – not delivered', c('po') + c('dlate'), 'rev')}${kpi('dlate', 'Delivery late', c('dlate'), 'bad')}${kpi('delivered', 'Delivered', c('delivered'), 'ok')}</div>
-      <div class="chips" style="margin:10px 0 6px"><button class="chip ${P.f === 'attention' ? 'on' : ''}" data-f="attention">${t('Needs attention')}</button><button class="chip ${P.f === 'await' ? 'on' : ''}" data-f="await">${t('Awaiting approval')}</button>${R.some(r => r.sc) ? `<button class="chip ${P.f === 'sub' ? 'on' : ''}" data-f="sub">${t('Subcontracted – order pending')}<span class="n">${c('sub')}</span></button>` : ''}${R.some(r => r.stale) ? `<button class="chip ${P.f === 'stale' ? 'on' : ''}" data-f="stale">${t('No subcontractor update 14+ days')}<span class="n">${R.filter(r => r.stale).length}</span></button>` : ''}<button class="chip ${P.f === 'mism' ? 'on' : ''}" data-f="mism">${t('Differs from log')}<span class="n">${R.filter(r => r.mism.length).length}</span></button>
-        <button class="chip ${!P.lead ? 'on' : ''}" data-lead="">${t('All items')}</button><button class="chip ${P.lead === 'long' ? 'on' : ''}" data-lead="long">${t('Long lead')}</button><button class="chip ${P.lead === 'short' ? 'on' : ''}" data-lead="short">${t('Short lead')}</button></div>
+      <div class="chips" style="margin:10px 0 6px"><button class="chip ${P.f === 'all' ? 'on' : ''}" data-f="all">${t('All')}</button><button class="chip ${P.f === 'attention' ? 'on' : ''}" data-f="attention">${t('Needs attention')}</button><button class="chip ${P.f === 'await' ? 'on' : ''}" data-f="await">${t('Awaiting approval')}</button>${R.some(r => r.sc) ? `<button class="chip ${P.f === 'sub' ? 'on' : ''}" data-f="sub">${t('Subcontracted – order pending')}<span class="n">${c('sub')}</span></button>` : ''}${R.some(r => r.stale) ? `<button class="chip ${P.f === 'stale' ? 'on' : ''}" data-f="stale">${t('No subcontractor update 14+ days')}<span class="n">${R.filter(r => r.stale).length}</span></button>` : ''}<button class="chip ${P.f === 'mism' ? 'on' : ''}" data-f="mism">${t('Differs from log')}<span class="n">${R.filter(r => r.mism.length).length}</span></button>
+        </div><div class="chips" style="margin:0 0 8px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Lead time:')}</span><button class="chip ${!P.lead ? 'on' : ''}" data-lead="">${t('Any')}</button><button class="chip ${P.lead === 'long' ? 'on' : ''}" data-lead="long">${t('Long lead')}</button><button class="chip ${P.lead === 'short' ? 'on' : ''}" data-lead="short">${t('Short lead')}</button></div>
       <input class="input" id="pq" placeholder="${t('Search material or supplier')}" value="${esc(P.q)}" style="margin-bottom:10px">
       <div class="list">${list.length ? list.map(r => itemRow(r)).join('') : `<div class="empty">${t('Nothing in this filter.')}</div>`}</div>`
       : (D.lpos.length ? lpoGroups(D, R, P) : `<div class="empty">${t('No LPOs yet.')}</div>`)}`, { back: true });
@@ -1792,7 +1845,7 @@
     $$('details[data-g]').forEach(d => d.ontoggle = () => { P.open = P.open || {}; P.open[d.dataset.g] = d.open; });
     const lpoRows = D.lpos.map(l => ({ id: l.id, archived: l.archived, date: l.po_date, bucket: 'lpos', path: l.file_path, name: `${l.po_date} LPO ${safeName(l.po_number)}${l.supplier ? ' - ' + safeName(l.supplier) : ''} (${l.id}).${(l.file_path.split('.').pop() || 'pdf').toLowerCase()}` }));
     if (can('review') && V === 'docs') { $('main').insertAdjacentHTML('beforeend', docArchiveCard('lpo', lpoRows)); bindDocArchive('lpo', lpoRows); }
-    $$('[data-f]').forEach(b => b.onclick = () => { P.f = P.f === b.dataset.f && b.dataset.f !== 'attention' ? 'all' : b.dataset.f; soft(renderProcurement); });
+    $$('[data-f]').forEach(b => b.onclick = () => { P.f = P.f === b.dataset.f && !['attention', 'all'].includes(b.dataset.f) ? 'all' : b.dataset.f; soft(renderProcurement); });
     $$('[data-lead]').forEach(b => b.onclick = () => { P.lead = b.dataset.lead; soft(renderProcurement); });
     if ($('#pq')) $('#pq').oninput = e => { P.q = e.target.value; clearTimeout(P.tq); P.tq = setTimeout(() => soft(renderProcurement).then(() => { const q = $('#pq'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }), 350); };
     $$('[data-r]').forEach(el => el.onclick = () => procSheet(R.find(r => String(r.id) === el.dataset.r), D));

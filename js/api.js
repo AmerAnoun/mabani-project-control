@@ -165,6 +165,8 @@
       },
       async delLpo(l) { await this.delRow('lpos', l.id); await this.rmFiles('lpos', [l.file_path]); await this.firstPo(l.project_id, l.item_ids || []); },
       async replaceLpoFile(l, blob) { return this.swapFile('lpos', l, 'lpos', blob, 'pdf', blob.type || 'application/pdf'); },
+      async reminders(pid) { return chk(await sb.from('consultant_reminders').select('*').eq('project_id', pid).order('sent_at', { ascending: false }).limit(500)); },
+      async logReminder(pid, refs, sentTo) { return chk(await sb.from('consultant_reminders').insert({ project_id: pid, refs, sent_to: sentTo }).select().single()); },
       async subItemStatus(id, f) { return chk(await sb.from('procurement_items').update(f).eq('id', id).select().single()); },
       async organiseSubcontract(l, itemIds, lpoIds) {
         chk(await sb.from('lpos').update({ item_ids: itemIds }).eq('id', l.id));
