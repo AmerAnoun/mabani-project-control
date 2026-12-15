@@ -2404,7 +2404,8 @@ Document Controller – MABANI`;
     let items;
     if (up.id === ups[0].id) items = await api.subItems(pid);
     else { const XLSX = await loadXLSX(), blob = await api.fileBlob('logs', up.file_path);
-      items = window.SubLog.fromWorkbook(XLSX, XLSX.read(await blob.arrayBuffer(), { type: 'array' })).items.map(i => ({ log_name: i.log_name, sn: i.sn, ref: i.ref, description: i.description, sub_activity_id: i.sub_activity_id || null, revisions: i.revisions, status: i.status, extra: { ...i.extra, kind: i.kind } })); }
+      const pz = window.SubLog.fromWorkbook(XLSX, XLSX.read(await blob.arrayBuffer(), { type: 'array' })); SubLog.link(pz.items, await api.docLinks(pid).catch(() => []));   // same P6 linking as at upload
+      items = pz.items.map(i => ({ log_name: i.log_name, sn: i.sn, ref: i.ref, description: i.description, sub_activity_id: i.sub_activity_id || null, revisions: i.revisions, status: i.status, extra: { ...i.extra, kind: i.kind } })); }
     const [cals, acts] = await Promise.all([api.calendars(pid).catch(() => []), api.activities(pid).catch(() => [])]);
     const TF = Object.fromEntries(acts.filter(a => a.total_float != null).map(a => [a.activity_id, +a.total_float]));
     const asAt = ld(up), D6 = new Set(acts.filter(a => a.status === 'Complete' && (!a.act_finish || a.act_finish <= asOf)).map(a => a.activity_id)), all = items.map(i => ({ ...i, kind: i.extra?.kind || 'submittal' }));
