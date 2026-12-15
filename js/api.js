@@ -206,6 +206,9 @@
       async delHse(r) { await this.delRow('hse_reports', r.id); await this.rmFiles('reports', [r.file_path]); },
       async lastActive() { const r = await sb.rpc('admin_last_active'); return r.error ? [] : r.data; },
       async dns(pid) { return chk(await sb.from('delivery_notes').select('*').eq('project_id', pid).order('received_date', { ascending: false }).order('id', { ascending: false })); },
+      async updateDn(id, f) { return chk(await sb.from('delivery_notes').update(f).eq('id', id).select().single()); },
+      async suppliers(pid) { const r = await sb.from('proc_suppliers').select('*').eq('project_id', pid); return r.error ? [] : r.data; },   // empty until DB 2.9.0 is run
+      async saveSupplier(pid, skey, name, details) { return chk(await sb.from('proc_suppliers').upsert({ project_id: pid, skey, name, details, updated_by: S.me?.id, updated_at: new Date().toISOString() }, { onConflict: 'project_id,skey' }).select().single()); },
       async saveDn(pid, blob, meta) {
         const path = `${pid}/${meta.received_date}-${Date.now()}.pdf`;
         chk(await sb.storage.from('delivery-notes').upload(path, blob, { contentType: 'application/pdf' }));
