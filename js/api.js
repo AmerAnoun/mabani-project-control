@@ -149,7 +149,8 @@
         const ls = chk(await sb.from('lpos').select('id, po_number, po_date, entered_by, entered_at, item_ids').eq('project_id', pid).neq('doc_type', 'subcontract').overlaps('item_ids', itemIds));
         for (const id of itemIds) {
           const f = ls.filter(l => (l.item_ids || []).includes(id)).sort((a, b) => a.po_date < b.po_date ? -1 : a.po_date > b.po_date ? 1 : a.id - b.id)[0];
-          chk(await sb.from('procurement_items').update(f ? { lpo_id: f.id, po_number: f.po_number, po_date: f.po_date, po_entered_by: f.entered_by, po_entered_at: f.entered_at } : { lpo_id: null, po_number: null, po_date: null, po_entered_by: null, po_entered_at: null }).eq('id', id));
+          if (f) chk(await sb.from('procurement_items').update({ lpo_id: f.id, po_number: f.po_number, po_date: f.po_date, po_source: 'lpo', po_entered_by: f.entered_by, po_entered_at: f.entered_at }).eq('id', id));
+          else chk(await sb.from('procurement_items').update({ lpo_id: null, po_number: null, po_date: null, po_source: null, po_entered_by: null, po_entered_at: null }).eq('id', id).not('lpo_id', 'is', null));   // a subcontractor's reported date stays
         }
       },
       // ---- 2.7.1: the person who uploaded something (or the administrator) can delete it or replace the file
@@ -164,6 +165,7 @@
       },
       async delLpo(l) { await this.delRow('lpos', l.id); await this.rmFiles('lpos', [l.file_path]); await this.firstPo(l.project_id, l.item_ids || []); },
       async replaceLpoFile(l, blob) { return this.swapFile('lpos', l, 'lpos', blob, 'pdf', blob.type || 'application/pdf'); },
+      async subItemStatus(id, f) { return chk(await sb.from('procurement_items').update(f).eq('id', id).select().single()); },
       async organiseSubcontract(l, itemIds, lpoIds) {
         chk(await sb.from('lpos').update({ item_ids: itemIds }).eq('id', l.id));
         chk(await sb.from('procurement_items').update({ subcontract_id: null }).eq('subcontract_id', l.id));

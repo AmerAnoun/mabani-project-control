@@ -101,7 +101,7 @@
     const poDate = {}, dlvDate = {}, rowsOf = {};
     const firstDn = {}; (I.dns || []).forEach(d => { if (d.procurement_item_id && d.received_date && (!firstDn[d.procurement_item_id] || d.received_date < firstDn[d.procurement_item_id])) firstDn[d.procurement_item_id] = d.received_date; });
     for (const p of I.procItems || []) {
-      const po = p.po_date || (p.log && p.log.actual_po) || null, dl = firstDn[p.id] || (p.log && p.log.actual_delivery) || null;
+      const po = p.po_date || (p.log && p.log.actual_po) || null, dl = firstDn[p.id] || p.sub_delivery || (p.log && p.log.actual_delivery) || null;   // subcontractor's reported delivery (2.7.3)
       const srcp = `Procurement #${p.sn}`;
       for (const k of ['po_activity_id', 'fab_activity_id', 'del_activity_id']) { const id = p[k]; if (!id) continue;
         (rowsOf[id] = rowsOf[id] || []).push(srcp);
