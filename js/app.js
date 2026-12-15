@@ -386,13 +386,13 @@
   const anyOf = (v, test) => { const a = arr(v); return !a.length || a.some(test); };
   // ------------------------------------------------------------ "i" help tips (tap the small i for a short explanation)
   const TIPS = {
-    ov_progress: 'Planned = progress the baseline programme expected by the data date. Actual = progress achieved in the approved P6 update. Both are weighted by baseline cost. Variance = actual − planned. SPI = actual ÷ planned (above 1.00 = ahead). This period = progress planned / achieved in this week or month only.',
+    ov_progress: 'Planned = progress the baseline programme expected by the data date. Actual = progress achieved in the approved P6 update. Both are weighted by physical weightage (the agreed weight of each activity in the baseline plan), not by cost. Variance = actual − planned. SPI = actual ÷ planned (above 1.00 = ahead). This period = progress planned / achieved in this week or month only.',
     ov_scurve: 'Cumulative planned (blue) and actual (green) progress. Bars = progress in each week (To date) or month (Full), left axis. Curves = cumulative, right axis.',
     ov_forecast: 'Finish date of the project completion milestone in the latest approved P6 update. Contract = completion date in the contract.',
     ov_slip: 'Forecast completion − contract completion, in calendar days. Late = after the contract date, ahead = before it.',
     ov_elapsed: 'Calendar days since commencement as a share of the contract duration.',
     ov_manpower: 'Average daily headcount on site in this period (Mabani + subcontractors) from the daily site entries. Planned = baseline manpower histogram for the month.',
-    ov_pk: 'Progress of each work package, weighted by baseline cost. Planned = what the baseline expected by the data date. Actual = from the approved P6 update.',
+    ov_pk: 'Progress of each work package, weighted by physical weightage. Planned = what the baseline expected by the data date. Actual = from the approved P6 update.',
     ov_ms: 'Plan = baseline finish date. Actual / Fcst = actual finish if achieved, otherwise the forecast from the latest P6 update. Slip = calendar days against the plan (− = ahead). Status: Achieved, Achieved late, On track, At risk.',
     eng_total: 'Submittals in the document controller\'s logs (documents, method statements, PQ, materials, shop drawings, samples), counted once per reference. MIR and WIR are under QA/QC.',
     eng_ab: 'Returned by the consultant with code A (approved) or B (approved as noted), plus items marked \'Not Required\' in the log (closed).',
