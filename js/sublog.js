@@ -101,7 +101,7 @@
     const u = Object.values(uniq), c = s => u.filter(i => i.status === s).length;
     // same definitions as Roma's dashboard, but against the log's status date (her sheet uses TODAY())
     const overdueSub = u.filter(i => i.status === 'NS' && i.extra.planned_submission && i.extra.planned_submission < asAt);
-    const overdueApp = u.filter(i => !['A', 'B'].includes(i.status) && i.extra.planned_approval && i.extra.planned_approval < asAt);
+    const overdueApp = u.filter(i => !['A', 'B', 'NS'].includes(i.status) && i.extra.planned_approval && i.extra.planned_approval < asAt);   // submitted only – a not-submitted item is already counted once above
     return { total: u.length, approved: c('A') + c('B'), A: c('A'), B: c('B'), review: c('UR'), C: c('C'), D: c('D'), NS: c('NS'), submitted: u.length - c('NS'),
       overdue_submission: overdueSub.length, overdue_approval: overdueApp.length,
       inspections: { total: items.length - sub.length, approved: items.filter(i => i.kind === 'inspection' && ['A', 'B'].includes(i.status)).length } };

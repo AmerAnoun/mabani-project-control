@@ -275,7 +275,7 @@
     let live = {};
     const liveP = Promise.all([
       rv0 || can('site_progress') ? api.issues(pid0).then(l => { live.issuesWaiting = l.filter(x => x.status === 'proposed').length; live.issuesOpen = l.filter(x => x.status === 'active').length; }).catch(() => {}) : null,
-      can('submittal_upload') || can('view_status') ? api.subLatest(pid0).then(u => { const m = u?.data?.summary; if (m) live.engOverdue = (m.overdue_submission || 0) + (m.overdue_approval || 0); }).catch(() => {}) : null,
+      can('submittal_upload') || can('view_status') ? api.subLatest(pid0).then(u => { const m = u?.data?.summary; if (m) live.engOverdue = m.overdue_submission || 0; }).catch(() => {}) : null,
       api.registers(pid0).then(R => { if (R.authority && window.Registers) live.nocOverdue = window.Registers.nocRows(R.authority.data, addDays(today(), -7), today()).filter(r => r.overdue).length; }).catch(() => {}) ]);
     if (can('daily') || seeProg) [acts, days] = await Promise.all([seeProg ? loadActs() : [], (can('daily') || seeProg) ? api.dailyDays(S.project.id).catch(() => []) : []]);
     await liveP;
@@ -289,7 +289,7 @@
     else if (can('view_status') || can('po_dates')) T('site', '#/delivery', I.truck, 'Delivery notes', ns('View and download'));
     if (can('daily') || isAdmin()) T(mine('daily') ? 'task' : 'site', '#/makereports', I.rep, mine('daily') ? 'Create reports' : 'HSE reports', ns('Weekly HSE report'));
     else if (can('view_reports')) T('site', '#/makereports', I.rep, 'HSE reports', ns('Issued weekly HSE reports'));
-    if (can('submittal_upload') || can('view_status')) T(mine('submittal_upload') ? 'task' : 'eng', '#/engineering', I.doc, 'Engineering', cnt(live.engOverdue, '{n} overdue in the log') || ns(mine('submittal_upload') ? 'Upload the updated log' : 'Submittals and approvals'));
+    if (can('submittal_upload') || can('view_status')) T(mine('submittal_upload') ? 'task' : 'eng', '#/engineering', I.doc, 'Engineering', cnt(live.engOverdue, '{n} not submitted by the baseline date') || ns(mine('submittal_upload') ? 'Upload the updated log' : 'Submittals and approvals'));
     if (can('po_dates') || can('view_status')) T(mine('po_dates') ? 'task' : 'eng', '#/procurement', I.cart, 'Procurement', ns(mine('po_dates') ? 'Upload purchase orders' : 'POs and deliveries'));
     if (can('payments') || isAdmin() || can('view_commercial')) T(mine('payments') ? 'task' : 'eng', '#/payments', I.money, 'Payments', ns(mine('payments') ? 'Upload finance file' : 'Finance updates'));
     T('rep', '#/overview', I.donut, 'Project overview', ns('Latest issued update'));
@@ -1476,9 +1476,9 @@
     const E = S.eng = S.eng || { log: '', st: 'attention', q: '' };
     const asAt = up?.log_date || today();
     const all = items.map(i => ({ ...i, kind: i.extra?.kind || 'submittal' }));
-    const sum = up?.data?.summary;
+    const sum = up ? SubLog.summary(all, asAt) : null;   // worked out from the rows (the copy saved at upload counted some items twice)
     const short = n => n.replace(' Submittal Log', '').replace(' Log', '');
-    const od = i => SubLog.isOverdue(i, asAt);
+    const subLate = i => i.kind !== 'inspection' && i.status === 'NS' && i.extra?.planned_submission && i.extra.planned_submission < asAt;   // not submitted by the baseline date
     // with the consultant: since the latest submission not yet returned. Review period = 7 working days on the 6-day site calendar
     // (baseline Rev.01 and Specification Vol. II, Section 01300, cl. 1.3): Saturday–Thursday, Fridays and public holidays off
     const CAL = (S.memo.cals || []).find(c => /6 day site/i.test(c.name)) || (S.memo.cals || []).find(c => (c.workdays || []).length === 6) || { workdays: [1, 2, 3, 4, 6, 7], holidays: [] };
@@ -1490,6 +1490,7 @@
       const now = today(), due = wdAdd(r.submitted, REVIEW_WD);
       return { since: r.submitted, days: wdBetween(r.submitted, now), due, late: due < now ? wdBetween(due, now) : 0 }; };
     const REM = S.memo.rem || []; const remOf = i => REM.filter(r => (r.refs || []).includes(i.ref || '')).map(r => r.sent_at).sort().pop();
+    const od = i => subLate(i) || !!wc(i)?.late;
     const lateW = all.filter(i => wc(i)?.late).filter((i, k, A) => A.findIndex(x => x.log_name + '|' + (x.ref || '#' + x.sn) === i.log_name + '|' + (i.ref || '#' + i.sn)) === k);   // one per submittal (drawings of one reference count once)
     const kpiKeys = ['AB', 'UR', 'C', 'D', 'overdue'];   // the tiles count submittals (MIR/WIR excluded), one per reference, as on Roma's dashboard
     const filt = all.filter(i => (!kpiKeys.includes(E.st) || i.kind !== 'inspection') && (!E.log || i.log_name === E.log) && (E.st === 'all' ? true : E.st === 'attention' ? (od(i) || ['C', 'D', 'UR'].includes(i.status)) : E.st === 'overdue' ? od(i) : E.st === 'late' ? !!wc(i)?.late : E.st === 'AB' ? ['A', 'B'].includes(i.status) : i.status === E.st)
@@ -1504,17 +1505,17 @@
       ${up ? `<div class="small muted" style="margin:4px 2px 8px;display:flex;flex-wrap:wrap;align-items:center;gap:8px"><span>${t('Status as at {d}', { d: fmt(asAt) })} · ${t('uploaded {d}', { d: fmt(up.uploaded_at) })}</span>
           ${up.file_path ? `<button class="btn ghost" id="sdl" style="padding:6px 12px;font-size:13px;margin-inline-start:auto">${I.doc} ${t('Download the latest log')}</button>` : ''}</div>
           ${up.file_path && mine(up.uploaded_by) ? `<button class="linkbtn" id="sundo" style="margin-top:6px">${t('Undo this upload (uploaded by mistake)')}</button>` : ''}
-        <div class="ekpi">${kpi('all', 'Total submittals', sum?.total)}${kpi('AB', 'Approved (A+B)', sum?.approved, 'ok')}${kpi('UR', 'Under review', sum?.review, 'rev')}${kpi('C', 'Revise & resubmit', sum?.C, 'warn')}${kpi('D', 'Rejected', sum?.D, 'bad')}${kpi('overdue', 'Overdue', (sum?.overdue_submission || 0) + (sum?.overdue_approval || 0), 'bad')}</div>
-        <div class="small muted" style="margin:6px 2px 10px">${t('Overdue submissions {a} · overdue approvals {b} (planned date before {d}).', { a: sum?.overdue_submission || 0, b: sum?.overdue_approval || 0, d: fmt(asAt) })}</div>
+        <div class="ekpi">${kpi('all', 'Total submittals', sum?.total)}${kpi('AB', 'Approved (A+B)', sum?.approved, 'ok')}${kpi('UR', 'Under review', sum?.review, 'rev')}${kpi('C', 'Revise & resubmit', sum?.C, 'warn')}${kpi('D', 'Rejected', sum?.D, 'bad')}${kpi('overdue', 'Overdue', (sum?.overdue_submission || 0) + lateW.length, 'bad')}</div>
+        <div class="small muted" style="margin:6px 2px 10px">${t('Overdue = {a} not submitted by the baseline date (as at {d}) + {b} late with the consultant.', { a: sum?.overdue_submission || 0, b: lateW.length, d: fmt(asAt) })}</div>
         ${lateW.length && (can('submittal_upload') || isAdmin()) ? `<button class="btn block" id="remall" style="margin:4px 0 10px">${t('Remind the consultant ({n} late)', { n: lateW.length })}</button>` : ''}
         <div class="chips" style="margin-bottom:6px"><button class="chip ${E.st === 'all' ? 'on' : ''}" data-k="all">${t('All')}</button><button class="chip ${E.st === 'attention' ? 'on' : ''}" data-k="attention">${t('Needs attention')}</button>${lateW.length ? `<button class="chip ${E.st === 'late' ? 'on' : ''}" data-k="late">${t('Late with consultant')}<span class="n">${lateW.length}</span></button>` : ''}</div>
         <div class="chips" style="margin-bottom:6px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Log:')}</span><button class="chip ${!E.log ? 'on' : ''}" data-l="">${t('All logs')}</button>${logs.map(l => `<button class="chip ${E.log === l ? 'on' : ''}" data-l="${esc(l)}">${esc(t(short(l)))}<span class="n">${all.filter(i => i.log_name === l).length}</span></button>`).join('')}</div>
         <input class="input" id="eq" placeholder="${t('Search description or reference')}" value="${esc(E.q)}" style="margin-bottom:10px">
         ${kpiKeys.includes(E.st) && filt.length ? (() => { const u = new Set(filt.map(i => i.log_name + '|' + (i.ref || '#' + i.sn))).size; return u !== filt.length ? `<p class="small muted" style="margin:0 2px 8px">${t('{s} submittals · {r} log rows – rows with the same reference are one submittal (e.g. several drawings in one submission).', { s: u, r: filt.length })}</p>` : ''; })() : ''}
         <div class="list">${filt.length ? filt.slice(0, 200).map(i => `<div class="item" data-i="${i.id}" style="cursor:pointer"><div class="main"><div class="nm">${esc(i.description)}</div>
-          <div class="meta">${esc(t(short(i.log_name)))}${i.ref ? ' · <span dir="ltr">' + esc(i.ref) + '</span>' : ''}${i.extra?.planned_approval ? ' · ' + t('planned approval') + ' ' + fmt(i.extra.planned_approval) : ''}</div></div>
+          <div class="meta">${esc(t(short(i.log_name)))}${i.ref ? ' · <span dir="ltr">' + esc(i.ref) + '</span>' : ''}${i.extra?.planned_approval ? ' · ' + t('baseline approval {d}', { d: fmt(i.extra.planned_approval) }) : ''}</div>
           ${(w => w ? `<div class="small" style="${w.late ? 'color:var(--late);font-weight:700' : 'color:var(--muted)'}">${t('With consultant {n} working days', { n: w.days })} · ${w.late ? t('{n} working days late (due {d})', { n: w.late, d: fmt(w.due) }) : w.due ? t('due {d}', { d: fmt(w.due) }) : ''}${remOf(i) ? ' · ' + t('reminded {d}', { d: fmt(remOf(i).slice(0, 10)) }) : ''}</div>` : '')(wc(i))}</div>
-          <div style="text-align:end">${badge(i.status)}${od(i) ? `<div class="small" style="color:var(--late);font-weight:700">${t(i.status === 'NS' ? 'Submission overdue' : 'Approval overdue')}</div>` : ''}</div></div>`).join('') : `<div class="empty">${t('Nothing in this filter.')}</div>`}</div>
+          <div style="text-align:end">${badge(i.status)}${od(i) ? `<div class="small" style="color:var(--late);font-weight:700">${t(i.status === 'NS' ? 'Submission behind baseline' : 'Consultant late')}</div>` : ''}</div></div>`).join('') : `<div class="empty">${t('Nothing in this filter.')}</div>`}</div>
         ${filt.length > 200 ? `<p class="small muted">${t('Showing the first 200 – narrow the filter.')}</p>` : ''}`
       : `<div class="empty">${t('No submittal log uploaded yet.')}</div>`}
       <div id="pcpsbox"></div>`, { back: true });
@@ -1525,13 +1526,13 @@
     if ($('#eq')) $('#eq').oninput = e => { E.q = e.target.value; clearTimeout(E.tq); E.tq = setTimeout(() => { soft(renderEngineering).then(() => { const q = $('#eq'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }); }, 350); };
     $$('[data-i]').forEach(el => el.onclick = () => { const i = all.find(x => String(x.id) === el.dataset.i), x = i.extra || {};
       sheet(`<h2 style="margin:0 0 4px">${esc(i.description)}</h2><div class="small muted">${esc(t(short(i.log_name)))} · #${i.sn}${i.ref ? ' · <span dir="ltr">' + esc(i.ref) + '</span>' : ''}</div>
-        <div style="margin:10px 0">${badge(i.status)} ${od(i) ? `<span class="sb bad">${t(i.status === 'NS' ? 'Submission overdue' : 'Approval overdue')}</span>` : ''}</div>
+        <div style="margin:10px 0">${badge(i.status)} ${od(i) ? `<span class="sb bad">${t(i.status === 'NS' ? 'Submission behind baseline' : 'Consultant late')}</span>` : ''}</div>
         ${(w => w ? `<div class="card flat" style="margin-bottom:10px"><div class="kv"><span>${t('With the consultant since')}</span><b>${fmt(w.since)} · ${t('{n} working days', { n: w.days })}</b>
           <span>${t('Review period')}</span><b>${t('{n} working days', { n: REVIEW_WD })} · ${t('due {d}', { d: fmt(w.due) })}</b>
           <span>${t('Status')}</span><b style="${w.late ? 'color:var(--late)' : ''}">${w.late ? t('{n} working days late', { n: w.late }) : t('Within the review period')}</b>
           ${remOf(i) ? `<span>${t('Last reminder')}</span><b>${fmt(remOf(i).slice(0, 10))}</b>` : ''}</div>
           ${w.late && (can('submittal_upload') || isAdmin()) ? `<button class="btn block" id="rem1" style="margin-top:8px">${t('Remind the consultant')}</button>` : ''}</div>` : '')(wc(i))}
-        <div class="facts"><div><span>${t('Planned submission')}</span><b>${fmt(x.planned_submission)}</b></div><div><span>${t('Planned approval')}</span><b>${fmt(x.planned_approval)}</b></div><div><span>${t('Review days')}</span><b>${x.review_days ?? '–'}</b></div></div>
+        <div class="facts"><div><span>${t('Baseline submission')}</span><b>${fmt(x.planned_submission)}</b></div><div><span>${t('Baseline approval')}</span><b>${fmt(x.planned_approval)}</b></div><div><span>${t('Review days')}</span><b>${x.review_days ?? '–'}</b></div></div>
         ${i.revisions?.length ? `<table class="cmp-t"><thead><tr><th>${t('Revision')}</th><th>${t('Submitted')}</th><th>${t('Returned')}</th><th>${t('Code')}</th></tr></thead><tbody>${i.revisions.map((r, k) => `<tr><td>Rev.${String(k).padStart(2, '0')}</td><td>${fmt(r.submitted)}</td><td>${fmt(r.returned)}</td><td><b>${r.code || '–'}</b></td></tr>`).join('')}</tbody></table>` : ''}
         <div class="kv" style="margin-top:10px">${x.supplier ? `<span>${t('Supplier / subcontractor')}</span><b>${esc(x.supplier)}</b>` : ''}${x.required_for ? `<span>${t('Required for')}</span><b>${esc(x.required_for)}</b>` : ''}
           <span>${t('P6 activities')}</span><b dir="ltr" style="font-size:12px">${i.sub_activity_id || i.app_activity_id ? esc([i.sub_activity_id, i.app_activity_id].filter(Boolean).join(' · ')) : esc(t(x.no_p6 ? 'No P6 activity' : 'Not linked'))}</b>
