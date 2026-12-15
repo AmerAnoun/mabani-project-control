@@ -139,13 +139,14 @@
         const path = `${pid}/${String(rec.po_number).replace(/[^\w.-]+/g, '_')}-${Date.now()}.${ext}`;
         chk(await sb.storage.from('lpos').upload(path, blob, { contentType: blob.type || 'application/pdf' }));
         const l = chk(await sb.from('lpos').insert({ project_id: pid, file_path: path, item_ids: itemIds, ...rec }).select().single());
-        await this.firstPo(pid, itemIds);
+        if (rec.doc_type === 'subcontract') chk(await sb.from('procurement_items').update({ subcontract_id: l.id }).in('id', itemIds));   // items move under the subcontract
+        else await this.firstPo(pid, itemIds);
         return l;
       },
       // an item can have several LPOs (e.g. steel in batches): the item keeps the FIRST PO number and date for reporting
       async firstPo(pid, itemIds) {
         if (!itemIds.length) return;
-        const ls = chk(await sb.from('lpos').select('id, po_number, po_date, entered_by, entered_at, item_ids').eq('project_id', pid).overlaps('item_ids', itemIds));
+        const ls = chk(await sb.from('lpos').select('id, po_number, po_date, entered_by, entered_at, item_ids').eq('project_id', pid).neq('doc_type', 'subcontract').overlaps('item_ids', itemIds));
         for (const id of itemIds) {
           const f = ls.filter(l => (l.item_ids || []).includes(id)).sort((a, b) => a.po_date < b.po_date ? -1 : a.po_date > b.po_date ? 1 : a.id - b.id)[0];
           chk(await sb.from('procurement_items').update(f ? { lpo_id: f.id, po_number: f.po_number, po_date: f.po_date, po_entered_by: f.entered_by, po_entered_at: f.entered_at } : { lpo_id: null, po_number: null, po_date: null, po_entered_by: null, po_entered_at: null }).eq('id', id));
@@ -163,6 +164,13 @@
       },
       async delLpo(l) { await this.delRow('lpos', l.id); await this.rmFiles('lpos', [l.file_path]); await this.firstPo(l.project_id, l.item_ids || []); },
       async replaceLpoFile(l, blob) { return this.swapFile('lpos', l, 'lpos', blob, 'pdf', blob.type || 'application/pdf'); },
+      async organiseSubcontract(l, itemIds, lpoIds) {
+        chk(await sb.from('lpos').update({ item_ids: itemIds }).eq('id', l.id));
+        chk(await sb.from('procurement_items').update({ subcontract_id: null }).eq('subcontract_id', l.id));
+        if (itemIds.length) chk(await sb.from('procurement_items').update({ subcontract_id: l.id }).in('id', itemIds));
+        chk(await sb.from('lpos').update({ parent_id: null }).eq('parent_id', l.id));
+        if (lpoIds.length) chk(await sb.from('lpos').update({ parent_id: l.id }).in('id', lpoIds));
+      },
       async addProcItem(pid, rec) { return chk(await sb.from('procurement_items').insert({ project_id: pid, ...rec, added_at: new Date().toISOString() }).select().single()); },
       async delProcItem(id) { await this.delRow('procurement_items', id); },
       async delDn(d) { await this.delRow('delivery_notes', d.id); await this.rmFiles('delivery-notes', [d.file_path]); },
