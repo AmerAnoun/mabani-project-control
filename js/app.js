@@ -1785,13 +1785,13 @@
       <div style="display:grid;gap:8px;margin-top:14px">
         <button class="btn ghost block" id="sco">${t('Open the subcontract')}</button>
         ${ed ? `<button class="btn ghost block" id="sced">${t('Edit details')}</button><button class="btn ghost block" id="scor">${t('Organise items and LPOs')}</button>` : ''}
-        ${mine(l.entered_by) ? `<button class="btn ghost block" id="scfile">${t('Replace or delete the file')}</button>` : ''}</div>`, (el, close) => {
+        ${canProcFiles() ? `<button class="btn ghost block" id="scfile">${t('Replace or delete the file')}</button>` : ''}</div>`, (el, close) => {
       $('#sco', el).onclick = () => openFile('lpos', l.file_path);
       $$('[data-open]', el).forEach(b => b.onclick = () => { const [bk, p] = b.dataset.open.split('|'); openFile(bk, p); });
       $$('[data-r]', el).forEach(x => x.onclick = () => { close(); procSheet(D.rows.find(r => String(r.id) === x.dataset.r), D); });
       if ($('#sced', el)) $('#sced', el).onclick = () => { close(); scEdit(l, D); };
       if ($('#scor', el)) $('#scor', el).onclick = () => { close(); scOrganise(l, D); };
-      if ($('#scfile', el)) $('#scfile', el).onclick = () => { close(); fileSheet({ title: l.po_number, sub: l.supplier, bucket: 'lpos', path: l.file_path, by: l.entered_by, what: t('this subcontract'), note: t('The items go back to the main list. Their own LPOs stay.'),
+      if ($('#scfile', el)) $('#scfile', el).onclick = () => { close(); fileSheet({ title: l.po_number, sub: l.supplier, bucket: 'lpos', path: l.file_path, by: l.entered_by, shared: true, what: t('this subcontract'), note: t('The items go back to the main list. Their own LPOs stay.'),
         replace: async files => api.replaceLpoFile(l, await docFromFiles(files)), remove: () => api.delLpo(l), after: () => quiet(renderProcurement) }); };
     });
   }
@@ -1898,14 +1898,15 @@ Document Controller – MABANI`;
   }
 
   // ------------------------------------------------------------ UPLOADS: open, replace or delete (the person who uploaded it, or the administrator)
+  const canProcFiles = () => can('po_dates') || can('delivery_notes') || isAdmin();
   function fileSheet(o) {
-    const own = mine(o.by), acc = o.accept || 'application/pdf,image/*';
+    const own = o.shared ? canProcFiles() : mine(o.by), acc = o.accept || 'application/pdf,image/*';   // LPOs, subcontracts and delivery notes: the whole procurement team (2.8.4)
     sheet(`<h2 style="margin:0 0 4px" dir="auto">${esc(o.title)}</h2>${o.sub ? `<div class="small muted">${esc(o.sub)}</div>` : ''}
       ${o.path ? `<button class="btn block" id="fso" style="margin-top:12px">${I.doc} ${t('Open the file')}</button>` : ''}
       ${o.extra ? `<button class="btn ghost block" id="fsx" style="margin-top:10px">${esc(o.extra.label)}</button>` : ''}
       ${own && o.replace ? `<label class="drop" for="fsr" style="margin-top:10px">${I.upload}<div><b id="fsrn">${t('Replace the file')}</b></div><div class="small muted">${t('Choose the correct file – the details stay the same.')}</div></label><input type="file" id="fsr" accept="${acc}" ${o.multiple === false ? '' : 'multiple'} class="hidden">` : ''}
       ${own && o.remove ? `<button class="btn ghost block" id="fsd" style="margin-top:10px;color:var(--late)">${t('Delete {w}', { w: o.what })}</button>${o.note ? `<p class="small muted">${esc(o.note)}</p>` : ''}` : ''}
-      ${!own && (o.replace || o.remove) ? `<p class="small muted" style="margin-top:10px">${t('Only the person who uploaded it, or the administrator, can replace or delete it.')}</p>` : ''}`, (el, close) => {
+      ${!own && (o.replace || o.remove) ? `<p class="small muted" style="margin-top:10px">${t(o.shared ? 'Only the procurement team (LPO or delivery-note access) can replace or delete it.' : 'Only the person who uploaded it, or the administrator, can replace or delete it.')}</p>` : ''}`, (el, close) => {
       if ($('#fso', el)) $('#fso', el).onclick = () => openFile(o.bucket, o.path, o.name);
       if ($('#fsx', el)) $('#fsx', el).onclick = () => { close(); o.extra.run(); };
       if ($('#fsr', el)) $('#fsr', el).onchange = async e => {
@@ -2001,7 +2002,7 @@ Document Controller – MABANI`;
     $$('[data-r]').forEach(el => el.onclick = () => procSheet(R.find(r => String(r.id) === el.dataset.r), D));
     $$('[data-org]').forEach(b => b.onclick = () => scOrganise(D.lpos.find(x => String(x.id) === b.dataset.org), D));
     $$('[data-lpo]').forEach(el => el.onclick = () => { const l = D.lpos.find(x => String(x.id) === el.dataset.lpo); if (l.doc_type === 'subcontract') return scCard(l, D);
-      fileSheet({ title: l.po_number, sub: `${l.supplier || ''} · ${fmt(l.po_date)} · ${(l.item_ids || []).map(id => R.find(r => r.id === id)?.material).filter(Boolean).join(', ')}`, bucket: 'lpos', path: l.file_path, by: l.entered_by,
+      fileSheet({ title: l.po_number, sub: `${l.supplier || ''} · ${fmt(l.po_date)} · ${(l.item_ids || []).map(id => R.find(r => r.id === id)?.material).filter(Boolean).join(', ')}`, bucket: 'lpos', path: l.file_path, by: l.entered_by, shared: true,
         what: t(l.doc_type === 'subcontract' ? 'this subcontract' : 'this LPO'), note: t(l.doc_type === 'subcontract' ? 'The items go back to the main list. Their own LPOs stay.' : 'The items keep their first LPO date from the remaining LPOs.'),
         extra: l.doc_type === 'subcontract' && can('po_dates') ? { label: t('Organise items and LPOs'), run: () => scOrganise(l, D) } : null,
         replace: async files => api.replaceLpoFile(l, await docFromFiles(files)), remove: () => api.delLpo(l), after: () => quiet(renderProcurement) }); });
@@ -2077,7 +2078,7 @@ Document Controller – MABANI`;
   function dnSheet(d, D) {
     const byId = {}; D.rows.forEach(r => byId[r.id] = r);
     fileSheet({ title: d.record_only ? t('Record only') : byId[d.procurement_item_id]?.material || t('Delivery note'), sub: `${fmt(d.received_date).replace(/[⁦⁩]/g, '')} · DN ${d.dn_number || '–'}${d.supplier ? ' · ' + d.supplier : ''}`,
-      bucket: 'delivery-notes', path: d.file_path, by: d.entered_by, what: t('this delivery note'), note: d.procurement_item_id ? t('The item keeps its first delivery date from the remaining delivery notes.') : '',
+      bucket: 'delivery-notes', path: d.file_path, by: d.entered_by, shared: true, what: t('this delivery note'), note: d.procurement_item_id ? t('The item keeps its first delivery date from the remaining delivery notes.') : '',
       replace: async files => api.replaceDnFile(d, await docFromFiles(files)), remove: () => api.delDn(d), after: () => quiet(renderProcurement) });
   }
   function dnForm(D, pre = {}) {

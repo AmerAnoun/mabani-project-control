@@ -846,6 +846,7 @@
     'Replace the numbers on this day with {d}? Nothing is saved until you tap Save day.': 'استبدال أرقام هذا اليوم بأرقام {d}؟ لا يُحفظ شيء حتى تضغط حفظ اليوم.',
     'A new version is ready – it opens the next time you start the app.': 'نسخة جديدة جاهزة – ستفتح عند تشغيل التطبيق في المرة القادمة.',
     'Date': 'التاريخ',
+    'Only the procurement team (LPO or delivery-note access) can replace or delete it.': 'فريق المشتريات فقط (صلاحية أوامر الشراء أو إشعارات التسليم) يمكنه الاستبدال أو الحذف.',
     'Delivery notes uploaded': 'إشعارات التسليم المرفوعة',
     'No LPOs or delivery notes yet.': 'لا توجد أوامر شراء أو إشعارات تسليم بعد.',
     '{n} DN(s)': '{n} إشعار تسليم',
