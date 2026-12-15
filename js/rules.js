@@ -71,8 +71,15 @@
     const facts = its => { const subs = its.map(subDate), apprs = its.map(i => firstOk(i.revisions));
       return { first: min(subs), all: subs.every(Boolean) ? max(subs) : null, appr: apprs.every(Boolean) ? max(apprs) : null, n: its.length }; };
 
+    // "Not Required" in the log (Amer, 15-Dec): closed as complete at the baseline dates (not later than the cut-off); other log items on the same activity decide if any
+    const nr = its => its.length && its.every(i => i.status === 'NR');
+    const closeNR = (id, its) => { const a = A[id]; const s0 = a.bl_start && a.bl_start <= cutoff ? a.bl_start : cutoff, f0 = a.bl_finish && a.bl_finish <= cutoff ? a.bl_finish : cutoff;
+      R(id, { status: 'Complete', start: clamp(s0), finish: clamp(f0 < s0 ? s0 : f0) }, 'Not required in the log: closed at baseline dates (cut-off if later)', src(its), 'documents'); };
+    for (const k of Object.keys(bySub)) if (!nr(bySub[k])) bySub[k] = bySub[k].filter(i => i.status !== 'NR');
+    for (const k of Object.keys(byApp)) if (!nr(byApp[k])) byApp[k] = byApp[k].filter(i => i.status !== 'NR');
     for (const [id, its] of Object.entries(bySub)) {
       const a = A[id]; if (!a) continue;
+      if (nr(its)) { closeNR(id, its); continue; }
       const f = facts(its), bs = a.bl_start, single = !its.some(i => i.app_activity_id);   // samples / mock-ups: one activity covers submission and approval
       if (single) {
         const start = f.first ? (bs && bs < f.first ? bs : f.first) : (bs && bs <= cutoff ? bs : null);
@@ -88,6 +95,7 @@
     }
     for (const [id, its] of Object.entries(byApp)) {
       const a = A[id]; if (!a) continue;
+      if (nr(its)) { closeNR(id, its); continue; }
       const f = facts(its);
       if (!f.first) { R(id, { status: 'Not Started' }, 'Not yet submitted', src(its), 'documents'); continue; }
       let start = calOf(a).next(f.first);

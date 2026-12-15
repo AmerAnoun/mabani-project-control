@@ -332,7 +332,7 @@
     ov_pk: 'Progress of each work package, weighted by baseline cost. Planned = what the baseline expected by the data date. Actual = from the approved P6 update.',
     ov_ms: 'Plan = baseline finish date. Actual / Fcst = actual finish if achieved, otherwise the forecast from the latest P6 update. Slip = calendar days against the plan (− = ahead). Status: Achieved, Achieved late, On track, At risk.',
     eng_total: 'Submittals in the document controller\'s logs (documents, method statements, PQ, materials, shop drawings, samples), counted once per reference. MIR and WIR are under QA/QC.',
-    eng_ab: 'Returned by the consultant with code A (approved) or B (approved as noted).',
+    eng_ab: 'Returned by the consultant with code A (approved) or B (approved as noted), plus items marked \'Not Required\' in the log (closed).',
     eng_ur: 'Submitted and waiting for the consultant\'s reply. The consultant has 7 working days (6-day site calendar) to return it.',
     eng_c: 'Returned with code C – revise and resubmit.',
     eng_d: 'Returned with code D – rejected.',
@@ -687,7 +687,7 @@
     const box = $('#pcpsbox'); if (!box) return;
     const R = await api.registers(S.project.id).catch(() => ({})); if (!R.pcps || !$('#pcpsbox')) return;
     let st = []; try { st = window.Registers.pcpsStatus(R.pcps.data, await latestLog()); } catch (e) { console.warn(e); }
-    const S2 = { NS: 'Not submitted', UR: 'Under review', A: 'Approved', B: 'Approved as noted', C: 'Revise & resubmit', D: 'Rejected' };
+    const S2 = { NS: 'Not submitted', NR: 'Not required', UR: 'Under review', A: 'Approved', B: 'Approved as noted', C: 'Revise & resubmit', D: 'Rejected' };
     box.innerHTML = `<div class="section-h" style="margin-top:22px"><h2>${t('PC / PS items')}</h2><span class="small muted">${st.length}</span></div>
       ${R.pcps.data.nil_ps ? `<div class="card flat small">${t('Provisional sums: nil (no PS items in the Contract BOQ).')}</div>` : ''}
       <div class="list">${st.map(r => `<div class="item"><div class="main"><div class="nm">${esc(r.material)}</div><div class="meta">${esc(r.boq.join(', '))} · ⁦AED ${Math.round(r.amount).toLocaleString('en-US')}⁩</div>
@@ -1513,7 +1513,7 @@
     return imagesToPdf(files);
   }
   async function openFile(bucket, path, name) { const w = window.open('', '_blank'); try { const u = await api.fileUrl(bucket, path, name); if (w) w.location = u; else location.href = u; } catch (e) { w?.close(); toast(e.message, true); } }
-  const sBadge = st => ({ A: ['ok', 'A – Approved'], B: ['ok', 'B – Approved as noted'], UR: ['rev', 'Under review'], C: ['warn', 'C – Revise & resubmit'], D: ['bad', 'D – Rejected'], NS: ['ns', 'Not submitted'] }[st] || ['ns', st || '–']);
+  const sBadge = st => ({ A: ['ok', 'A – Approved'], B: ['ok', 'B – Approved as noted'], UR: ['rev', 'Under review'], C: ['warn', 'C – Revise & resubmit'], D: ['bad', 'D – Rejected'], NR: ['ok', 'Not required – closed'], NS: ['ns', 'Not submitted'] }[st] || ['ns', st || '–']);
   const badge = st => { const [c, l] = sBadge(st); return `<span class="sb ${c}">${t(l)}</span>`; };
 
   // ------------------------------------------------------------ ENGINEERING (Roma uploads the submittal log; everyone with access sees the status)
@@ -1552,7 +1552,7 @@
       return f != null && f > 0 ? { txt: t('Behind baseline · {n} days float available', { n: f % 1 ? f.toFixed(1) : f }), c: 'var(--warn)' } : { txt: t('Behind baseline') + (f != null ? ' · ' + t('no float') : ''), c: 'var(--late)' }; };
     const lateW = all.filter(i => wc(i)?.late).filter((i, k, A) => A.findIndex(x => x.log_name + '|' + (x.ref || '#' + x.sn) === i.log_name + '|' + (i.ref || '#' + i.sn)) === k);   // one per submittal (drawings of one reference count once)
     const kpiKeys = ['AB', 'UR', 'C', 'D', 'overdue'];   // the tiles count submittals (MIR/WIR excluded), one per reference, as on Roma's dashboard
-    const filt = all.filter(i => (!kpiKeys.includes(E.st) || i.kind !== 'inspection') && (!E.log || i.log_name === E.log) && (E.st === 'all' ? true : E.st === 'attention' ? (od(i) || ['C', 'D', 'UR'].includes(i.status)) : E.st === 'overdue' ? od(i) : E.st === 'late' ? !!wc(i)?.late : E.st === 'AB' ? ['A', 'B'].includes(i.status) : i.status === E.st)
+    const filt = all.filter(i => (!kpiKeys.includes(E.st) || i.kind !== 'inspection') && (!E.log || i.log_name === E.log) && (E.st === 'all' ? true : E.st === 'attention' ? (od(i) || ['C', 'D', 'UR'].includes(i.status)) : E.st === 'overdue' ? od(i) : E.st === 'late' ? !!wc(i)?.late : E.st === 'AB' ? ['A', 'B', 'NR'].includes(i.status) : i.status === E.st)
       && (!E.q || (i.description + ' ' + (i.ref || '')).toLowerCase().includes(E.q.toLowerCase())));
     const logs = [...new Set(all.map(i => i.log_name))];
     const ETIP = { all: 'eng_total', AB: 'eng_ab', UR: 'eng_ur', C: 'eng_c', D: 'eng_d', overdue: 'eng_overdue' };
@@ -1657,7 +1657,7 @@
     const log = {}, logById = {}; (up?.data?.procurement || []).forEach(r => { log[r.sn] = r; if (r.po_activity_id || r.del_activity_id) logById[pk(r)] = r; });
     const logRow = i => logById[pk(i)] || log[i.sn] || {};   // by the log's P6 IDs, else by row number
     const ll = new Set((up?.data?.long_lead || []).map(r => SubLog.norm(r.material)));
-    const appStatus = {}; subs.forEach(s => { if (s.app_activity_id && ['A', 'B'].includes(s.status)) appStatus[s.app_activity_id] = s.status; });
+    const appStatus = {}; subs.forEach(s => { if (s.app_activity_id && ['A', 'B', 'NR'].includes(s.status)) appStatus[s.app_activity_id] = s.status; });
     const subByApp = {}; subs.forEach(s => { if (s.app_activity_id) (subByApp[s.app_activity_id] = subByApp[s.app_activity_id] || []).push(s); });
     const firstDn = {}; dns.forEach(d => { if (d.procurement_item_id && (!firstDn[d.procurement_item_id] || d.received_date < firstDn[d.procurement_item_id])) firstDn[d.procurement_item_id] = d.received_date; });
     const now = today();

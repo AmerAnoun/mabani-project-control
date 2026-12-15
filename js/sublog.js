@@ -44,6 +44,8 @@
         extra: { section, category: txt(r[col.cat]) || null, detail: txt(r[col.extra]) || null, supplier: txt(r[col.supplier]) || null,
           planned_submission: iso(r[col.plannedSub]), review_days: typeof r[col.review] === 'number' ? r[col.review] : null, planned_approval: iso(r[col.plannedApp]),
           required_for: txt(r[col.requiredFor]) || null, required_by: iso(r[col.requiredBy]), remarks: iRem >= 0 ? txt(r[iRem]) || null : null } });
+      { const it = items[items.length - 1];   // marked "Not Required" in the log: closed – counted as approved, never overdue (Amer, 15-Dec)
+        if (it.kind !== 'inspection' && it.status === 'NS' && [it.ref, it.status_text, it.extra && it.extra.remarks].some(v => /not\s*required/i.test(v || ''))) { it.status = 'NR'; it.extra = { ...(it.extra || {}), not_required: true }; } }
     }
     return items;
   }
@@ -126,12 +128,12 @@
     const u = Object.values(uniq), c = s => u.filter(i => i.status === s).length;
     // same definitions as Roma's dashboard, but against the log's status date (her sheet uses TODAY())
     const overdueSub = u.filter(i => i.status === 'NS' && i.extra.planned_submission && i.extra.planned_submission < asAt);
-    const overdueApp = u.filter(i => !['A', 'B', 'NS'].includes(i.status) && i.extra.planned_approval && i.extra.planned_approval < asAt);   // submitted only – a not-submitted item is already counted once above
-    return { total: u.length, approved: c('A') + c('B'), A: c('A'), B: c('B'), review: c('UR'), C: c('C'), D: c('D'), NS: c('NS'), submitted: u.length - c('NS'),
+    const overdueApp = u.filter(i => !['A', 'B', 'NR', 'NS'].includes(i.status) && i.extra.planned_approval && i.extra.planned_approval < asAt);   // submitted only – a not-submitted item is already counted once above
+    return { total: u.length, approved: c('A') + c('B') + c('NR'), A: c('A'), B: c('B'), NR: c('NR'), review: c('UR'), C: c('C'), D: c('D'), NS: c('NS'), submitted: u.length - c('NS'),
       overdue_submission: overdueSub.length, overdue_approval: overdueApp.length,
       inspections: { total: items.length - sub.length, approved: items.filter(i => i.kind === 'inspection' && ['A', 'B'].includes(i.status)).length } };
   }
-  const isOverdue = (i, asAt) => i.kind !== 'inspection' && ((i.status === 'NS' && i.extra.planned_submission && i.extra.planned_submission < asAt) || (!['A', 'B'].includes(i.status) && i.extra.planned_approval && i.extra.planned_approval < asAt));
+  const isOverdue = (i, asAt) => i.kind !== 'inspection' && ((i.status === 'NS' && i.extra.planned_submission && i.extra.planned_submission < asAt) || (!['A', 'B', 'NR'].includes(i.status) && i.extra.planned_approval && i.extra.planned_approval < asAt));
   const api = { fromWorkbook, link, summary, isOverdue, LOGS, norm };
   if (typeof module !== 'undefined') module.exports = api; else root.SubLog = api;
 })(this);
