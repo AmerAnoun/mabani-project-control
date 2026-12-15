@@ -168,6 +168,12 @@
       async reminders(pid) { return chk(await sb.from('consultant_reminders').select('*').eq('project_id', pid).order('sent_at', { ascending: false }).limit(500)); },
       async logReminder(pid, refs, sentTo) { return chk(await sb.from('consultant_reminders').insert({ project_id: pid, refs, sent_to: sentTo }).select().single()); },
       async subItemStatus(id, f) { return chk(await sb.from('procurement_items').update(f).eq('id', id).select().single()); },
+      async updateLpo(id, f) { return chk(await sb.from('lpos').update(f).eq('id', id).select().single()); },
+      async moveItemSubcontract(r, from, to) {
+        if (from) chk(await sb.from('lpos').update({ item_ids: (from.item_ids || []).filter(x => x !== r.id) }).eq('id', from.id));
+        if (to) chk(await sb.from('lpos').update({ item_ids: [...new Set([...(to.item_ids || []), r.id])] }).eq('id', to.id));
+        chk(await sb.from('procurement_items').update({ subcontract_id: to ? to.id : null }).eq('id', r.id));
+      },
       async organiseSubcontract(l, itemIds, lpoIds) {
         chk(await sb.from('lpos').update({ item_ids: itemIds }).eq('id', l.id));
         chk(await sb.from('procurement_items').update({ subcontract_id: null }).eq('subcontract_id', l.id));
