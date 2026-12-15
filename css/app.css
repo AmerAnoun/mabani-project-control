@@ -481,3 +481,7 @@ a.ovst { text-decoration: none; display: block; } a.ovst:active { transform: sca
 .lsec { display: flex; align-items: center; gap: 8px; padding: 10px 12px 6px; font-size: 12px; font-weight: 700; color: var(--slate); text-transform: uppercase; letter-spacing: .03em; background: var(--cream); border-top: 1px solid var(--line); }
 .lsec:first-child { border-top: 0; } .lsec b { margin-inline-start: auto; font-size: 11px; background: var(--lteal); border-radius: 99px; padding: 0 8px; }
 .lsec.bad { color: var(--late); } .lsec.bad b { background: #F7D9D6; } .lsec.warn { color: var(--warn); } .lsec.warn b { background: #FBE7CC; } .lsec.ok { color: var(--ok); } .lsec.ok b { background: #DCEFE0; }
+/* 2.8.7 – progress card: figures stay next to their names on wide screens; room for the "i" */
+.ov-main.has-tip { padding-inline-end: 32px; }
+.ov-main .kv2 { max-width: 320px; }
+@media (min-width: 700px) { .ov-main { justify-content: center; gap: 36px; } }
