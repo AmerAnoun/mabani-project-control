@@ -193,6 +193,9 @@
         if (thumb) await sb.storage.from('site-photos').upload(thumbOf(r.file_path), thumb, { contentType: 'image/jpeg' });
         return r;
       },
+      async subUploadsAll(pid) { return chk(await sb.from('submittal_uploads').select('id, log_date, uploaded_at, file_path, data').eq('project_id', pid).order('uploaded_at', { ascending: false })); },
+      // Engineering / QA-QC figures frozen with an issued report (2.8.8)
+      async setSnapEng(id, eng) { const r = chk(await sb.from('report_snapshots').select('data').eq('id', id).single()); chk(await sb.from('report_snapshots').update({ data: { ...(r.data || {}), eng } }).eq('id', id)); },
       async subUploads(pid) { return chk(await sb.from('submittal_uploads').select('*').eq('project_id', pid).order('uploaded_at', { ascending: false }).limit(2)); },
       async undoSubLog(pid, up, prev, prevParsed) {   // the previous log becomes the latest again
         if (prev && prevParsed) await this.putSubItems(pid, prev.id, prevParsed);

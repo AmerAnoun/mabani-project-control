@@ -517,7 +517,8 @@
       ${(d.issues || []).length ? `<div class="card"><div class="ov-h">${t('Key issues')}</div><ul class="ov-ul" dir="ltr">${d.issues.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
       ${(d.lookahead || []).length ? `<div class="card"><div class="ov-h">${t('Look-ahead')}</div><ul class="ov-ul" dir="ltr">${d.lookahead.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
       <div class="small muted" style="text-align:center;margin:6px 0 14px">${t('Source: issued progress report (approved P6 update). Drafts are not shown.')}</div>`);
-    engQaCards().then(h => { const box = $('#ovEng'); if (box) box.outerHTML = h; $$('tr[data-href]').forEach(r => r.onclick = () => { location.hash = r.dataset.href; }); }).catch(() => {});
+    if (can('review') && !S.engFilled) { S.engFilled = true; (async () => { for (const r of reps.filter(r => !r.data?.eng && r.id !== pick.id)) { try { await engFor(r); } catch (e) {} } })(); }
+    engQaCards(pick).then(h => { const box = $('#ovEng'); if (box) box.outerHTML = h; $$('tr[data-href]').forEach(r => r.onclick = () => { location.hash = r.dataset.href; }); }).catch(() => {});
     $$('[data-go]').forEach(b => b.onclick = () => { location.hash = '#/overview?id=' + b.dataset.go; });
     $$('[data-iss]').forEach(b => b.onclick = () => { const k = b.dataset.iss; openFile('reports', k === 'pdf' ? pick.pdf_path : pick.xlsm_path, issuedName(pick, k)); });
     if ($('#isspdf')) $('#isspdf').onchange = async e => { const f = e.target.files[0]; if (!f) return;
@@ -954,6 +955,8 @@
         st.textContent = t('Saving the report…');
         await api.saveReports(pid, [b.snap]);
         const snapRow = (await api.reports(pid)).find(r => r.data_date === dd && r.report_type === IS.type);
+        st.textContent = t('Saving engineering and QA/QC figures…');
+        if (snapRow) { try { const e = await engSnap(pid, dd); if (e) { await api.setSnapEng(snapRow.id, e); if (S.engCache) delete S.engCache[snapRow.id]; } } catch (e) { console.warn('eng snapshot', e); } }
         st.textContent = t('Saving photos…');
         for (const [i, x] of b.photos.entries()) if (x._p) { try { await api.saveReportPhoto(pid, dd, i + 1, await shrink(await api.photoBlob(x._p.file_path), 1600), { area: x.area, caption: x.caption || null, taken_on: x.date || dd }); } catch (e) { console.warn('photo', e); } }
         st.textContent = t('Making the PDF…');
@@ -2391,39 +2394,62 @@ Document Controller – MABANI`;
   // ------------------------------------------------------------ Overview cards: Engineering and QA/QC summaries (latest submittal log)
   // same rules as the Engineering page: one per reference; overdue = not submitted by the baseline date (unless P6 shows it complete)
   // + late with the consultant (submitted + 7 working days on the 6-day site calendar)
-  async function engFigures(pid) {
-    const [up, items, cals, done] = await Promise.all([api.subLatest(pid), api.subItems(pid), api.calendars(pid).catch(() => []), api.activities(pid).catch(() => [])]);
-    if (!up) return null;
-    const TF = Object.fromEntries(done.filter(a => a.total_float != null).map(a => [a.activity_id, +a.total_float]));
-    const asAt = up.log_date || today(), D6 = new Set(done.filter(a => a.status === 'Complete').map(a => a.activity_id)), all = items.map(i => ({ ...i, kind: i.extra?.kind || 'submittal' }));
+  // Engineering / QA-QC figures for an issued report: from Roma's log as at the report's cut-off, frozen in the report (2.8.8).
+  // A newer log upload changes the Engineering page, never an issued report.
+  async function engSnap(pid, asOf) {
+    const ups = await api.subUploadsAll(pid); if (!ups.length) return null;
+    const ld = u => u.log_date || String(u.uploaded_at).slice(0, 10);
+    const up = ups.filter(u => ld(u) <= asOf).sort((a, b) => ld(b).localeCompare(ld(a)) || String(b.uploaded_at).localeCompare(String(a.uploaded_at)))[0];
+    if (!up) return { none: true };
+    let items;
+    if (up.id === ups[0].id) items = await api.subItems(pid);
+    else { const XLSX = await loadXLSX(), blob = await api.fileBlob('logs', up.file_path);
+      items = window.SubLog.fromWorkbook(XLSX, XLSX.read(await blob.arrayBuffer(), { type: 'array' })).items.map(i => ({ log_name: i.log_name, sn: i.sn, ref: i.ref, description: i.description, sub_activity_id: i.sub_activity_id || null, revisions: i.revisions, status: i.status, extra: { ...i.extra, kind: i.kind } })); }
+    const [cals, acts] = await Promise.all([api.calendars(pid).catch(() => []), api.activities(pid).catch(() => [])]);
+    const TF = Object.fromEntries(acts.filter(a => a.total_float != null).map(a => [a.activity_id, +a.total_float]));
+    const asAt = ld(up), D6 = new Set(acts.filter(a => a.status === 'Complete' && (!a.act_finish || a.act_finish <= asOf)).map(a => a.activity_id)), all = items.map(i => ({ ...i, kind: i.extra?.kind || 'submittal' }));
     const key = i => i.log_name + '|' + (i.ref || '#' + i.sn);
     const CAL = (cals || []).find(c => /6 day site/i.test(c.name)) || (cals || []).find(c => (c.workdays || []).length === 6) || { workdays: [1, 2, 3, 4, 6, 7], holidays: [] };
     const isWd = d => { const w = new Date(d + 'T00:00:00Z').getUTCDay() || 7; return CAL.workdays.includes(w) && !(CAL.holidays || []).includes(d); };
     const wdAdd = (d, n) => { let x = d; while (n > 0) { x = addDays(x, 1); if (isWd(x)) n--; } return x; };
     const lateL = all.filter(i => i.kind !== 'inspection' && i.status === 'NS' && !D6.has(i.sub_activity_id) && i.extra?.planned_submission && i.extra.planned_submission < asAt).filter((i, k, A) => A.findIndex(x => key(x) === key(i)) === k);
-    const subLate = new Set(lateL.map(key)), fl = { yes: 0, no: 0, unk: 0 };
-    lateL.forEach(i => { const f = TF[i.sub_activity_id]; if (f == null) fl.unk++; else if (f > 0) fl.yes++; else fl.no++; });
-    const conLate = new Set(all.filter(i => { if (i.status !== 'UR' || i.kind === 'inspection') return false; const r = (i.revisions || []).filter(x => x.submitted && !x.returned).pop(); return r && wdAdd(r.submitted, 7) < today(); }).map(key));
-    return { up, asAt, all, sum: SubLog.summary(all, asAt), subLate: subLate.size, conLate: conLate.size, fl, qa: up.data?.qa || {} };
-  }
-  async function engQaCards() {
-    const F = await engFigures(S.project.id); if (!F) return '';
-    const { sum, all, qa } = F, lk = h => (can('submittal_upload') || can('view_status') || isAdmin()) ? `<a class="more" href="${h}">${t('Details')} ›</a>` : '';
-    const go = can('submittal_upload') || can('view_status') || isAdmin();
-    const st = (v, l, cls, k, tk) => `<${go ? `a href="#/engineering?st=${k}"` : 'div'} class="ovst has-tip ${cls || ''}">${tip(tk, 'abs', k === 'overdue' ? floatLine(F.subLate, F.fl, F.conLate) : '')}<b>${ltr(String(v ?? 0))}</b><span>${t(l)}</span></${go ? 'a' : 'div'}>`;
+    const fl = { yes: 0, no: 0, unk: 0 }; lateL.forEach(i => { const f = TF[i.sub_activity_id]; if (f == null) fl.unk++; else if (f > 0) fl.yes++; else fl.no++; });
+    const conLate = new Set(all.filter(i => { if (i.status !== 'UR' || i.kind === 'inspection') return false; const r = (i.revisions || []).filter(x => x.submitted && !x.returned).pop(); return r && wdAdd(r.submitted, 7) < asOf; }).map(key)).size;
     const ins = n => { const L = all.filter(i => i.log_name === n); return { n: L.length, ok: L.filter(i => ['A', 'B'].includes(i.status)).length, ur: L.filter(i => i.status === 'UR').length, cd: L.filter(i => ['C', 'D'].includes(i.status)).length }; };
     const reg = L => L ? { n: L.length, open: L.filter(x => x.open).length, closed: L.filter(x => !x.open).length } : null;
-    const W = ins('WIR Log'), M = ins('MIR Log'), N = reg(qa.ncr), R = reg(qa.sor), od = F.subLate + F.conLate;
+    const sm = SubLog.summary(all, asAt), qa = up.data?.qa || {};
+    return { v: 1, log_date: asAt, upload_id: up.id, sum: { total: sm.total, approved: sm.approved, review: sm.review, C: sm.C, D: sm.D }, subLate: lateL.length, conLate, fl,
+      wir: ins('WIR Log'), mir: ins('MIR Log'), ncr: reg(qa.ncr), sor: reg(qa.sor) };
+  }
+  // the report's frozen figures; reports issued before 2.8.8 are filled once from the log of their cut-off (planner's session)
+  async function engFor(pick) {
+    if (pick.data?.eng) return pick.data.eng;
+    S.engCache = S.engCache || {}; if (S.engCache[pick.id]) return S.engCache[pick.id];
+    const e = await engSnap(S.project.id, pick.data_date); if (!e) return null;
+    S.engCache[pick.id] = e;
+    if (can('review') && !e.none) api.setSnapEng(pick.id, e).then(() => { pick.data = { ...(pick.data || {}), eng: e }; }).catch(() => {});
+    return e;
+  }
+  async function engQaCards(pick) {
+    const F = await engFor(pick); if (!F) return '';
+    if (F.none) return `<div class="card"><div class="ov-h">${t('Engineering')} · ${t('QA/QC')}</div><div class="small muted">${t('No submittal log in the app on or before this report date ({d}).', { d: fmt(pick.data_date) })}</div></div>`;
+    const { sum } = F, lk = h => (can('submittal_upload') || can('view_status') || isAdmin()) ? `<a class="more" href="${h}">${t('Details')} ›</a>` : '';
+    const go = can('submittal_upload') || can('view_status') || isAdmin();
+    const st = (v, l, cls, k, tk) => `<${go ? `a href="#/engineering?st=${k}"` : 'div'} class="ovst has-tip ${cls || ''}">${tip(tk, 'abs', k === 'overdue' ? floatLine(F.subLate, F.fl, F.conLate) : '')}<b>${ltr(String(v ?? 0))}</b><span>${t(l)}</span></${go ? 'a' : 'div'}>`;
+    const W = F.wir, M = F.mir, N = F.ncr, R = F.sor, od = F.subLate + F.conLate;
     const row = (l, x) => `<tr class="${go ? 'go' : ''}" ${go ? `data-href="#/qaqc?v=${l.toLowerCase()}"` : ''}><td>${tip('qa_' + l.toLowerCase())}${t(l)}</td>${x ? x.map(v => `<td>${v === null ? '–' : ltr(String(v))}</td>`).join('') : `<td colspan="3" class="muted small">${t('No sheet in the log yet')}</td>`}</tr>`;
-    return `<div class="card"><div class="ov-h" style="display:flex;align-items:center">${t('Engineering')}<span class="muted small" style="margin-inline-start:6px">${t('as at {d}', { d: fmt(F.asAt) })}</span>${lk('#/engineering')}</div>
+    const asTxt = t('log as at {d}', { d: fmt(F.log_date) });
+    return `<div class="card"><div class="ov-h" style="display:flex;align-items:center">${t('Engineering')}<span class="muted small" style="margin-inline-start:6px">${asTxt}</span>${lk('#/engineering')}</div>
         <div class="ovst-g">${st(sum.total, 'Total submittals', '', 'all', 'eng_total')}${st(sum.approved, 'Approved (A+B)', 'ok', 'AB', 'eng_ab')}${st(sum.review, 'Under review', '', 'UR', 'eng_ur')}${st(sum.C, 'Revise & resubmit', sum.C ? 'warn' : '', 'C', 'eng_c')}${st(sum.D, 'Rejected', sum.D ? 'bad' : '', 'D', 'eng_d')}${st(od, 'Overdue', od ? 'bad' : '', 'overdue', 'eng_overdue')}</div>
         <div class="bar2" title="${t('Approved (A+B)')}"><i style="width:${sum.total ? Math.round(sum.approved / sum.total * 100) : 0}%"></i></div>
-        <div class="small muted" style="margin-top:6px">${t('{p} approved · overdue = {a} not submitted by the baseline date + {b} late with the consultant', { p: pctTxt(sum.total ? sum.approved / sum.total : 0, 0), a: F.subLate, b: F.conLate })}</div></div>
-      <div class="card"><div class="ov-h" style="display:flex;align-items:center">${t('QA/QC')}<span class="muted small" style="margin-inline-start:6px">${t('as at {d}', { d: fmt(F.asAt) })}</span>${lk('#/qaqc')}</div>
+        <div class="small muted" style="margin-top:6px">${t('{p} approved · overdue = {a} not submitted by the baseline date + {b} late with the consultant', { p: pctTxt(sum.total ? sum.approved / sum.total : 0, 0), a: F.subLate, b: F.conLate })}</div>
+        ${go ? `<div class="small muted" style="margin-top:4px">${t('Figures as issued with this report. Tapping a box opens the Engineering page with the latest log.')}</div>` : ''}</div>
+      <div class="card"><div class="ov-h" style="display:flex;align-items:center">${t('QA/QC')}<span class="muted small" style="margin-inline-start:6px">${asTxt}</span>${lk('#/qaqc')}</div>
         <table class="ovqa"><thead><tr><th></th><th>${t('Total')}</th><th>${t('Approved / Closed')}</th><th>${t('Under review / Open')}</th></tr></thead><tbody>
           ${row('WIR', [W.n, W.ok, W.ur])}${row('MIR', [M.n, M.ok, M.ur])}${row('NCR', N && [N.n, N.closed, N.open])}${row('SOR', R && [R.n, R.closed, R.open])}</tbody></table>
         ${W.cd + M.cd ? `<div class="small" style="margin-top:6px;color:var(--late)">${t('{n} inspection requests returned C / D', { n: W.cd + M.cd })}</div>` : ''}</div>`;
   }
+
 
   // ------------------------------------------------------------ QA/QC (reads Roma's submittal log: WIR, MIR, NCR, SOR)
   async function renderQAQC() {
