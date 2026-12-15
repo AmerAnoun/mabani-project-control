@@ -1471,7 +1471,7 @@
   async function renderEngineering(keep) {
     if (!can('submittal_upload') && !can('view_status') && !can('po_dates') && !can('delivery_notes')) return renderHome();
     S.memo = S.memo || {};
-    if (!(keep === true && S.memo.eng)) { shell('Engineering', `<div class="empty">${t('Loading…')}</div>`, { back: true }); S.memo.eng = await Promise.all([api.subLatest(S.project.id), api.subItems(S.project.id)]); S.memo.rem = await api.reminders(S.project.id).catch(() => []); }
+    if (!(keep === true && S.memo.eng)) { shell('Engineering', `<div class="empty">${t('Loading…')}</div>`, { back: true }); S.memo.eng = await Promise.all([api.subLatest(S.project.id), api.subItems(S.project.id)]); S.memo.rem = await api.reminders(S.project.id).catch(() => []); S.memo.cals = await api.calendars(S.project.id).catch(() => []); }
     const [up, items] = S.memo.eng;
     const E = S.eng = S.eng || { log: '', st: 'attention', q: '' };
     const asAt = up?.log_date || today();
@@ -1479,10 +1479,16 @@
     const sum = up?.data?.summary;
     const short = n => n.replace(' Submittal Log', '').replace(' Log', '');
     const od = i => SubLog.isOverdue(i, asAt);
-    // with the consultant: since the latest submission not yet returned; due after the review days in the log
+    // with the consultant: since the latest submission not yet returned. Review period = 7 working days on the 6-day site calendar
+    // (baseline Rev.01 and Specification Vol. II, Section 01300, cl. 1.3): Saturday–Thursday, Fridays and public holidays off
+    const CAL = (S.memo.cals || []).find(c => /6 day site/i.test(c.name)) || (S.memo.cals || []).find(c => (c.workdays || []).length === 6) || { workdays: [1, 2, 3, 4, 6, 7], holidays: [] };
+    const isWd = d => { const w = new Date(d + 'T00:00:00Z').getUTCDay() || 7; return CAL.workdays.includes(w) && !(CAL.holidays || []).includes(d); };
+    const wdAdd = (d, n) => { let x = d; while (n > 0) { x = addDays(x, 1); if (isWd(x)) n--; } return x; };
+    const wdBetween = (a, b) => { let n = 0, x = a; while (x < b) { x = addDays(x, 1); if (isWd(x)) n++; } return n; };   // working days after a, up to and including b
+    const REVIEW_WD = 7;
     const wc = i => { if (i.status !== 'UR' || i.kind === 'inspection') return null; const r = (i.revisions || []).filter(x => x.submitted && !x.returned).pop(); if (!r) return null;
-      const days = Math.max(0, Math.round((new Date(today()) - new Date(r.submitted)) / 864e5)), rd = i.extra?.review_days, due = rd != null ? addDays(r.submitted, rd) : null;
-      return { since: r.submitted, days, due, late: due && due < today() ? Math.round((new Date(today()) - new Date(due)) / 864e5) : 0 }; };
+      const now = today(), due = wdAdd(r.submitted, REVIEW_WD);
+      return { since: r.submitted, days: wdBetween(r.submitted, now), due, late: due < now ? wdBetween(due, now) : 0 }; };
     const REM = S.memo.rem || []; const remOf = i => REM.filter(r => (r.refs || []).includes(i.ref || '')).map(r => r.sent_at).sort().pop();
     const lateW = all.filter(i => wc(i)?.late).filter((i, k, A) => A.findIndex(x => x.log_name + '|' + (x.ref || '#' + x.sn) === i.log_name + '|' + (i.ref || '#' + i.sn)) === k);   // one per submittal (drawings of one reference count once)
     const kpiKeys = ['AB', 'UR', 'C', 'D', 'overdue'];   // the tiles count submittals (MIR/WIR excluded), one per reference, as on Roma's dashboard
@@ -1507,7 +1513,7 @@
         ${kpiKeys.includes(E.st) && filt.length ? (() => { const u = new Set(filt.map(i => i.log_name + '|' + (i.ref || '#' + i.sn))).size; return u !== filt.length ? `<p class="small muted" style="margin:0 2px 8px">${t('{s} submittals · {r} log rows – rows with the same reference are one submittal (e.g. several drawings in one submission).', { s: u, r: filt.length })}</p>` : ''; })() : ''}
         <div class="list">${filt.length ? filt.slice(0, 200).map(i => `<div class="item" data-i="${i.id}" style="cursor:pointer"><div class="main"><div class="nm">${esc(i.description)}</div>
           <div class="meta">${esc(t(short(i.log_name)))}${i.ref ? ' · <span dir="ltr">' + esc(i.ref) + '</span>' : ''}${i.extra?.planned_approval ? ' · ' + t('planned approval') + ' ' + fmt(i.extra.planned_approval) : ''}</div></div>
-          ${(w => w ? `<div class="small" style="${w.late ? 'color:var(--late);font-weight:700' : 'color:var(--muted)'}">${t('With consultant {n} days', { n: w.days })} · ${w.late ? t('{n} days late (due {d})', { n: w.late, d: fmt(w.due) }) : w.due ? t('due {d}', { d: fmt(w.due) }) : ''}${remOf(i) ? ' · ' + t('reminded {d}', { d: fmt(remOf(i).slice(0, 10)) }) : ''}</div>` : '')(wc(i))}</div>
+          ${(w => w ? `<div class="small" style="${w.late ? 'color:var(--late);font-weight:700' : 'color:var(--muted)'}">${t('With consultant {n} working days', { n: w.days })} · ${w.late ? t('{n} working days late (due {d})', { n: w.late, d: fmt(w.due) }) : w.due ? t('due {d}', { d: fmt(w.due) }) : ''}${remOf(i) ? ' · ' + t('reminded {d}', { d: fmt(remOf(i).slice(0, 10)) }) : ''}</div>` : '')(wc(i))}</div>
           <div style="text-align:end">${badge(i.status)}${od(i) ? `<div class="small" style="color:var(--late);font-weight:700">${t(i.status === 'NS' ? 'Submission overdue' : 'Approval overdue')}</div>` : ''}</div></div>`).join('') : `<div class="empty">${t('Nothing in this filter.')}</div>`}</div>
         ${filt.length > 200 ? `<p class="small muted">${t('Showing the first 200 – narrow the filter.')}</p>` : ''}`
       : `<div class="empty">${t('No submittal log uploaded yet.')}</div>`}
@@ -1520,9 +1526,9 @@
     $$('[data-i]').forEach(el => el.onclick = () => { const i = all.find(x => String(x.id) === el.dataset.i), x = i.extra || {};
       sheet(`<h2 style="margin:0 0 4px">${esc(i.description)}</h2><div class="small muted">${esc(t(short(i.log_name)))} · #${i.sn}${i.ref ? ' · <span dir="ltr">' + esc(i.ref) + '</span>' : ''}</div>
         <div style="margin:10px 0">${badge(i.status)} ${od(i) ? `<span class="sb bad">${t(i.status === 'NS' ? 'Submission overdue' : 'Approval overdue')}</span>` : ''}</div>
-        ${(w => w ? `<div class="card flat" style="margin-bottom:10px"><div class="kv"><span>${t('With the consultant since')}</span><b>${fmt(w.since)} · ${t('{n} days', { n: w.days })}</b>
-          <span>${t('Review period')}</span><b>${i.extra?.review_days != null ? t('{n} days', { n: i.extra.review_days }) + ' · ' + t('due {d}', { d: fmt(w.due) }) : '–'}</b>
-          <span>${t('Status')}</span><b style="${w.late ? 'color:var(--late)' : ''}">${w.late ? t('{n} days late', { n: w.late }) : t('Within the review period')}</b>
+        ${(w => w ? `<div class="card flat" style="margin-bottom:10px"><div class="kv"><span>${t('With the consultant since')}</span><b>${fmt(w.since)} · ${t('{n} working days', { n: w.days })}</b>
+          <span>${t('Review period')}</span><b>${t('{n} working days', { n: REVIEW_WD })} · ${t('due {d}', { d: fmt(w.due) })}</b>
+          <span>${t('Status')}</span><b style="${w.late ? 'color:var(--late)' : ''}">${w.late ? t('{n} working days late', { n: w.late }) : t('Within the review period')}</b>
           ${remOf(i) ? `<span>${t('Last reminder')}</span><b>${fmt(remOf(i).slice(0, 10))}</b>` : ''}</div>
           ${w.late && (can('submittal_upload') || isAdmin()) ? `<button class="btn block" id="rem1" style="margin-top:8px">${t('Remind the consultant')}</button>` : ''}</div>` : '')(wc(i))}
         <div class="facts"><div><span>${t('Planned submission')}</span><b>${fmt(x.planned_submission)}</b></div><div><span>${t('Planned approval')}</span><b>${fmt(x.planned_approval)}</b></div><div><span>${t('Review days')}</span><b>${x.review_days ?? '–'}</b></div></div>
@@ -1778,7 +1784,7 @@
     sheet(`<h2 style="margin:0 0 4px">${t('Remind the consultant')}</h2><div class="small muted">${esc(info.consultant || '')}</div>
       <div class="field" style="margin-top:10px"><label>${t('To')}</label><input class="input" id="rto" dir="ltr" value="${esc(cons.map(c => c.email).join('; '))}"></div>
       <div class="field"><label>${t('Cc')}</label><input class="input" id="rcc" dir="ltr" value="${esc(team.join('; '))}"></div>
-      <div class="field"><label>${t('Submittals')} <span class="muted small" id="rcn"></span></label><div class="lpo-items">${list.map(i => { const w = wc(i); return `<label class="lpi"><input type="checkbox" value="${i.id}" checked><span dir="ltr">${esc(i.ref || '#' + i.sn)}<em>${esc(i.description)} · ${t('submitted {d}', { d: fmt(w.since) })} · ${t('{n} days late', { n: w.late })}</em></span></label>`; }).join('')}</div></div>
+      <div class="field"><label>${t('Submittals')} <span class="muted small" id="rcn"></span></label><div class="lpo-items">${list.map(i => { const w = wc(i); return `<label class="lpi"><input type="checkbox" value="${i.id}" checked><span dir="ltr">${esc(i.ref || '#' + i.sn)}<em>${esc(i.description)} · ${t('submitted {d}', { d: fmt(w.since) })} · ${t('{n} working days late', { n: w.late })}</em></span></label>`; }).join('')}</div></div>
       <p class="small muted">${t('Your email app opens with the message ready – check it and press Send. The reminder date is recorded in the app.')}</p>
       <button class="btn block" id="rgo">${t('Open the email')}</button>`, (el, close) => {
       const cnt = () => { $('#rcn', el).textContent = t('{n} selected', { n: $$('.lpi input:checked', el).length }); }; cnt(); $$('.lpi input', el).forEach(c => c.onchange = cnt);
@@ -1787,13 +1793,13 @@
         const to = $('#rto', el).value.trim(); if (!to) return toast(t('Enter the consultant’s email.'), true);
         const d = x => fmt(x).replace(/[⁦⁩]/g, ''), p = S.project;
         const lines = sel.map((i, k) => { const w = wc(i); return `${k + 1}. ${i.ref || '#' + i.sn} – ${i.description}
-    Submitted: ${d(w.since)} · review period ${i.extra?.review_days} days (due ${d(w.due)}) · ${w.late} days overdue`; });
+    Submitted: ${d(w.since)} · review period 7 working days (due ${d(w.due)}) · ${w.late} working days overdue`; });
         const subj = `${p.code} ${p.name} – Submittals pending your review (${sel.length})`;
         const body = `Dear Eng. ${(cons[0]?.name || '').replace(/^Eng\.\s*/, '') || 'Sir'},
 
 Good day.
 
-Kindly note that the following submittals for ${p.code} ${p.name} are still under your review beyond the review period:
+Kindly note that the following submittals for ${p.code} ${p.name} are still under your review beyond the 7-working-day review period (Specification Vol. II, Section 01300, cl. 1.3):
 
 ${lines.join('\n')}
 

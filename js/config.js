@@ -2,7 +2,7 @@
 window.PC_CONFIG = {
   url: 'https://jexgkyobcxkwqwmoitmq.supabase.co',
   key: 'sb_publishable_v5KKp8ziiwaHNcTvw6EGQw_-hqtnYKx',
-  version: '2.7.8',
+  version: '2.7.9',
   emailEnabled: false,          // true once company SMTP is connected (email invitations + forgot password)
   adminEmail: ''                // administrator contact (Eng. Amer) – to be filled
 };
