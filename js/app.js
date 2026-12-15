@@ -275,7 +275,8 @@
     let live = {};
     const liveP = Promise.all([
       rv0 || can('site_progress') ? api.issues(pid0).then(l => { live.issuesWaiting = l.filter(x => x.status === 'proposed').length; live.issuesOpen = l.filter(x => x.status === 'active').length; }).catch(() => {}) : null,
-      can('submittal_upload') || can('view_status') ? api.subLatest(pid0).then(u => { const m = u?.data?.summary; if (m) live.engOverdue = m.overdue_submission || 0; }).catch(() => {}) : null,
+      can('submittal_upload') || can('view_status') ? Promise.all([api.subLatest(pid0), api.subItems(pid0), api.subsDoneInP6(pid0)]).then(([u, items, done]) => { if (!u) return; const d = new Set(done), asAt = u.log_date || today();
+        live.engOverdue = new Set(items.filter(i => (i.extra?.kind || 'submittal') !== 'inspection' && i.status === 'NS' && !d.has(i.sub_activity_id) && i.extra?.planned_submission && i.extra.planned_submission < asAt).map(i => i.log_name + '|' + (i.ref || '#' + i.sn))).size; }).catch(() => {}) : null,
       api.registers(pid0).then(R => { if (R.authority && window.Registers) live.nocOverdue = window.Registers.nocRows(R.authority.data, addDays(today(), -7), today()).filter(r => r.overdue).length; }).catch(() => {}) ]);
     if (can('daily') || seeProg) [acts, days] = await Promise.all([seeProg ? loadActs() : [], (can('daily') || seeProg) ? api.dailyDays(S.project.id).catch(() => []) : []]);
     await liveP;
@@ -1472,14 +1473,17 @@
     if (!can('submittal_upload') && !can('view_status') && !can('po_dates') && !can('delivery_notes')) return renderHome();
     S.memo = S.memo || {};
     if (!(keep === true && S.memo.eng)) { shell('Engineering', `<div class="empty">${t('Loading…')}</div>`, { back: true }); S.memo.eng = await Promise.all([api.subLatest(S.project.id), api.subItems(S.project.id)]); S.memo.rem = await api.reminders(S.project.id).catch(() => []); S.memo.cals = await api.calendars(S.project.id).catch(() => []);
-      S.memo.tf = Object.fromEntries((await api.activities(S.project.id).catch(() => [])).filter(a => a.total_float != null).map(a => [a.activity_id, +a.total_float])); }
+      const A6 = await api.activities(S.project.id).catch(() => []);
+      S.memo.tf = Object.fromEntries(A6.filter(a => a.total_float != null).map(a => [a.activity_id, +a.total_float]));
+      S.memo.p6done = Object.fromEntries(A6.filter(a => a.status === 'Complete').map(a => [a.activity_id, a.act_finish])); }
     const [up, items] = S.memo.eng;
     const E = S.eng = S.eng || { log: '', st: 'attention', q: '' };
     const asAt = up?.log_date || today();
     const all = items.map(i => ({ ...i, kind: i.extra?.kind || 'submittal' }));
     const sum = up ? SubLog.summary(all, asAt) : null;   // worked out from the rows (the copy saved at upload counted some items twice)
     const short = n => n.replace(' Submittal Log', '').replace(' Log', '');
-    const subLate = i => i.kind !== 'inspection' && i.status === 'NS' && i.extra?.planned_submission && i.extra.planned_submission < asAt;   // not submitted by the baseline date
+    const p6Sub = i => (S.memo.p6done || {})[i.sub_activity_id];   // P6 shows the submission complete: it is submitted, whatever the log says
+    const subLate = i => i.kind !== 'inspection' && i.status === 'NS' && !p6Sub(i) && i.extra?.planned_submission && i.extra.planned_submission < asAt;   // not submitted by the baseline date
     // with the consultant: since the latest submission not yet returned. Review period = 7 working days on the 6-day site calendar
     // (baseline Rev.01 and Specification Vol. II, Section 01300, cl. 1.3): Saturday–Thursday, Fridays and public holidays off
     const CAL = (S.memo.cals || []).find(c => /6 day site/i.test(c.name)) || (S.memo.cals || []).find(c => (c.workdays || []).length === 6) || { workdays: [1, 2, 3, 4, 6, 7], holidays: [] };
@@ -1492,6 +1496,7 @@
       return { since: r.submitted, days: wdBetween(r.submitted, now), due, late: due < now ? wdBetween(due, now) : 0 }; };
     const REM = S.memo.rem || []; const remOf = i => REM.filter(r => (r.refs || []).includes(i.ref || '')).map(r => r.sent_at).sort().pop();
     const od = i => subLate(i) || !!wc(i)?.late;
+    const nSubLate = new Set(all.filter(subLate).map(i => i.log_name + '|' + (i.ref || '#' + i.sn))).size;
     const tfOf = i => S.memo.tf?.[i.sub_activity_id] ?? null;   // total float of the submission activity in the latest P6 update
     const lateTag = i => { if (i.status !== 'NS') return { txt: t('Consultant late'), c: 'var(--late)' }; const f = tfOf(i);
       return f != null && f > 0 ? { txt: t('Behind baseline · {n} days float available', { n: f % 1 ? f.toFixed(1) : f }), c: 'var(--warn)' } : { txt: t('Behind baseline') + (f != null ? ' · ' + t('no float') : ''), c: 'var(--late)' }; };
@@ -1509,8 +1514,8 @@
       ${up ? `<div class="small muted" style="margin:4px 2px 8px;display:flex;flex-wrap:wrap;align-items:center;gap:8px"><span>${t('Status as at {d}', { d: fmt(asAt) })} · ${t('uploaded {d}', { d: fmt(up.uploaded_at) })}</span>
           ${up.file_path ? `<button class="btn ghost" id="sdl" style="padding:6px 12px;font-size:13px;margin-inline-start:auto">${I.doc} ${t('Download the latest log')}</button>` : ''}</div>
           ${up.file_path && mine(up.uploaded_by) ? `<button class="linkbtn" id="sundo" style="margin-top:6px">${t('Undo this upload (uploaded by mistake)')}</button>` : ''}
-        <div class="ekpi">${kpi('all', 'Total submittals', sum?.total)}${kpi('AB', 'Approved (A+B)', sum?.approved, 'ok')}${kpi('UR', 'Under review', sum?.review, 'rev')}${kpi('C', 'Revise & resubmit', sum?.C, 'warn')}${kpi('D', 'Rejected', sum?.D, 'bad')}${kpi('overdue', 'Overdue', (sum?.overdue_submission || 0) + lateW.length, 'bad')}</div>
-        <div class="small muted" style="margin:6px 2px 10px">${t('Overdue = {a} not submitted by the baseline date (as at {d}) + {b} late with the consultant.', { a: sum?.overdue_submission || 0, b: lateW.length, d: fmt(asAt) })}${(n => n ? ' ' + t('{n} of the late submissions still have float in P6.', { n }) : '')(all.filter((i, k, A) => subLate(i) && tfOf(i) > 0 && A.findIndex(x => x.log_name + '|' + (x.ref || '#' + x.sn) === i.log_name + '|' + (i.ref || '#' + i.sn)) === k).length)}</div>
+        <div class="ekpi">${kpi('all', 'Total submittals', sum?.total)}${kpi('AB', 'Approved (A+B)', sum?.approved, 'ok')}${kpi('UR', 'Under review', sum?.review, 'rev')}${kpi('C', 'Revise & resubmit', sum?.C, 'warn')}${kpi('D', 'Rejected', sum?.D, 'bad')}${kpi('overdue', 'Overdue', nSubLate + lateW.length, 'bad')}</div>
+        <div class="small muted" style="margin:6px 2px 10px">${t('Overdue = {a} not submitted by the baseline date (as at {d}) + {b} late with the consultant.', { a: nSubLate, b: lateW.length, d: fmt(asAt) })}${(n => n ? ' ' + t('{n} of the late submissions still have float in P6.', { n }) : '')(all.filter((i, k, A) => subLate(i) && tfOf(i) > 0 && A.findIndex(x => x.log_name + '|' + (x.ref || '#' + x.sn) === i.log_name + '|' + (i.ref || '#' + i.sn)) === k).length)}</div>
         ${lateW.length && (can('submittal_upload') || isAdmin()) ? `<button class="btn block" id="remall" style="margin:4px 0 10px">${t('Remind the consultant ({n} late)', { n: lateW.length })}</button>` : ''}
         <div class="chips" style="margin-bottom:6px"><button class="chip ${E.st === 'all' ? 'on' : ''}" data-k="all">${t('All')}</button><button class="chip ${E.st === 'attention' ? 'on' : ''}" data-k="attention">${t('Needs attention')}</button>${lateW.length ? `<button class="chip ${E.st === 'late' ? 'on' : ''}" data-k="late">${t('Late with consultant')}<span class="n">${lateW.length}</span></button>` : ''}</div>
         <div class="chips" style="margin-bottom:6px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Log:')}</span><button class="chip ${!E.log ? 'on' : ''}" data-l="">${t('All logs')}</button>${logs.map(l => `<button class="chip ${E.log === l ? 'on' : ''}" data-l="${esc(l)}">${esc(t(short(l)))}<span class="n">${all.filter(i => i.log_name === l).length}</span></button>`).join('')}</div>
