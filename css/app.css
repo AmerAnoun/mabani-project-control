@@ -535,3 +535,9 @@ body.dvopen { overflow: hidden; }
 .sheet .btn svg { width: 18px; height: 18px; flex: none; }
 .backlink { border: 0; background: none; color: var(--slate); font-weight: 700; font-size: 14px; padding: 4px 0 8px; cursor: pointer; }
 .main-acts .btn svg, .two > .btn svg, .two > label.btn svg { width: 22px; height: 22px; flex: none; }
+.scn .dv-b { padding-bottom: 120px; } .scn-msg { color: #fff; text-align: center; margin: 6px 8px 12px; font-size: 14px; }
+.scn-pages { display: grid; gap: 12px; } .scn-pg { background: #fff; border-radius: 10px; overflow: hidden; } .scn-pg img { display: block; width: 100%; max-height: 60vh; object-fit: contain; background: #eee; }
+.scn-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px; } .scn-tools b { margin-inline-end: auto; }
+.scn-bar { position: fixed; inset-inline: 0; bottom: 0; display: flex; gap: 8px; padding: 10px 10px calc(10px + env(safe-area-inset-bottom)); background: var(--slate); }
+.scn-bar .btn { flex: 1; min-height: 48px; } .scn-bar .btn svg { width: 20px; height: 20px; } .scn-bar .btn.light { color: #fff; border-color: rgba(255,255,255,.5); background: transparent; }
+.scn-bar #sndone:disabled { opacity: .5; } .pcl > summary { color: var(--plan, #2F6DB5); }
