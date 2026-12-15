@@ -541,3 +541,7 @@ body.dvopen { overflow: hidden; }
 .scn-bar { position: fixed; inset-inline: 0; bottom: 0; display: flex; gap: 8px; padding: 10px 10px calc(10px + env(safe-area-inset-bottom)); background: var(--slate); }
 .scn-bar .btn { flex: 1; min-height: 48px; } .scn-bar .btn svg { width: 20px; height: 20px; } .scn-bar .btn.light { color: #fff; border-color: rgba(255,255,255,.5); background: transparent; }
 .scn-bar #sndone:disabled { opacity: .5; } .pcl > summary { color: var(--plan, #2F6DB5); }
+/* 2.9.3 – planned blue, actual green (procurement); phone filter panel header/button only on phones */
+.pl, b.pl, .qline b.pl, .pib-q b.pl { color: var(--plan, #2F6DB5) !important; } .ac, b.ac, .qline b.ac, .pib-q b.ac { color: var(--act, #2E8B57) !important; }
+.sb.ok .ac { color: inherit !important; }
+@media (hover: hover) and (pointer: fine) { .fbox-h, .fbox .fgo, .fbg { display: none !important; } }
