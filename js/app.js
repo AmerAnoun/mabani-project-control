@@ -1792,18 +1792,18 @@
         const sel = list.filter(i => $$('.lpi input:checked', el).some(c => c.value === String(i.id))); if (!sel.length) return toast(t('Tick at least one submittal.'), true);
         const to = $('#rto', el).value.trim(); if (!to) return toast(t('Enter the consultant’s email.'), true);
         const d = x => fmt(x).replace(/[⁦⁩]/g, ''), p = S.project;
-        const lines = sel.map((i, k) => { const w = wc(i); return `${k + 1}. ${i.ref || '#' + i.sn} – ${i.description}
-    Submitted: ${d(w.since)} · review period 7 working days (due ${d(w.due)}) · ${w.late} working days overdue`; });
-        const subj = `${p.code} ${p.name} – Submittals pending your review (${sel.length})`;
+        const lines = sel.map((i, k) => { const w = wc(i), cd = Math.round((new Date(today()) - new Date(w.since)) / 864e5); return `${k + 1}. ${i.ref || '#' + i.sn} – ${i.description}
+    Submitted on ${d(w.since)} – under review for ${cd} days`; });
+        const subj = `${p.code} ${p.name} – Reminder: overdue ${sel.length > 1 ? 'submittals' : 'submittal'} under review`;
         const body = `Dear Eng. ${(cons[0]?.name || '').replace(/^Eng\.\s*/, '') || 'Sir'},
 
 Good day.
 
-Kindly note that the following submittals for ${p.code} ${p.name} are still under your review beyond the 7-working-day review period (Specification Vol. II, Section 01300, cl. 1.3):
+Kindly note that the following ${sel.length > 1 ? 'submittals' : 'submittal'} for ${p.code} ${p.name} ${sel.length > 1 ? 'are' : 'is'} overdue and still under your review:
 
 ${lines.join('\n')}
 
-We would appreciate your review and return of the above at your earliest, as they affect the procurement and construction programme.
+We kindly request you to expedite the review and return of the above to avoid unnecessary delays.
 
 Best regards,
 ${S.me.full_name || ''}
