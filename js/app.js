@@ -1792,9 +1792,9 @@
   const isSC = x => ['subcontract', 'supplier'].includes(dtOf(x)), isSup = x => dtOf(x) === 'supplier';
   const pst = r => r.state === 'sub' && isSup(r.sc) ? ['rev', 'Supply agreement – order pending'] : PST[r.state];
   const PST = { sub: ['rev', 'Subcontracted – order pending'], appr: ['ns', 'Approved – LPO later'], delivered: ['ok', 'Delivered'], po: ['rev', 'Ordered'], dlate: ['bad', 'Delivery late'], polate: ['bad', 'LPO overdue'], podue: ['warn', 'Due for LPO'], await: ['ns', 'Awaiting approval'] };
-  function procSheet(r, D) {
+  function procSheet(r, D, back) {
     const dn = D.dns.filter(d => d.procurement_item_id === r.id);
-    sheet(`<h2 style="margin:0 0 4px">${esc(r.material)}</h2><div class="small muted">${esc(r.discipline || '')} · ${esc(t(r.lead_class || ''))} · #${r.sn}</div>
+    sheet(`${back ? `<button class="backlink" id="pback">‹ ${t('Back to {n}', { n: esc(back.name) })}</button>` : ''}<h2 style="margin:0 0 4px">${esc(r.material)}</h2><div class="small muted">${esc(r.discipline || '')} · ${esc(t(r.lead_class || ''))} · #${r.sn}</div>
       <div style="margin:10px 0"><span class="sb ${pst(r)[0]}">${t(pst(r)[1])}</span> ${r.approved ? `<span class="sb ok">${t('Material approved')}</span>` : ''}</div>
       <div class="facts"><div><span>${t('Latest LPO date')}</span><b>${fmt(r.L.po_latest)}</b></div><div><span>${t('Latest delivery')}</span><b>${fmt(r.L.delivery_latest)}</b></div><div><span>${t('Required on site')}</span><b>${fmt(r.L.required_on_site)}</b></div></div>
       <div class="kv"><span>${t('LPO')}</span><b>${r.po ? fmt(r.po) + (r.lpo ? ' · <span dir="ltr">' + esc(r.lpo.po_number) + '</span>' : '') + (r.poSrc === 'log' ? ' · ' + t('from log') : '') : '–'}</b>
@@ -1820,6 +1820,7 @@
       ${can('delivery_notes') ? `<button class="btn ghost block" style="margin-top:8px" id="pdn">${I.truck} ${t('Add delivery note for this item')}</button>` : ''}`,
       (el, close) => { $$('[data-open]', el).forEach(b => b.onclick = () => { const [bk, p] = b.dataset.open.split('|'); openFile(bk, p); }); bindViews(el);
         if ($('#pqty', el)) $('#pqty', el).onclick = () => { close(); qtySheet(r, D); };
+        if ($('#pback', el)) $('#pback', el).onclick = () => { close(); setTimeout(back.go, 220); };
         $$('[data-dn]', el).forEach(b => b.onclick = () => { close(); dnSheet(D.dns.find(x => String(x.id) === b.dataset.dn), D); });
         if ($('#pdn', el)) $('#pdn', el).onclick = () => { close(); dnForm(D, { item: r.id }); };
         if ($('#scu', el)) $('#scu', el).onclick = () => { close(); subStatus(r); };
@@ -1930,7 +1931,8 @@
   function itemBlock(r, D) {
     const q = qtyOf(r, D), ids = [r.po_activity_id, r.fab_activity_id, r.del_activity_id].filter(Boolean);
     const sub = r.subs?.[0];
-    return `<div class="pib"><div class="pib-h" data-r="${r.id}"><div style="flex:1;min-width:0"><div class="nm">${esc(r.material)}</div>
+    const st = [r.material, '#' + r.sn, r.disc, r.discipline, sub?.ref, ...ids, ...q.ol.map(x => x.l.po_number), ...q.dl.map(d => 'DN ' + (d.dn_number || '')), t(pst(r)[1])].filter(Boolean).join(' ').toLowerCase();
+    return `<div class="pib" data-s="${esc(st)}"><div class="pib-h" data-r="${r.id}"><div style="flex:1;min-width:0"><div class="nm">${esc(r.material)}</div>
         <div class="meta">#${r.sn} · ${esc(t(r.disc || r.discipline || ''))}${sub?.ref ? ` · <span dir="ltr">${esc(sub.ref)}</span> ${badge(sub.status)}` : ''}${ids.length ? `<br><span dir="ltr" class="ids">${esc(ids.join(' · '))}</span>` : ''}</div></div>
         <span class="sb ${pst(r)[0]}">${t(pst(r)[1])}</span></div>
       <div class="pib-q"><span>${t('BOQ')} <b>${q.boq != null ? fq(q.boq, q.bu) : '–'}</b></span><span>${t('Ordered')} <b>${fq(q.ord, q.ou)}</b></span><span>${t('Delivered')} <b>${fq(q.del, q.du)}</b></span></div>
@@ -1996,11 +1998,19 @@
   const docList = (title, rows) => rows.length ? `<div class="section-h" style="margin-top:14px"><h2 style="font-size:14px">${t(title)}</h2><span class="muted small">${rows.length}</span></div><div class="list">${rows.join('')}</div>` : '';
   const lpoDocRow = (x, D) => `<div class="item" data-view="lpos|${esc(x.file_path)}|${esc(DOCT[x.doc_type || 'lpo'] + ' ' + x.po_number)}" style="cursor:pointer"><div class="main"><div class="nm"><span dir="ltr">${esc(x.po_number)}</span> <span class="badge">${t(DOCT[x.doc_type || 'lpo'])}</span></div><div class="meta">${fmt(x.po_date)}${isSC(x) ? '' : ' · ' + ((x.item_ids || []).map(id => D.rows.find(r => r.id === id)?.material).filter(Boolean).map(esc).join(', ') || '–')}</div></div><span class="chev">${t('View')}</span></div>`;
   const dnDocRow = (d, D) => `<div class="item" data-view="delivery-notes|${esc(d.file_path)}|DN ${esc(d.dn_number || '')}" style="cursor:pointer"><div class="main"><div class="nm"><span dir="ltr">DN ${esc(d.dn_number || '–')}</span>${d.record_only ? ` <span class="badge">${t('Record only')}</span>` : ''}</div><div class="meta">${t('Received {d}', { d: fmt(d.received_date) })} · ${esc(D.rows.find(r => r.id === d.procurement_item_id)?.material || '–')}${d.qty != null ? ' · ' + fq(d.qty, d.unit) : ''}</div></div><span class="chev">${t('View')}</span></div>`;
-  function bindCard(el, close, D) {
+  // search inside a card, and coming back to the same place after opening an item (2.9.1)
+  const cardSearch = n => n > 3 ? `<input class="input sm" id="cq" type="search" placeholder="${t('Search item, LPO, DN or P6 ID')}" style="margin:4px 0 8px"><div class="small muted hidden" id="cqn" style="margin:-4px 2px 8px"></div>` : '';
+  function bindCard(el, close, D, name, reopen, st = {}) {
     bindViews(el);
-    $$('.pib-h[data-r]', el).forEach(x => x.onclick = () => { close(); procSheet(D.rows.find(r => String(r.id) === x.dataset.r), D); });
+    const filt = q => { q = (q || '').trim().toLowerCase(); let n = 0; $$('.pib', el).forEach(b => { const on = !q || b.dataset.s.includes(q); b.classList.toggle('hidden', !on); if (on) n++; });
+      $$('.list .item[data-view]', el).forEach(b => b.classList.toggle('hidden', !!q && !b.innerText.toLowerCase().includes(q)));
+      const c = $('#cqn', el); if (c) { c.classList.toggle('hidden', !q); c.textContent = t('{n} item(s) found', { n }); } };
+    if ($('#cq', el)) { $('#cq', el).value = st.q || ''; $('#cq', el).oninput = e => filt(e.target.value); if (st.q) filt(st.q); }
+    if (st.scroll) requestAnimationFrame(() => { el.scrollTop = st.scroll; });
+    $$('.pib-h[data-r]', el).forEach(x => x.onclick = () => { const here = { scroll: el.scrollTop, q: $('#cq', el)?.value || '' };
+      close(); procSheet(D.rows.find(r => String(r.id) === x.dataset.r), D, { name, go: () => reopen(here) }); });
   }
-  function scCard(l, D) {
+  function scCard(l, D, st) {
     const d = l.details || {}, items = D.rows.filter(r => r.sc?.id === l.id).sort(byUrgency), lp = D.lpos.filter(x => x.parent_id === l.id).sort((a, b) => a.po_date < b.po_date ? -1 : 1), ed = can('po_dates'), sp = isSup(l);
     const dns = D.dns.filter(x => items.some(r => r.id === x.procurement_item_id) || (!x.procurement_item_id && x.supplier && supKey(x.supplier) === supKey(l.supplier)));
     const amt = d.value != null ? `AED ${Number(d.value).toLocaleString('en-US')}${d.pricing ? ' · ' + t(d.pricing) : ''}${d.breakdown ? '<br><span class="small muted">' + esc(d.breakdown) + '</span>' : ''}` : d.breakdown ? esc(d.breakdown) + (d.pricing ? ' · ' + t(d.pricing) : '') : d.pricing ? t(d.pricing) : '';
@@ -2013,7 +2023,7 @@
       ${['payment', 'advance', 'retention', 'security', 'penalty', 'dlp', 'warranty'].some(k => d[k]) ? `<div class="cardsec">${t('Commercial terms')}</div><div class="kv">${kvi('Payment terms', esc(d.payment || ''))}${kvi('Advance payment', esc(d.advance || ''))}${kvi('Retention', esc(d.retention || ''))}${kvi('Performance security', esc(d.security || ''))}${kvi('Delay penalty', esc(d.penalty || ''))}${kvi('Defects liability / maintenance', esc(d.dlp || ''))}${kvi('Warranty', esc(d.warranty || ''))}</div>` : ''}
       ${d.contact || d.phone || d.email || d.address || d.office ? `<div class="cardsec">${t('Contact')}</div><div class="kv">${contactKv(d)}</div>` : ''}
       ${l.remarks ? `<div class="kv">${kvi('Remarks', esc(l.remarks))}</div>` : ''}
-      <div class="section-h" style="margin-top:14px"><h2 style="font-size:14px">${t('Items – LPO and delivery note')}</h2><span class="muted small">${items.length}</span></div>
+      <div class="section-h" style="margin-top:14px"><h2 style="font-size:14px">${t('Items – LPO and delivery note')}</h2><span class="muted small">${items.length}</span></div>${cardSearch(items.length)}
       ${items.length ? items.map(r => itemBlock(r, D)).join('') : `<div class="empty">${t('No items yet – use “Organise items and LPOs”.')}</div>`}
       ${docList(sp ? 'Supplier’s LPOs / orders' : 'Subcontractor’s LPOs', lp.map(x => lpoDocRow(x, D)))}
       ${docList('Delivery notes', dns.map(x => dnDocRow(x, D)))}
@@ -2022,7 +2032,7 @@
         ${ed ? `<button class="btn ghost block" id="sced">${t('Edit details')}</button><button class="btn ghost block" id="scor">${t('Organise items and LPOs')}</button>` : ''}
         ${can('delivery_notes') ? `<button class="btn ghost block" id="scdn">${I.truck} ${t('Add delivery note')}</button>` : ''}
         ${canProcFiles() ? `<button class="btn ghost block" id="scfile">${t('Replace or delete the file')}</button>` : ''}</div>`, (el, close) => {
-      bindCard(el, close, D);
+      bindCard(el, close, D, l.supplier || l.po_number, x => scCard(l, D, x), st);
       $('#sco', el).onclick = () => openFile('lpos', l.file_path, l.file_path.split('/').pop(), `${t(DOCT[l.doc_type])} ${l.po_number}`);
       if ($('#sced', el)) $('#sced', el).onclick = () => { close(); scEdit(l, D); };
       if ($('#scor', el)) $('#scor', el).onclick = () => { close(); scOrganise(l, D); };
@@ -2032,7 +2042,7 @@
     });
   }
   // a supplier with LPOs only (no supply agreement): details kept in proc_suppliers
-  function supCard(g, D) {
+  function supCard(g, D, st) {
     const sk = supKey(g.name), rec = (D.sups || []).find(x => x.skey === sk), d = rec?.details || {};
     const items = g.items.slice().sort(byUrgency), first = g.lp[0], last = g.lp[g.lp.length - 1];
     sheet(`<h2 style="margin:0 0 4px">${esc(g.name)}</h2><div class="small muted">${t('Supplier')}</div>
@@ -2040,13 +2050,13 @@
       <div class="kv" style="margin-top:6px">${kvi('LPOs', g.lp.length ? `${g.lp.length} · ${t('first {d}', { d: fmt(first.po_date) })}${g.lp.length > 1 ? ' · ' + t('latest {d}', { d: fmt(last.po_date) }) : ''}` : '–')}${kvi('Delivery notes', String(g.dn.length))}
         ${kvi('Supplies', esc(d.scope || ''), true)}${kvi('Payment terms', esc(d.payment || ''))}${kvi('TRN', d.trn ? `<span dir="ltr">${esc(d.trn)}</span>` : '')}${contactKv(d)}${kvi('Notes', esc(d.notes || ''), true)}
         ${!Object.values(d).some(Boolean) ? `<span></span><b class="muted small">${t('Supplier details not entered yet.')}</b>` : ''}</div>
-      <div class="section-h" style="margin-top:14px"><h2 style="font-size:14px">${t('Items – LPO and delivery note')}</h2><span class="muted small">${items.length}</span></div>
+      <div class="section-h" style="margin-top:14px"><h2 style="font-size:14px">${t('Items – LPO and delivery note')}</h2><span class="muted small">${items.length}</span></div>${cardSearch(items.length)}
       ${items.length ? items.map(r => itemBlock(r, D)).join('') : `<div class="empty">${t('No items linked yet.')}</div>`}
       ${docList('LPOs', g.lp.map(x => lpoDocRow(x, D)))}${docList('Delivery notes', g.dn.map(x => dnDocRow(x, D)))}
       <div style="display:grid;gap:8px;margin-top:14px">
         ${can('po_dates') || can('delivery_notes') ? `<button class="btn ghost block" id="spe">${t('Edit supplier details')}</button>` : ''}
         ${can('delivery_notes') ? `<button class="btn ghost block" id="spdn">${I.truck} ${t('Add delivery note')}</button>` : ''}</div>`, (el, close) => {
-      bindCard(el, close, D);
+      bindCard(el, close, D, g.name, x => supCard(g, D, x), st);
       if ($('#spdn', el)) $('#spdn', el).onclick = () => { close(); dnForm(D, { supplier: g.name }); };
       if ($('#spe', el)) $('#spe', el).onclick = () => { close(); supEdit(g, D, d); };
     });
