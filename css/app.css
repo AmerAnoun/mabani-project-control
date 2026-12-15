@@ -485,3 +485,21 @@ a.ovst { text-decoration: none; display: block; } a.ovst:active { transform: sca
 .ov-main.has-tip { padding-inline-end: 32px; }
 .ov-main .kv2 { max-width: 320px; }
 @media (min-width: 700px) { .ov-main { justify-content: center; gap: 36px; } }
+/* 2.8.12 – filters panel on phones */
+.fbar { display: none; }
+@media not all and (hover: hover) and (pointer: fine) {
+  .fbar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 0 0 10px; }
+  .fbar .fbtn { font-weight: 700; border-color: var(--slate); }
+  .fbar .fbtn svg { margin-inline-end: 6px; }
+  .fsum { display: contents; } .fbar .fs { font-size: 12px; padding: 4px 10px; min-height: 30px; } .fbar .fclear { background: transparent; border-style: dashed; }
+  .fbox { display: none; }
+  body.fopen .fbox { display: block; position: fixed; inset-inline: 0; bottom: 0; z-index: 70; max-height: 78vh; overflow-y: auto; background: var(--white); border-radius: 18px 18px 0 0;
+    padding: 6px 16px calc(14px + env(safe-area-inset-bottom)); box-shadow: 0 -8px 30px rgba(35,48,58,.25); }
+  body.fopen .fbg { position: fixed; inset: 0; z-index: 69; background: rgba(35,48,58,.35); }
+  body.fopen { overflow: hidden; }
+  .fbox .chips { flex-wrap: wrap; overflow: visible; margin-bottom: 10px !important; }
+  .fbox-h { display: flex; align-items: center; position: sticky; top: 0; background: var(--white); padding: 10px 0 8px; z-index: 1; }
+  .fbox-h::before { content: ''; position: absolute; top: 2px; left: 50%; width: 38px; height: 4px; margin-left: -19px; border-radius: 4px; background: var(--line); }
+  .fbox-h b { font-size: 16px; } .fbox-h .fx { margin-inline-start: auto; border: 0; background: var(--lteal); width: 32px; height: 32px; border-radius: 50%; font-size: 20px; line-height: 1; color: var(--slate); }
+  .fbox .fgo { position: sticky; bottom: 0; margin-top: 8px; }
+}
