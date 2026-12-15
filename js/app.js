@@ -1737,6 +1737,26 @@
     keys.add(l ? grpKey(l, D) : D.lpos.some(x => supKey(x.supplier) === supKey(d.supplier)) ? 's' + supKey(d.supplier) : 'd' + (supKey(d.supplier) || 'none')); }); return keys.size; };
   const dnRow = (d, R, first) => `<div class="item" data-dn="${d.id}" style="cursor:pointer"><div class="main"><div class="nm"><span dir="ltr">${/^\s*DN/i.test(d.dn_number || '') ? esc(d.dn_number) : 'DN ' + esc(d.dn_number || '–')}</span> <span class="badge">${t(d.record_only ? 'Record only' : 'Delivery note')}</span>${first ? ` <span class="badge ok">${t('first')}</span>` : ''}</div>
       <div class="meta">${t('Received {d}', { d: fmt(d.received_date) })}${d.record_only ? '' : ' · ' + esc(R.find(r => r.id === d.procurement_item_id)?.material || '–')}${d.order_ref ? ' · <span dir="ltr">' + esc(d.order_ref) + '</span>' : ''}</div></div><span class="chev">›</span></div>`;
+  // ---- sorting (2.8.6): most urgent first, by the date that matters for the item's stage
+  const PRANK = { polate: 0, dlate: 1, podue: 2, sub: 3, po: 4, appr: 5, await: 6, delivered: 7 };
+  const PSEC = ['polate', 'dlate', 'podue', 'sub', 'po', 'appr', 'await', 'delivered'];
+  const keyDate = r => r.state === 'delivered' ? r.del || '' : ['po', 'dlate'].includes(r.state) ? r.L.delivery_latest || '9999' : r.L.po_latest || '9999';   // LPO needed by, else delivery due
+  const byUrgency = (a, b) => (PRANK[a.state] - PRANK[b.state]) || (a.state === 'delivered' ? (keyDate(b) < keyDate(a) ? -1 : 1) : (keyDate(a) < keyDate(b) ? -1 : keyDate(a) > keyDate(b) ? 1 : 0)) || (!!b.stale - !!a.stale) || a.material.localeCompare(b.material);
+  const MONL = d => { if (!d || d === '9999') return t('No date in the log'); const x = new Date(d + 'T00:00:00'); return x.toLocaleDateString(isAr() ? 'ar-AE-u-nu-latn' : 'en-GB', { month: 'long', year: 'numeric' }); };
+  function sortedItems(list, mode) {
+    const sec = (label, rows, cls = '') => `<div class="lsec ${cls}"><span>${esc(label)}</span><b>${rows.length}</b></div>${rows.map(r => itemRow(r)).join('')}`;
+    if (mode === 'az') return list.slice().sort((a, b) => a.material.localeCompare(b.material)).map(r => itemRow(r)).join('');
+    if (mode === 'disc') { const G = {}; list.forEach(r => (G[r.discipline || t('Other')] = G[r.discipline || t('Other')] || []).push(r));
+      return Object.keys(G).sort().map(k => sec(t(k), G[k].sort(byUrgency))).join(''); }
+    if (mode === 'date') { const open = list.filter(r => r.state !== 'delivered').sort((a, b) => keyDate(a) < keyDate(b) ? -1 : keyDate(a) > keyDate(b) ? 1 : byUrgency(a, b)), G = [];
+      open.forEach(r => { const k = keyDate(r) === '9999' ? '9999' : keyDate(r).slice(0, 7), past = keyDate(r) !== '9999' && keyDate(r) < today(); const id = past ? 'past' : k; let g = G.find(x => x.id === id); if (!g) G.push(g = { id, label: past ? t('Date already passed') : MONL(k === '9999' ? k : k + '-01'), rows: [], cls: past ? 'bad' : '' }); g.rows.push(r); });
+      const dl = list.filter(r => r.state === 'delivered').sort(byUrgency);
+      return G.map(g => sec(g.label, g.rows, g.cls)).join('') + (dl.length ? sec(t('Delivered'), dl, 'ok') : ''); }
+    return PSEC.map(k => { const rows = list.filter(r => r.state === k).sort(byUrgency); if (!rows.length) return '';
+      const lab = k === 'sub' ? 'Under subcontract / supplier – order pending' : k === 'po' ? 'Ordered – awaiting delivery' : PST[k][1];
+      return sec(t(lab), rows, ['polate', 'dlate'].includes(k) ? 'bad' : k === 'podue' ? 'warn' : k === 'delivered' ? 'ok' : ''); }).join('');
+  }
+  const grpScore = g => g.items.filter(r => ['polate', 'dlate'].includes(r.state)).length * 100 + g.items.filter(r => r.stale).length * 10 + g.items.filter(r => !r.po && !r.del).length;
   // Suppliers & subcontracts: one collapsible card per supplier / subcontractor
   function lpoGroups(D, R, P) {
     const G = new Map();
@@ -1744,10 +1764,13 @@
     let groups = [...G.values()].map(g => { g.sc = g.rows.find(l => isSC(l)); g.lp = g.rows.filter(l => !isSC(l)).sort((a, b) => a.po_date < b.po_date ? -1 : 1);
       g.name = (g.sc || g.lp[0]).supplier || t('No supplier'); g.last = g.rows.reduce((m, l) => l.po_date > m ? l.po_date : m, '');
       g.items = g.sc ? R.filter(r => r.sc?.id === g.sc.id) : R.filter(r => g.lp.some(l => (l.item_ids || []).includes(r.id))); g.dn = []; return g; });
-    groups = dnAttach(groups, D).sort((a, b) => !!b.sc - !!a.sc || (a.last < b.last ? 1 : -1));
+    groups = dnAttach(groups, D); groups.forEach(g => g.items.sort(byUrgency));
+    const gs = P.gs || 'att';
+    groups.sort(gs === 'az' ? (a, b) => a.name.localeCompare(b.name) : gs === 'last' ? (a, b) => (a.last < b.last ? 1 : a.last > b.last ? -1 : 0) : (a, b) => (grpScore(b) - grpScore(a)) || !!b.sc - !!a.sc || (a.last < b.last ? 1 : -1));
+    const sortRow = `<div class="chips" style="margin:0 0 10px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Sort:')}</span>${[['att', 'Needs attention first'], ['last', 'Latest activity'], ['az', 'A–Z']].map(([k, l]) => `<button class="chip ${gs === k ? 'on' : ''}" data-gs="${k}">${t(l)}</button>`).join('')}</div>`;
     const docRow = (l, first) => `<div class="item" data-lpo="${l.id}" style="cursor:pointer"><div class="main"><div class="nm"><span dir="ltr">${esc(l.po_number)}</span> <span class="badge">${t(DOCT[l.doc_type || 'lpo'])}</span>${first ? ` <span class="badge">${t('first')}</span>` : ''}</div>
       <div class="meta">${fmt(l.po_date)}${isSC(l) ? '' : ' · ' + ((l.item_ids || []).map(id => R.find(r => r.id === id)?.material).filter(Boolean).map(esc).join(', ') || '–')}</div></div><span class="chev">›</span></div>`;
-    return groups.map(g => { const open = P.open?.[g.k] ?? false, pend = g.items.filter(r => !r.po && !r.del).length, stale = g.items.filter(r => r.stale).length;
+    return sortRow + groups.map(g => { const open = P.open?.[g.k] ?? false, pend = g.items.filter(r => !r.po && !r.del).length, stale = g.items.filter(r => r.stale).length;
       return `<details class="card" data-g="${g.k}" ${open ? 'open' : ''} style="padding:0;margin-bottom:10px;overflow:hidden">
         <summary style="padding:12px 14px;cursor:pointer;list-style:none;display:flex;gap:10px;align-items:center"><div style="flex:1;min-width:0"><div style="font-weight:700">${esc(g.name)}${g.sc ? ` <span class="badge">${t(DOCT[g.sc.doc_type])}</span>` : ''}</div>
           <div class="small muted">${t('{n} LPO(s)', { n: g.lp.length })} · ${t('{n} DN(s)', { n: g.dn.length })} · ${t('{n} item(s)', { n: g.items.length })}${g.lp[0] ? ' · ' + t('first LPO {d}', { d: fmt(g.lp[0].po_date) }) : g.sc ? ' · ' + t(isSup(g.sc) ? 'agreement {d}' : 'awarded {d}', { d: fmt(g.sc.po_date) }) : ''}${pend && g.sc ? ' · <b>' + t('{n} not ordered yet', { n: pend }) + '</b>' : ''}${stale ? ' · <b style="color:var(--warn)">' + t('{n} without update 14+ days', { n: stale }) + '</b>' : ''}</div></div><span class="chev" style="transition:transform .2s">⌄</span></summary>
@@ -1986,8 +2009,9 @@ Document Controller – MABANI`;
       <div class="ekpi">${kpi('all', 'Items', R.length)}${kpi('podue', 'Due for LPO', c('podue'), 'warn')}${kpi('polate', 'LPO overdue', c('polate'), 'bad')}${kpi('po', 'Ordered – not delivered', c('po') + c('dlate'), 'rev')}${kpi('dlate', 'Delivery late', c('dlate'), 'bad')}${kpi('delivered', 'Delivered', c('delivered'), 'ok')}</div>
       <div class="chips" style="margin:10px 0 6px"><button class="chip ${P.f === 'all' ? 'on' : ''}" data-f="all">${t('All')}</button><button class="chip ${P.f === 'attention' ? 'on' : ''}" data-f="attention">${t('Needs attention')}</button><button class="chip ${P.f === 'await' ? 'on' : ''}" data-f="await">${t('Awaiting approval')}</button>${R.some(r => r.sc) ? `<button class="chip ${P.f === 'sub' ? 'on' : ''}" data-f="sub">${t('Under subcontract / supplier – order pending')}<span class="n">${c('sub')}</span></button>` : ''}${R.some(r => r.stale) ? `<button class="chip ${P.f === 'stale' ? 'on' : ''}" data-f="stale">${t('No subcontractor update 14+ days')}<span class="n">${R.filter(r => r.stale).length}</span></button>` : ''}<button class="chip ${P.f === 'mism' ? 'on' : ''}" data-f="mism">${t('Differs from log')}<span class="n">${R.filter(r => r.mism.length).length}</span></button>
         </div><div class="chips" style="margin:0 0 8px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Lead time:')}</span><button class="chip ${!P.lead ? 'on' : ''}" data-lead="">${t('Any')}</button><button class="chip ${P.lead === 'long' ? 'on' : ''}" data-lead="long">${t('Long lead')}</button><button class="chip ${P.lead === 'short' ? 'on' : ''}" data-lead="short">${t('Short lead')}</button></div>
+        <div class="chips" style="margin:0 0 8px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Sort:')}</span>${[['urg', 'Priority'], ['date', 'Date needed'], ['disc', 'Discipline'], ['az', 'A–Z']].map(([k, l]) => `<button class="chip ${(P.sort || 'urg') === k ? 'on' : ''}" data-sort="${k}">${t(l)}</button>`).join('')}</div>
       <input class="input" id="pq" placeholder="${t('Search material or supplier')}" value="${esc(P.q)}" style="margin-bottom:10px">
-      <div class="list">${list.length ? list.map(r => itemRow(r)).join('') : `<div class="empty">${t('Nothing in this filter.')}</div>`}</div>`
+      <div class="list">${list.length ? sortedItems(list, P.sort || 'urg') : `<div class="empty">${t('Nothing in this filter.')}</div>`}</div>`
       : (D.lpos.length || D.dns.length ? lpoGroups(D, R, P) : `<div class="empty">${t('No LPOs or delivery notes yet.')}</div>`)}`, { back: true });
     $$('[data-v]').forEach(b => b.onclick = () => { P.v = b.dataset.v; soft(renderProcurement); });
     $$('details[data-g]').forEach(d => d.ontoggle = () => { P.open = P.open || {}; P.open[d.dataset.g] = d.open; });
@@ -2001,6 +2025,8 @@ Document Controller – MABANI`;
     if ($('#adddn')) $('#adddn').onclick = () => dnForm(D);
     $$('[data-f]').forEach(b => b.onclick = () => { P.f = P.f === b.dataset.f && !['attention', 'all'].includes(b.dataset.f) ? 'all' : b.dataset.f; soft(renderProcurement); });
     $$('[data-lead]').forEach(b => b.onclick = () => { P.lead = b.dataset.lead; soft(renderProcurement); });
+    $$('[data-sort]').forEach(b => b.onclick = () => { P.sort = b.dataset.sort; soft(renderProcurement); });
+    $$('[data-gs]').forEach(b => b.onclick = () => { P.gs = b.dataset.gs; soft(renderProcurement); });
     if ($('#pq')) $('#pq').oninput = e => { P.q = e.target.value; clearTimeout(P.tq); P.tq = setTimeout(() => soft(renderProcurement).then(() => { const q = $('#pq'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }), 350); };
     $$('[data-r]').forEach(el => el.onclick = () => procSheet(R.find(r => String(r.id) === el.dataset.r), D));
     $$('[data-org]').forEach(b => b.onclick = () => scOrganise(D.lpos.find(x => String(x.id) === b.dataset.org), D));
