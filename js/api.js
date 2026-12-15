@@ -139,14 +139,14 @@
         const path = `${pid}/${String(rec.po_number).replace(/[^\w.-]+/g, '_')}-${Date.now()}.${ext}`;
         chk(await sb.storage.from('lpos').upload(path, blob, { contentType: blob.type || 'application/pdf' }));
         const l = chk(await sb.from('lpos').insert({ project_id: pid, file_path: path, item_ids: itemIds, ...rec }).select().single());
-        if (rec.doc_type === 'subcontract') chk(await sb.from('procurement_items').update({ subcontract_id: l.id }).in('id', itemIds));   // items move under the subcontract
+        if (['subcontract', 'supplier'].includes(rec.doc_type)) chk(await sb.from('procurement_items').update({ subcontract_id: l.id }).in('id', itemIds));   // items move under the subcontract
         else await this.firstPo(pid, itemIds);
         return l;
       },
       // an item can have several LPOs (e.g. steel in batches): the item keeps the FIRST PO number and date for reporting
       async firstPo(pid, itemIds) {
         if (!itemIds.length) return;
-        const ls = chk(await sb.from('lpos').select('id, po_number, po_date, entered_by, entered_at, item_ids').eq('project_id', pid).neq('doc_type', 'subcontract').overlaps('item_ids', itemIds));
+        const ls = chk(await sb.from('lpos').select('id, po_number, po_date, entered_by, entered_at, item_ids').eq('project_id', pid).not('doc_type', 'in', '(subcontract,supplier)').overlaps('item_ids', itemIds));
         for (const id of itemIds) {
           const f = ls.filter(l => (l.item_ids || []).includes(id)).sort((a, b) => a.po_date < b.po_date ? -1 : a.po_date > b.po_date ? 1 : a.id - b.id)[0];
           if (f) chk(await sb.from('procurement_items').update({ lpo_id: f.id, po_number: f.po_number, po_date: f.po_date, po_source: 'lpo', po_entered_by: f.entered_by, po_entered_at: f.entered_at }).eq('id', id));
