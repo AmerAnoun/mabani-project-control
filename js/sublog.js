@@ -64,6 +64,28 @@
     }
     return out;
   }
+  // QA/QC registers (NCR / SOR) – read when Roma's workbook has such sheets; columns found by their headers
+  function readReg(XLSX, ws) {
+    const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null });
+    const hi = rows.findIndex(r => r && r.some(v => /^s\s*\/?\s*n\.?$/i.test(txt(v))));
+    if (hi < 0) return [];
+    const H = rows[hi].map(txt), f = re => H.findIndex(h => re.test(h)), fl = re => { let k = -1; H.forEach((h, i) => { if (re.test(h)) k = i; }); return k; };
+    const iSn = H.findIndex(h => /^s\s*\/?\s*n\.?$/i.test(h));
+    const c = { ref: f(/Ref/i), desc: f(/Description|Subject|Observation|Non.?Conform|Details/i), issued: f(/(Date\s*(of\s*)?(Issue|Issued|Raised|Received))|(Issue[d]?\s*Date)|^Date$/i),
+      target: f(/Target|Due|Close.?out\s*by|Required/i), closed: f(/(Date\s*Closed)|(Clos(ed|ure|e.?out)\s*Date)/i), status: fl(/^Status/i), disc: f(/Discipline|Trade/i),
+      loc: f(/Location|Area/i), by: f(/Issued\s*By|Raised\s*By|Originator/i), rem: f(/Remarks|Corrective|Action/i) };
+    const out = [];
+    for (const r of rows.slice(hi + 1)) {
+      if (!r) continue;
+      const sn = r[iSn], g = k => c[k] >= 0 ? r[c[k]] : null;
+      if (!(typeof sn === 'number' || /^\d+$/.test(txt(sn)))) continue;
+      if (!txt(g('desc')) && !txt(g('ref'))) continue;   // empty template row
+      const st = txt(g('status')), closed = iso(g('closed'));
+      out.push({ sn: +sn, ref: txt(g('ref')) || null, description: txt(g('desc')), issued: iso(g('issued')), target: iso(g('target')), closed_on: closed,
+        open: !(closed || /clos/i.test(st)), status_text: st || null, discipline: txt(g('disc')) || null, location: txt(g('loc')) || null, by: txt(g('by')) || null, remarks: txt(g('rem')) || null });
+    }
+    return out;
+  }
   function fromWorkbook(XLSX, wb) {
     const items = [], logs = {};
     for (const n of LOGS) { const ws = wb.Sheets[n]; if (!ws) continue; const it = readLog(XLSX, ws, n); if (it) { items.push(...it); logs[n] = it.length; } }
@@ -74,7 +96,10 @@
     if (!asAt) { const ws = wb.Sheets['Material Submittal Log']; if (ws) { const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null }); for (const r of rows.slice(0, 8)) for (const v of r || []) { const d = iso(v); if (d) { asAt = d; break; } } } }
     const proc = wb.Sheets['Procurement Log'] ? readProc(XLSX, wb.Sheets['Procurement Log']) : [];
     const longLead = wb.Sheets['Long Lead Items'] ? readProc(XLSX, wb.Sheets['Long Lead Items']) : [];
-    return { as_at: asAt, logs, items, procurement: proc, long_lead: longLead };
+    const regSheet = re => wb.SheetNames.find(n => re.test(n));
+    const nN = regSheet(/\bNCR|Non.?Conformance/i), sN = regSheet(/\bSOR\b|Site\s*Observation/i);
+    const qa = { ncr: nN ? readReg(XLSX, wb.Sheets[nN]) : null, sor: sN ? readReg(XLSX, wb.Sheets[sN]) : null, sheets: { ncr: nN || null, sor: sN || null } };
+    return { as_at: asAt, logs, items, procurement: proc, long_lead: longLead, qa };
   }
   // links submittal rows to P6 by log + S/N (description must agree), otherwise by description
   function link(items, links) {

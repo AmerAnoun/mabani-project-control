@@ -276,7 +276,7 @@
     const liveP = Promise.all([
       rv0 || can('site_progress') ? api.issues(pid0).then(l => { live.issuesWaiting = l.filter(x => x.status === 'proposed').length; live.issuesOpen = l.filter(x => x.status === 'active').length; }).catch(() => {}) : null,
       can('submittal_upload') || can('view_status') ? Promise.all([api.subLatest(pid0), api.subItems(pid0), api.subsDoneInP6(pid0)]).then(([u, items, done]) => { if (!u) return; const d = new Set(done), asAt = u.log_date || today();
-        live.engOverdue = new Set(items.filter(i => (i.extra?.kind || 'submittal') !== 'inspection' && i.status === 'NS' && !d.has(i.sub_activity_id) && i.extra?.planned_submission && i.extra.planned_submission < asAt).map(i => i.log_name + '|' + (i.ref || '#' + i.sn))).size; }).catch(() => {}) : null,
+        live.qaOpen = ['ncr', 'sor'].reduce((n, k) => n + (u.data?.qa?.[k] || []).filter(x => x.open).length, 0); live.engOverdue = new Set(items.filter(i => (i.extra?.kind || 'submittal') !== 'inspection' && i.status === 'NS' && !d.has(i.sub_activity_id) && i.extra?.planned_submission && i.extra.planned_submission < asAt).map(i => i.log_name + '|' + (i.ref || '#' + i.sn))).size; }).catch(() => {}) : null,
       api.registers(pid0).then(R => { if (R.authority && window.Registers) live.nocOverdue = window.Registers.nocRows(R.authority.data, addDays(today(), -7), today()).filter(r => r.overdue).length; }).catch(() => {}) ]);
     if (can('daily') || seeProg) [acts, days] = await Promise.all([seeProg ? loadActs() : [], (can('daily') || seeProg) ? api.dailyDays(S.project.id).catch(() => []) : []]);
     await liveP;
@@ -291,6 +291,7 @@
     if (can('daily') || isAdmin()) T(mine('daily') ? 'task' : 'site', '#/makereports', I.rep, mine('daily') ? 'Create reports' : 'HSE reports', ns('Weekly HSE report'));
     else if (can('view_reports')) T('site', '#/makereports', I.rep, 'HSE reports', ns('Issued weekly HSE reports'));
     if (can('submittal_upload') || can('view_status')) T(mine('submittal_upload') ? 'task' : 'eng', '#/engineering', I.doc, 'Engineering', cnt(live.engOverdue, '{n} not submitted by the baseline date') || ns(mine('submittal_upload') ? 'Upload the updated log' : 'Submittals and approvals'));
+    if (can('submittal_upload') || can('view_status')) T('eng', '#/qaqc', I.check, 'QA/QC', cnt(live.qaOpen, '{n} NCR / SOR open') || ns('WIR, MIR, NCR and SOR'));
     if (can('po_dates') || can('view_status')) T(mine('po_dates') ? 'task' : 'eng', '#/procurement', I.cart, 'Procurement', ns(mine('po_dates') ? 'Upload purchase orders' : 'POs and deliveries'));
     if (can('payments') || isAdmin() || can('view_commercial')) T(mine('payments') ? 'task' : 'eng', '#/payments', I.money, 'Payments', ns(mine('payments') ? 'Upload finance file' : 'Finance updates'));
     T('rep', '#/overview', I.donut, 'Project overview', ns('Latest issued update'));
@@ -389,7 +390,7 @@
                              : tag(xd, Y(pAt), 'Planned ' + (pAt * 100).toFixed(1) + '%', 'tgp', !aboveA);
     const tagA2 = noRoomBelow ? tagA : (last ? tag(X(last[0]), Y(last[1]), 'Actual ' + (last[1] * 100).toFixed(1) + '%', 'tga', aboveA) : '');
     return `<svg viewBox="0 0 ${W} ${H}" class="sc" role="img" aria-label="S-curve" direction="ltr">
-      <defs><linearGradient id="scg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#90B6BD" stop-opacity=".35"/><stop offset="1" stop-color="#90B6BD" stop-opacity="0"/></linearGradient></defs>
+      <defs><linearGradient id="scg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2F6DB5" stop-opacity=".14"/><stop offset="1" stop-color="#2F6DB5" stop-opacity="0"/></linearGradient></defs>
       ${grid}${xl}
       ${barsSvg}
       <path d="${area(pl)}" fill="url(#scg)"/>
@@ -426,7 +427,7 @@
     if (d.commencement && d.completion) { totDays = daysBetween(d.commencement, d.completion) + 1; elDays = Math.max(0, Math.min(totDays, daysBetween(d.commencement, pick.data_date) + 1)); elapsed = elDays / totDays; }
     const mp = d.manpower || {};
     const pk = (d.packages || []);
-    const msCls = st => /achieved late/i.test(st) ? 'ms-amber' : /achieved/i.test(st) ? 'ms-green' : /risk|late|delay/i.test(st) ? 'ms-red' : 'ms-blue';
+    const mpCls = st => /late/i.test(st) ? 'mp-late' : /achieved/i.test(st) ? 'mp-ach' : /risk/i.test(st) ? 'mp-risk' : 'mp-ont';   // same as the A3 dashboard
     const ms = (d.milestones || []);
     const next = ms.find(m => !/achieved/i.test(m.status || ''));
     const label = pick.report_type === 'Monthly' ? t('Monthly report {n}', { n: String(pick.report_no ?? '').padStart(2, '0') }) : t('Weekly report {n}', { n: String(pick.report_no ?? '').padStart(2, '0') });
@@ -456,13 +457,16 @@
         <div class="card kpi"><div class="l">${t('Time elapsed')}</div><div class="v">${elapsed === null ? '–' : pctTxt(elapsed, 0)}</div><div class="s">${elDays === null ? '' : t('{a} of {b} days', { a: ltr(elDays), b: ltr(totDays) })}</div><div class="bar"><i style="width:${Math.round((elapsed || 0) * 100)}%;background:var(--slate)"></i></div></div>
         <div class="card kpi"><div class="l">${t('Manpower (avg/day)')}</div><div class="v">${mp.actual ?? '–'}</div><div class="s">${t('Planned')} ${mp.planned ?? '–'}</div></div>
       </div>
-      ${pk.length ? `<div class="card"><div class="ov-h">${t('Work packages')} <span class="muted small">${t('planned / actual')}</span></div>
+      ${pk.length ? `<div class="card"><div class="ov-h ov-hr">${t('Work packages')}<span class="cols" dir="ltr"><span class="c-pl">${t('Planned')}</span> / <span class="c-ac">${t('Actual')}</span></span></div>
         ${pk.map(p => { const act = (p.actual || 0) > 0 && (p.actual || 0) < 0.999; return `<div class="pkg ${act ? 'cur' : ''}"><div class="n">${esc(t(p.name))}${act ? ` <span class="badge">${t('in progress')}</span>` : ''}</div>
           <div class="pb"><i class="p" style="width:${Math.round((p.planned || 0) * 100)}%"></i><i class="a" style="width:${Math.round((p.actual || 0) * 100)}%"></i></div>
-          <div class="nums" dir="ltr">${pctTxt(p.planned, 0)} / ${pctTxt(p.actual, 0)}</div></div>`; }).join('')}</div>` : ''}
+          <div class="nums" dir="ltr"><b class="c-pl">${pctTxt(p.planned, 0)}</b> / <b class="c-ac">${pctTxt(p.actual, 0)}</b></div></div>`; }).join('')}</div>` : ''}
       ${ms.length ? `<div class="card"><div class="ov-h">${t('Key milestones')}</div>
-        ${next ? `<div class="next">${t('Next')}: <b>${esc(next.name)}</b> · ${fmt(next.forecast)} <span class="ms ${msCls(next.status)}">${esc(t(next.status || ''))}</span></div>` : ''}
-        <div class="mslist">${ms.map(m => `<div class="msr"><span class="ms ${msCls(m.status)}"></span><span class="n">${esc(m.name)}</span><span class="d">${fmt(m.forecast)}</span><span class="sl">${m.slip ? ltr((m.slip > 0 ? '+' : '−') + Math.abs(m.slip) + 'd') : ''}</span></div>`).join('')}</div></div>` : ''}
+        ${next ? `<div class="next">${t('Next')}: <b>${esc(next.name)}</b> · ${fmt(next.forecast)} ${next.status ? `<span class="mpill ${mpCls(next.status)}">${esc(t(next.status))}</span>` : ''}</div>` : ''}
+        <table class="mst"><colgroup><col><col style="width:68px"><col style="width:74px"><col style="width:36px"><col style="width:74px"></colgroup>
+          <thead><tr><th>${t('Milestone')}</th><th class="r">${t('Plan')}</th><th class="r">${t('Actual / Fcst')}</th><th class="r">${t('Slip')}</th><th class="c">${t('Status')}</th></tr></thead>
+          <tbody>${ms.map(m => `<tr><td class="n">${esc(m.name)}</td><td class="r c-pl">${fmt(m.baseline)}</td><td class="r c-ac">${fmt(m.forecast)}</td><td class="r">${m.slip === null || m.slip === undefined ? '–' : ltr((m.slip > 0 ? '+' : m.slip < 0 ? '−' : '') + Math.abs(m.slip))}</td><td class="c">${m.status ? `<span class="mpill ${mpCls(m.status)}">${esc(t(m.status))}</span>` : ''}</td></tr>`).join('')}</tbody></table>
+        <div class="small muted" style="margin-top:6px">${t('Slip in calendar days, actual / forecast against the baseline.')}</div></div>` : ''}
       ${com ? commercialCard(com, d, comHist) : ''}
       ${(d.photos || []).length || rph.length ? `<div class="card"><div class="ov-h" style="display:flex;align-items:center">${t('Site photos')}
           ${(can('view_progress') || can('photos') || isAdmin()) ? `<a class="more" href="#/gallery">${t('All photos')} ›</a>` : ''}</div>
@@ -1586,7 +1590,7 @@
           <button class="btn block" id="sgo" style="margin-top:10px" ${older ? 'disabled' : ''}>${t('Confirm and upload')}</button></div>`;
         if (!older) $('#sgo').onclick = async () => {
           $('#sgo').disabled = true; $('#sgo').textContent = t('Uploading…');
-          try { await api.saveSubLog(S.project.id, file, parsed, { file_name: file.name, logs: parsed.logs, summary: sm, procurement: parsed.procurement, long_lead: parsed.long_lead, unlinked: unl.map(i => ({ log: i.log_name, sn: i.sn, description: i.description })) });
+          try { await api.saveSubLog(S.project.id, file, parsed, { file_name: file.name, logs: parsed.logs, summary: sm, procurement: parsed.procurement, long_lead: parsed.long_lead, qa: parsed.qa, unlinked: unl.map(i => ({ log: i.log_name, sn: i.sn, description: i.description })) });
             toast(t('Submittal log uploaded')); E.st = 'attention'; quiet(renderEngineering); }
           catch (err) { toast(err.message, true); $('#sgo').disabled = false; $('#sgo').textContent = t('Confirm and upload'); }
         };
@@ -2283,12 +2287,61 @@ Document Controller – MABANI`;
     $$('[data-r]').forEach(el => el.onclick = () => { location.hash = '#/overview?id=' + el.dataset.r; });
   }
 
+  // ------------------------------------------------------------ QA/QC (reads Roma's submittal log: WIR, MIR, NCR, SOR)
+  async function renderQAQC() {
+    if (!can('submittal_upload') && !can('view_status') && !isAdmin()) return renderOverview();
+    shell('QA/QC', `<div class="empty">${t('Loading…')}</div>`);
+    const pid = S.project.id;
+    const [up, items] = await Promise.all([api.subLatest(pid).catch(() => null), api.subItems(pid).catch(() => [])]);
+    if (!up) { shell('QA/QC', `<div class="empty">${t('Waiting for the first submittal log upload by document control.')}</div>`); return; }
+    const Q = S.memo.qa = S.memo.qa || { v: 'wir', f: 'all' };
+    const qa = up.data?.qa || {}, asAt = up.log_date;
+    const insp = n => items.filter(i => i.log_name === n).sort((a, b) => a.sn - b.sn);
+    const W = insp('WIR Log'), M = insp('MIR Log'), N = qa.ncr || null, R = qa.sor || null;
+    const SL = { A: ['A – Approved', 'qs-ok'], B: ['B – Approved as noted', 'qs-ok'], C: ['C – Revise & resubmit', 'qs-warn'], D: ['D – Rejected', 'qs-bad'], UR: ['Under review', 'qs-rev'], NS: ['Not submitted', 'qs-ns'] };
+    const iSum = L => ({ total: L.length, ok: L.filter(i => ['A', 'B'].includes(i.status)).length, ur: L.filter(i => i.status === 'UR').length, cd: L.filter(i => ['C', 'D'].includes(i.status)).length });
+    const rSum = L => L ? { total: L.length, open: L.filter(x => x.open).length, closed: L.filter(x => !x.open).length, over: L.filter(x => x.open && x.target && x.target < (asAt || today())).length } : null;
+    const card = (k, title, body) => `<div class="card ${Q.v === k ? 'on' : ''}" data-qv="${k}"><div class="ov-h" style="margin:0">${t(title)}</div>${body}</div>`;
+    const kk = pairs => `<div class="qa-k">${pairs.filter(Boolean).map(([l, v, cls]) => `<span>${t(l)}</span><b class="${cls || ''}">${ltr(String(v))}</b>`).join('')}</div>`;
+    const iCard = (k, title, L) => { const x = iSum(L); return card(k, title, kk([['Total', x.total], ['Approved (A+B)', x.ok, 'good'], ['Under review', x.ur], x.cd ? ['Revise / rejected', x.cd, 'bad'] : null])); };
+    const rCard = (k, title, L) => { const x = rSum(L); return card(k, title, x ? kk([['Total', x.total], ['Open', x.open, x.open ? 'bad' : ''], ['Closed', x.closed, 'good'], x.over ? ['Open past target', x.over, 'bad'] : null]) : `<div class="small muted" style="margin-top:4px">${t('No sheet in the log yet')}</div>`); };
+    const lastRev = i => (i.revisions || []).slice(-1)[0] || {};
+    const iRow = (i, wir) => { const s0 = SL[i.status] || [i.status, 'qs-ns'], e = i.extra || {}, r0 = (i.revisions || [])[0] || {}, rl = lastRev(i);
+      const meta = wir ? [e.category, e.detail].filter(Boolean).join(' · ') : [e.detail, e.supplier].filter(Boolean).join(' · ');
+      return `<div class="qa-row"><div class="top"><div class="d"><div class="ref">${esc(i.ref || '#' + i.sn)}</div><div>${esc(i.description)}</div></div><span class="qs ${s0[1]}">${t(s0[0])}</span></div>
+        <div class="meta">${meta ? esc(meta) + ' · ' : ''}${r0.submitted ? t('Submitted {d}', { d: fmt(r0.submitted) }) : ''}${e.planned_approval ? ' · ' + t('Inspection {d}', { d: fmt(e.planned_approval) }) : ''}${rl.returned ? ' · ' + t('Returned {d}', { d: fmt(rl.returned) }) : ''}${(i.revisions || []).length > 1 ? ' · Rev.' + String((i.revisions || []).length - 1).padStart(2, '0') : ''}</div>
+        ${e.remarks ? `<div class="meta">${esc(e.remarks)}</div>` : ''}</div>`; };
+    const rRow = x => { const over = x.open && x.target && x.target < (asAt || today());
+      return `<div class="qa-row"><div class="top"><div class="d"><div class="ref">${esc(x.ref || '#' + x.sn)}</div><div>${esc(x.description)}</div></div><span class="qs ${x.open ? (over ? 'qs-bad' : 'qs-warn') : 'qs-ok'}">${t(x.open ? (over ? 'Open – past target' : 'Open') : 'Closed')}</span></div>
+        <div class="meta">${[x.discipline, x.location, x.by].filter(Boolean).map(esc).join(' · ')}${x.issued ? ' · ' + t('Issued {d}', { d: fmt(x.issued) }) : ''}${x.target ? ' · ' + t('Target {d}', { d: fmt(x.target) }) : ''}${x.closed_on ? ' · ' + t('Closed {d}', { d: fmt(x.closed_on) }) : ''}</div>
+        ${x.remarks ? `<div class="meta">${esc(x.remarks)}</div>` : ''}</div>`; };
+    const FI = { wir: [['all', 'All'], ['ok', 'Approved'], ['ur', 'Under review'], ['cd', 'Revise / rejected']], ncr: [['all', 'All'], ['open', 'Open'], ['closed', 'Closed']] };
+    FI.mir = FI.wir; FI.sor = FI.ncr;
+    const fI = i => Q.f === 'all' || (Q.f === 'ok' && ['A', 'B'].includes(i.status)) || (Q.f === 'ur' && i.status === 'UR') || (Q.f === 'cd' && ['C', 'D'].includes(i.status));
+    const fR = x => Q.f === 'all' || (Q.f === 'open' && x.open) || (Q.f === 'closed' && !x.open);
+    const NAME = { wir: 'Work Inspection Requests (WIR)', mir: 'Material Inspection Requests (MIR)', ncr: 'Non-Conformance Reports (NCR)', sor: 'Site Observation Reports (SOR)' };
+    let list;
+    if (Q.v === 'wir' || Q.v === 'mir') { const L = (Q.v === 'wir' ? W : M).filter(fI); list = L.length ? L.map(i => iRow(i, Q.v === 'wir')).join('') : `<div class="small muted">${t('None in this view.')}</div>`; }
+    else { const L = Q.v === 'ncr' ? N : R;
+      list = L ? (L.filter(fR).length ? L.filter(fR).sort((a, b) => (b.open - a.open) || a.sn - b.sn).map(rRow).join('') : `<div class="small muted">${t('None in this view.')}</div>`)
+        : `<div class="small">${t('Roma’s log has no {s} sheet yet. When she adds a sheet named “{n}” (columns: S/N, Ref. No., Description, Date Issued, Target Date, Status Open / Closed, Date Closed, Remarks), it shows here after her next log upload.', { s: Q.v.toUpperCase(), n: Q.v === 'ncr' ? 'NCR Log' : 'SOR Log' })}</div>`; }
+    shell('QA/QC', `
+      <div class="small muted" style="margin:-2px 2px 10px">${t('From the submittal log as at {d} (document control).', { d: fmt(asAt) })}</div>
+      <div class="qa-grid">${iCard('wir', 'WIR', W)}${iCard('mir', 'MIR', M)}${rCard('ncr', 'NCR', N)}${rCard('sor', 'SOR', R)}</div>
+      <div class="card"><div class="ov-h">${t(NAME[Q.v])}</div>
+        <div class="chips" style="margin-bottom:6px">${FI[Q.v].map(([k, l]) => `<button class="chip ${Q.f === k ? 'on' : ''}" data-qf="${k}">${t(l)}</button>`).join('')}</div>
+        ${list}</div>`);
+    $$('[data-qv]').forEach(b => b.onclick = () => { if (Q.v !== b.dataset.qv) { Q.v = b.dataset.qv; Q.f = 'all'; } renderQAQC(); });
+    $$('[data-qf]').forEach(b => b.onclick = () => { Q.f = b.dataset.qf; renderQAQC(); });
+  }
+
   // ------------------------------------------------------------ PROJECT (general information, everyone)
   async function renderProject() {
     shell('Project', `<div class="empty">${t('Loading…')}</div>`);
     const p = S.project, inf = p.info || {};
     const seeAmt = can('view_commercial') || can('payments');
-    const [terms, team] = await Promise.all([seeAmt ? api.terms(p.id).catch(() => null) : null, api.team(p.id).catch(() => [])]);
+    const [terms, team, fin] = await Promise.all([seeAmt ? api.terms(p.id).catch(() => null) : null, api.team(p.id).catch(() => []), api.financeLatest(p.id).catch(() => null)]);
+    const vo = fin?.summary || null, csum = terms?.contract_sum ?? null;
     const tel = n => 'tel:' + String(n || '').replace(/[^\d+]/g, '');
     let dayTxt = '', pc = 0;
     if (p.commencement && p.completion) {
@@ -2310,6 +2363,12 @@ Document Controller – MABANI`;
         <div class="kd small muted"><span>${dayTxt}</span><span>${inf.duration_months ? t('{n} months', { n: inf.duration_months }) : ''}</span></div>
         <div class="kv" style="margin-top:10px"><span>${t('Approved EOT')}</span><b>${t('{n} days', { n: inf.eot_days || 0 })}</b>
           <span>${t('Revised completion')}</span><b>${fmt(revised)}</b>${inf.baseline ? `<span>${t('Baseline')}</span><b>${esc(inf.baseline)}</b>` : ''}</div></div>
+      <div class="card"><div class="ov-h">${t('Variations')}</div>
+        ${vo ? `<div class="kv"><span>${t('Approved variations')}</span><b>${ltr(String(vo.vo_approved_no ?? 0))}${seeAmt ? ` · ${aed(vo.vo_approved_value ?? 0)}` : ''}</b>
+          <span>${t('Pending variations')}</span><b>${ltr(String(vo.vo_pending_no ?? 0))}${seeAmt ? ` · ${aed(vo.vo_pending_value ?? 0)}` : ''}</b>
+          ${seeAmt && csum !== null ? `<span>${t('Revised contract sum')}</span><b>${aed(csum + (vo.vo_approved_value || 0))} <span class="small muted">${t('excl. VAT')}</span></b>` : ''}</div>
+          <div class="small muted" style="margin-top:6px">${t('From the finance update of {d}.', { d: fmt(fin.as_of || String(fin.uploaded_at || '').slice(0, 10)) })}${seeAmt ? ` <a href="#/payments">${t('Variation register')} ›</a>` : ''}</div>`
+        : `<div class="small muted">${t('Shown here after the first finance update (Payments).')}</div>`}</div>
       <div class="card"><div class="ov-h">${t('Contract')}</div><div class="kv">
         ${inf.contract_no ? `<span>${t('Contract No.')}</span><b dir="ltr">${esc(inf.contract_no)}</b>` : ''}
         ${inf.form_of_contract ? `<span>${t('Form of contract')}</span><b>${esc(inf.form_of_contract)}</b>` : ''}
@@ -2937,7 +2996,7 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
 
   // ------------------------------------------------------------ ROUTER / BOOT
   const routes = { '#/home': renderHome, '#/progress': renderProgress, '#/daily': renderDaily, '#/photos': renderPhotos, '#/account': renderAccount,
-    '#/settings': renderSettings, '#/overview': renderOverview, '#/reports': renderReports, '#/compare': renderCompare, '#/engineering': renderEngineering, '#/procurement': renderProcurement, '#/delivery': renderDelivery, '#/project': renderProject, '#/payments': renderPayments, '#/gallery': renderGallery, '#/reportphotos': renderReportPhotos, '#/safety': renderSafety, '#/makereports': renderMakeReports, '#/review': renderReview, '#/activity': renderActivity, '#/issues': renderIssues, '#/issue': renderIssue, '#/registers': renderIssues, '#/authorities': renderAuthorities, '#/admin/import': renderImport, '#/admin/users': renderUsers };
+    '#/settings': renderSettings, '#/overview': renderOverview, '#/reports': renderReports, '#/compare': renderCompare, '#/engineering': renderEngineering, '#/qaqc': renderQAQC, '#/procurement': renderProcurement, '#/delivery': renderDelivery, '#/project': renderProject, '#/payments': renderPayments, '#/gallery': renderGallery, '#/reportphotos': renderReportPhotos, '#/safety': renderSafety, '#/makereports': renderMakeReports, '#/review': renderReview, '#/activity': renderActivity, '#/issues': renderIssues, '#/issue': renderIssue, '#/registers': renderIssues, '#/authorities': renderAuthorities, '#/admin/import': renderImport, '#/admin/users': renderUsers };
   async function route() {
     $$('.sheet-bg').forEach(x => x.remove());
     if (!S.me) return;
