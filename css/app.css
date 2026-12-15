@@ -466,3 +466,15 @@ input[type="date"].input::-webkit-date-and-time-value { text-align: start; }
 .bar2 { height: 6px; border-radius: 3px; background: var(--lteal); overflow: hidden; margin-top: 10px; } .bar2 i { display: block; height: 100%; background: var(--ok); }
 .ovqa { width: 100%; border-collapse: collapse; font-size: 13px; } .ovqa th { font-size: 11px; color: var(--slate); font-weight: 700; padding: 0 4px 6px; text-align: center; border-bottom: 2px solid var(--slate); }
 .ovqa td { padding: 7px 4px; border-bottom: 1px solid var(--line); text-align: center; } .ovqa td:first-child { text-align: start; font-weight: 700; color: var(--slate); } .ovqa tr:last-child td { border-bottom: 0; }
+/* v2.8.2 – "i" help tips and clickable summary boxes */
+.tip { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; border: 1.3px solid var(--teal); color: var(--slate); background: var(--white);
+  font: italic 700 10.5px/1 Georgia, 'Times New Roman', serif; cursor: pointer; flex: none; margin-inline-end: 6px; vertical-align: 1px; user-select: none; }
+.tip:hover, .tip:focus-visible { background: var(--slate); color: #fff; border-color: var(--slate); outline: none; }
+.tip.abs { position: absolute; top: 6px; inset-inline-start: 6px; margin: 0; }
+.has-tip { position: relative; }
+.ek.has-tip, .ovst.has-tip { padding-top: 12px; }
+.tipbox { position: absolute; z-index: 60; background: var(--slate); color: #fff; font-size: 12.5px; line-height: 1.5; padding: 10px 12px; border-radius: 10px; box-shadow: 0 6px 22px rgba(35,48,58,.28); }
+a.ovst { text-decoration: none; display: block; } a.ovst:active { transform: scale(.97); }
+.ovqa tr.go { cursor: pointer; } .ovqa tr.go:active td { background: var(--lteal); }
+.ovqa td:first-child .tip { margin-inline-end: 6px; }
+.tipbox .tipx { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.25); font-weight: 700; }
