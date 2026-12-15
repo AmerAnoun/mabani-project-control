@@ -1795,10 +1795,10 @@
   function procSheet(r, D, back) {
     const dn = D.dns.filter(d => d.procurement_item_id === r.id);
     sheet(`${back ? `<button class="backlink" id="pback">‹ ${t('Back to {n}', { n: esc(back.name) })}</button>` : ''}<h2 style="margin:0 0 4px">${esc(r.material)}</h2><div class="small muted">${esc(r.discipline || '')} · ${esc(t(r.lead_class || ''))} · #${r.sn}</div>
-      <div style="margin:10px 0"><span class="sb ${pst(r)[0]}">${t(pst(r)[1])}</span> ${r.approved ? `<span class="sb ok">${r.apprDate ? t('Material approved {d}', { d: fmt(r.apprDate) }) : t('Material approved')}</span>` : ''}</div>
-      <div class="facts"><div><span>${t('Latest LPO date')}</span><b>${fmt(r.L.po_latest)}</b></div><div><span>${t('Latest delivery')}</span><b>${fmt(r.L.delivery_latest)}</b></div><div><span>${t('Required on site')}</span><b>${fmt(r.L.required_on_site)}</b></div></div>
-      <div class="kv"><span>${t('LPO')}</span><b>${r.po ? fmt(r.po) + (r.lpo ? ' · <span dir="ltr">' + esc(r.lpo.po_number) + '</span>' : '') + (r.poSrc === 'log' ? ' · ' + t('from log') : '') : '–'}</b>
-        <span>${t('First delivery')}</span><b>${r.del ? fmt(r.del) + (r.delSrc === 'log' ? ' · ' + t('from log') : r.delSrc === 'sub' ? ' · ' + t('from the subcontractor') : '') : '–'}</b>
+      <div style="margin:10px 0"><span class="sb ${pst(r)[0]}">${t(pst(r)[1])}</span> ${r.approved ? `<span class="sb ok">${t('Material approved')}${r.apprDate ? ` <span class="ac">${fmt(r.apprDate)}</span>` : ''}</span>` : ''}</div>
+      <div class="facts"><div><span>${t('LPO due by')}</span><b class="pl">${fmt(r.L.po_latest)}</b></div><div><span>${t('Latest delivery')}</span><b class="pl">${fmt(r.L.delivery_latest)}</b></div><div><span>${t('Required on site')}</span><b class="pl">${fmt(r.L.required_on_site)}</b></div></div>
+      <div class="kv"><span>${t('LPO')}</span><b class="${r.po ? 'ac' : ''}">${r.po ? fmt(r.po) + (r.lpo ? ' · <span dir="ltr">' + esc(r.lpo.po_number) + '</span>' : '') + (r.poSrc === 'log' ? ' · ' + t('from log') : '') : '–'}</b>
+        <span>${t('First delivery')}</span><b class="${r.del ? 'ac' : ''}">${r.del ? fmt(r.del) + (r.delSrc === 'log' ? ' · ' + t('from log') : r.delSrc === 'sub' ? ' · ' + t('from the subcontractor') : '') : '–'}</b>
         ${r.L.supplier ? `<span>${t('Supplier')}</span><b>${esc(r.lpo?.supplier || r.L.supplier)}</b>` : ''}
         ${r.L.installation ? `<span>${t('For')}</span><b>${esc(r.L.installation)}</b>` : ''}
         <span>${t('P6 activities')}</span><b dir="ltr" style="font-size:12px">${esc([r.po_activity_id, r.fab_activity_id, r.del_activity_id].filter(Boolean).join(' · ') || '–')}</b>
@@ -1832,7 +1832,7 @@
 
   const supKey = x => String(x || '').toLowerCase().replace(/\b(l\.?l\.?c|sole|co|est|fze|fzc|trading)\b/g, '').replace(/[^a-z0-9\u0600-\u06ff]/g, '');
   const itemRow = (r, inGroup) => `<div class="item" data-r="${r.id}" style="cursor:pointer"><div class="main"><div class="nm">${esc(r.material)}</div>
-      <div class="meta">${inGroup ? '' : esc(t(r.disc || r.discipline || '')) + (r.longLead ? ' · <b>' + t('Long lead') + '</b>' : '') + ' · '}${r.po ? t('LPO {d}', { d: fmt(r.po) }) : r.sc ? (r.L.po_latest ? t('LPO due by {d}', { d: fmt(r.L.po_latest) }) : '') : t('LPO due by {d}', { d: fmt(r.L.po_latest) })}${r.del ? ' · ' + t('delivered {d}', { d: fmt(r.del) }) : r.po ? ' · ' + t('delivery by {d}', { d: fmt(r.sub_expected || r.L.delivery_latest) }) : ''}${!inGroup && r.sc ? ' · ' + t('Subcontract') + ': ' + esc(r.sc.supplier || '') : ''}</div>
+      <div class="meta">${inGroup ? '' : esc(t(r.disc || r.discipline || '')) + (r.longLead ? ' · <b>' + t('Long lead') + '</b>' : '') + ' · '}${r.po ? `<span class="ac">${t('LPO {d}', { d: fmt(r.po) })}</span>` : r.L.po_latest ? `<span class="pl">${t('LPO due by {d}', { d: fmt(r.L.po_latest) })}</span>` : ''}${r.del ? ' · <span class="ac">' + t('delivered {d}', { d: fmt(r.del) }) + '</span>' : r.po ? ' · <span class="pl">' + t('delivery by {d}', { d: fmt(r.sub_expected || r.L.delivery_latest) }) + '</span>' : ''}${!inGroup && r.sc ? ' · ' + t('Subcontract') + ': ' + esc(r.sc.supplier || '') : ''}</div>
       ${r.stale ? `<div class="small" style="color:var(--warn);font-weight:700">${t('No update from the subcontractor for {n} days', { n: r.stale })}</div>` : ''}${S.memo?.proc ? qtyLine(r, S.memo.proc) : ''}</div>
       <div style="text-align:end"><span class="sb ${pst(r)[0]}">${t(pst(r)[1])}</span>${r.mism.length ? `<div class="small" style="color:var(--warn);font-weight:700">${t('Differs from log')}</div>` : ''}</div></div>`;
   const grpKey = (l, D) => { const sc = isSC(l) ? l : D.lpos.find(x => x.id === l.parent_id && isSC(x)); return sc ? 'sc' + sc.id : 's' + supKey(l.supplier); };
@@ -1916,14 +1916,14 @@
       boq: r.boq_qty ?? null, bu: r.boq_unit || '', mixed: ou.length > 1 || du.length > 1 };
   }
   const qtyLine = (r, D) => { const q = qtyOf(r, D); if (q.ord == null && q.del == null && q.boq == null) return '';
-    return `<div class="small qline">${q.boq != null ? `${t('BOQ')} <b>${fq(q.boq, q.bu)}</b> · ` : ''}${t('Ordered')} <b>${fq(q.ord, q.ou)}</b> · ${t('Delivered')} <b>${fq(q.del, q.du)}</b></div>`; };
+    return `<div class="small qline">${q.boq != null ? `${t('BOQ')} <b class="pl">${fq(q.boq, q.bu)}</b> · ` : ''}${t('Ordered')} <b class="ac">${fq(q.ord, q.ou)}</b> · ${t('Delivered')} <b class="ac">${fq(q.del, q.du)}</b></div>`; };
   // quantities block of an item: BOQ (waiting for the BOQ section), ordered, delivered, balances
   function qtyBlock(r, D) {
     const q = qtyOf(r, D), same = (a, b) => !a || !b || a === b;
     const bal = (a, b, ua, ub) => a != null && b != null && same(ua, ub) ? fq(a - b, ua || ub) : '–';
-    return `<div class="qgrid"><div><span>${t('BOQ quantity')}</span><b>${q.boq != null ? fq(q.boq, q.bu) : `<i class="muted">${t('Awaiting BOQ')}</i>`}</b></div>
-      <div><span>${t('Ordered')}</span><b>${fq(q.ord, q.ou)}</b>${q.ol.length && !q.ordAll ? `<em>${t('{a} of {n} LPOs have a quantity', { a: q.ol.filter(x => x.q?.q != null).length, n: q.ol.length })}</em>` : ''}</div>
-      <div><span>${t('Delivered')}</span><b>${fq(q.del, q.du)}</b>${q.dl.length && !q.delAll ? `<em>${t('{a} of {n} DNs have a quantity', { a: q.dl.filter(d => d.qty != null).length, n: q.dl.length })}</em>` : ''}</div>
+    return `<div class="qgrid"><div><span>${t('BOQ quantity')}</span><b class="pl">${q.boq != null ? fq(q.boq, q.bu) : `<i class="muted">${t('Awaiting BOQ')}</i>`}</b></div>
+      <div><span>${t('Ordered')}</span><b class="ac">${fq(q.ord, q.ou)}</b>${q.ol.length && !q.ordAll ? `<em>${t('{a} of {n} LPOs have a quantity', { a: q.ol.filter(x => x.q?.q != null).length, n: q.ol.length })}</em>` : ''}</div>
+      <div><span>${t('Delivered')}</span><b class="ac">${fq(q.del, q.du)}</b>${q.dl.length && !q.delAll ? `<em>${t('{a} of {n} DNs have a quantity', { a: q.dl.filter(d => d.qty != null).length, n: q.dl.length })}</em>` : ''}</div>
       <div><span>${t('Left to order')}</span><b>${bal(q.boq, q.ord, q.bu, q.ou)}</b></div><div><span>${t('Left to deliver')}</span><b>${bal(q.ord, q.del, q.ou, q.du)}</b></div></div>
       ${q.mixed ? `<div class="warnline">${t('Different units are used for this item – totals may not add up. Check the units.')}</div>` : ''}`;
   }
@@ -1933,9 +1933,9 @@
     const sub = r.subs?.[0];
     const st = [r.material, '#' + r.sn, r.disc, r.discipline, sub?.ref, ...ids, ...q.ol.map(x => x.l.po_number), ...q.dl.map(d => 'DN ' + (d.dn_number || '')), t(pst(r)[1])].filter(Boolean).join(' ').toLowerCase();
     return `<div class="pib" data-s="${esc(st)}"><div class="pib-h" data-r="${r.id}"><div style="flex:1;min-width:0"><div class="nm">${esc(r.material)}</div>
-        <div class="meta">#${r.sn} · ${esc(t(r.disc || r.discipline || ''))}${sub?.ref ? ` · <span dir="ltr">${esc(sub.ref)}</span> ${badge(sub.status)}` : ''}${r.apprDate ? ' · ' + t('approved {d}', { d: fmt(r.apprDate) }) : ''}${!r.po && r.L.po_latest ? ' · ' + t('LPO due by {d}', { d: fmt(r.L.po_latest) }) : ''}${ids.length ? `<br><span dir="ltr" class="ids">${esc(ids.join(' · '))}</span>` : ''}</div></div>
+        <div class="meta">#${r.sn} · ${esc(t(r.disc || r.discipline || ''))}${sub?.ref ? ` · <span dir="ltr">${esc(sub.ref)}</span> ${badge(sub.status)}` : ''}${r.apprDate ? ' · <span class="ac">' + t('approved {d}', { d: fmt(r.apprDate) }) + '</span>' : ''}${!r.po && r.L.po_latest ? ' · <span class="pl">' + t('LPO due by {d}', { d: fmt(r.L.po_latest) }) + '</span>' : ''}${ids.length ? `<br><span dir="ltr" class="ids">${esc(ids.join(' · '))}</span>` : ''}</div></div>
         <span class="sb ${pst(r)[0]}">${t(pst(r)[1])}</span></div>
-      <div class="pib-q"><span>${t('BOQ')} <b>${q.boq != null ? fq(q.boq, q.bu) : '–'}</b></span><span>${t('Ordered')} <b>${fq(q.ord, q.ou)}</b></span><span>${t('Delivered')} <b>${fq(q.del, q.du)}</b></span></div>
+      <div class="pib-q"><span>${t('BOQ')} <b class="pl">${q.boq != null ? fq(q.boq, q.bu) : '–'}</b></span><span>${t('Ordered')} <b class="ac">${fq(q.ord, q.ou)}</b></span><span>${t('Delivered')} <b class="ac">${fq(q.del, q.du)}</b></span></div>
       <div class="pib-d">${q.ol.length ? q.ol.map(({ l, q: x }) => `<button class="dchip" data-view="lpos|${esc(l.file_path)}|LPO ${esc(l.po_number)}"><b>LPO</b> <span dir="ltr">${esc(l.po_number)}</span> · ${fmt(l.po_date)}${x?.q != null ? ' · ' + fq(x.q, x.u) : ''}</button>`).join('')
         : r.po_source === 'subcontractor' ? `<span class="dchip off"><b>${t('Order')}</b> ${fmt(r.po_date)}${r.po_number ? ' · <span dir="ltr">' + esc(r.po_number) + '</span>' : ''} · ${t('reported')}</span>` : `<span class="dchip off">${t('No LPO yet')}</span>`}
         ${q.dl.length ? q.dl.sort((a, b) => a.received_date < b.received_date ? -1 : 1).map(d => `<button class="dchip dn" data-view="delivery-notes|${esc(d.file_path)}|DN ${esc(d.dn_number || '')}"><b>DN</b> <span dir="ltr">${esc(d.dn_number || '–')}</span> · ${fmt(d.received_date)}${d.qty != null ? ' · ' + fq(d.qty, d.unit) : ''}</button>`).join('')
@@ -2253,15 +2253,15 @@ Document Controller – MABANI`;
       ${!D.up ? `<div class="warnline" style="margin-bottom:10px">${t('Planned LPO and delivery dates come from the submittal log – waiting for the first upload by document control.')}</div>` : ''}
       ${(() => { const n = R.length, ord = R.filter(r => r.po || r.del).length, dl = R.filter(r => r.del).length, scs = R.filter(r => r.sc), ll = R.filter(r => r.longLead), llo = ll.filter(r => r.po || r.del).length, pct = x => n ? Math.round(x / n * 100) + '%' : '–';
         return `<div class="card" style="margin-bottom:10px"><div class="ov-h">${t('Totals to date')}</div>
-          <div class="kv"><span>${t('Ordered')}</span><b>${t('{a} of {n} items', { a: ord, n })} · ${pct(ord)}</b>
-          <span>${t('Delivered')}</span><b>${t('{a} of {n} items', { a: dl, n })} · ${pct(dl)}</b>
+          <div class="kv"><span>${t('Ordered')}</span><b class="ac">${t('{a} of {n} items', { a: ord, n })} · ${pct(ord)}</b>
+          <span>${t('Delivered')}</span><b class="ac">${t('{a} of {n} items', { a: dl, n })} · ${pct(dl)}</b>
           <span>${t('Not ordered yet')}</span><b>${n - ord}</b>
-          ${ll.length ? `<span>${t('Long lead ordered')}</span><b>${t('{a} of {n} items', { a: llo, n: ll.length })}</b>` : ''}
-          ${scs.length ? `<span>${t('Under subcontracts / suppliers')}</span><b>${t('{a} item(s) · {b} awaiting the subcontractor’s order', { a: scs.length, b: scs.filter(r => r.state === 'sub').length })}</b>` : ''}
+          ${ll.length ? `<span>${t('Long lead ordered')}</span><b><span class="ac">${t('{a} of {n} items', { a: llo, n: ll.length })}</span></b>` : ''}
+          ${scs.length ? `<span>${t('Under subcontracts / suppliers')}</span><b>${t('{a} item(s) · {b} awaiting the subcontractor’s order', { a: scs.length, b: scs.filter(r => r.state === 'sub').length })}${scs.some(r => r.po || r.del) ? ' · <span class="ac">' + t('{n} ordered / delivered', { n: scs.filter(r => r.po || r.del).length }) + '</span>' : ''}</b>` : ''}
           <span>${t('LPOs uploaded')}</span><b>${D.lpos.filter(l => !isSC(l)).length}</b>
           <span>${t('Subcontracts / supplier agreements uploaded')}</span><b>${D.lpos.filter(l => isSC(l)).length}</b>
           <span>${t('Delivery notes uploaded')}</span><b>${D.dns.length}</b></div>
-          ${D.up ? `<div class="small muted" style="margin-top:8px">${t('Planned dates from the submittal log of {d}', { d: fmt(D.up.log_date) })}</div>` : ''}</div>`; })()}
+</div>`; })()}
       <div class="seg2" style="display:flex;gap:6px;margin:4px 0 12px"><button class="chip ${V === 'items' ? 'on' : ''}" data-v="items" style="flex:1">${t('Items')} <span class="n">${R.length}</span></button><button class="chip ${V === 'docs' ? 'on' : ''}" data-v="docs" style="flex:1">${t('Suppliers & subcontracts')} <span class="n">${nDocs}</span></button></div>
       ${V === 'items' ? `
       <div class="ekpi">${kpi('all', 'Items', R.length)}${kpi('podue', 'Due for LPO', c('podue'), 'warn')}${kpi('polate', 'LPO overdue', c('polate'), 'bad')}${kpi('po', 'Ordered – not delivered', c('po') + c('dlate'), 'rev')}${kpi('dlate', 'Delivery late', c('dlate'), 'bad')}${kpi('delivered', 'Delivered', c('delivered'), 'ok')}</div>

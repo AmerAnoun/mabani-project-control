@@ -847,6 +847,8 @@
     'A new version is ready – it opens the next time you start the app.': 'نسخة جديدة جاهزة – ستفتح عند تشغيل التطبيق في المرة القادمة.',
     'Date': 'التاريخ',
     'Filters': 'الفلاتر',
+    'LPO due by': 'أمر الشراء مطلوب بحلول',
+    '{n} ordered / delivered': '{n} تم طلبها / تسليمها',
     'Scan document': 'مسح المستند ضوئيًا',
     'Scan delivery note': 'مسح إشعار التسليم',
     'Preparing the scanner…': 'جارٍ تجهيز الماسح…',
