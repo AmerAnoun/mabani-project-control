@@ -358,6 +358,31 @@
     else if (e.target.closest && e.target.closest('[data-fclose]')) document.body.classList.remove('fopen'); });
   addEventListener('hashchange', () => document.body.classList.remove('fopen'));
   let fRaf = 0; new MutationObserver(() => { if (fRaf || !$('main .fbar')) return; fRaf = requestAnimationFrame(() => { fRaf = 0; fillFsum(); }); }).observe(document.getElementById('app') || document.body, { childList: true, subtree: true });
+  // discipline (2.8.13): Civil · Architectural · Mechanical · Electrical · Plumbing · Low Current (kept separate on P241) · MEP – general · General
+  const DISCS = ['Civil', 'Architectural', 'Mechanical', 'Electrical', 'Plumbing', 'Low Current', 'MEP – general', 'General'];
+  const discKw = x => { x = (x || '').toLowerCase();
+    if (/low current|cctv|access control|public address|\bpa system|telephone|data network|\bbms\b|structured cabling/.test(x)) return 'Low Current';
+    if (/fire fight|sprinkler|fire hose|fm.?200|hvac|duct|grille|diffuser|chiller|\bahu|\bfcu|\bvrf|damper|exhaust|ventilat|refrigerant|air outlet|split unit|fan\b|fans\b/.test(x)) return 'Mechanical';
+    if (/sanitary|taps?\b|plumbing|drainage|drain\b|water|pump|tank|heater|manhole|gully|soil pipe|ppr|upvc|hdpe|valve/.test(x)) return 'Plumbing';
+    if (/fire alarm|hassantuk|electric|light|wiring|cable|switch|socket|\bdb\b|panel|conduit|trunking|earthing|lightning|generator|transformer|busbar|smdb|mdb/.test(x)) return 'Electrical';
+    if (/pil(e|ing)|reinforc|steel bar|rebar|concrete|ready.?mix|waterproof|membrane|formwork|excavat|backfill|structur|coupler|post.?tension|interlock|paving|kerb|asphalt|blockwork|block\b/.test(x)) return 'Civil';
+    if (/marble|stone|tile|travertine|paint|terrazzo|granite|carpet|alumin|window|glaz|door|cladding|ceiling|gypsum|joinery|ironmongery|plaster|screed|skirting|railing|mosaic|calligraph|dome|wood/.test(x)) return 'Architectural';
+    return null; };
+  const discMap = d => { d = (d || '').toUpperCase().trim(); return !d ? null : /LOW CURRENT/.test(d) ? 'Low Current' : /^(CIVIL|STRUCTURAL)/.test(d) ? 'Civil' : /ARCHITECT/.test(d) ? 'Architectural'
+    : /HVAC|MECHANICAL/.test(d) ? 'Mechanical' : /^ELECTRICAL$/.test(d) ? 'Electrical' : /^PLUMBING$/.test(d) ? 'Plumbing' : null; };
+  // a submittal: its section in Roma's log, else its category, else words in the description; MIR takes its material's discipline
+  const subDisc = (i, byRef) => { const x = i.extra || {};
+    if (i.log_name === 'MIR Log' && byRef && byRef[x.category]) return byRef[x.category];
+    const s = discMap(x.section) || discMap(x.category); if (s) return s;
+    const k = discKw(i.description); if (k) return k;
+    return /MEP|ELECTRICAL & PLUMBING|FF & FA/i.test((x.category || '') + ' ' + (x.section || '')) ? 'MEP – general' : 'General'; };
+  // a procurement item: Civil / Architectural / Low Current as in the log; MEP split by its material approval, else by the material name
+  const procDisc = r => { const d = discMap(r.discipline); if (d) return d;
+    if (/MEP|MECH|ELEC|PLUMB/i.test(r.discipline || '')) { const s = [r.matSec, ...(r.subs || []).map(x => x.extra?.section)].map(discMap).find(v => ['Mechanical', 'Electrical', 'Plumbing', 'Low Current'].includes(v));
+      return s || (k => ['Mechanical', 'Electrical', 'Plumbing', 'Low Current'].includes(k) ? k : null)(discKw(r.material)) || 'MEP – general'; }
+    return discKw(r.material) || 'General'; };
+  const discRow = (cur, list, attr) => { const have = DISCS.filter(d => list.some(x => x === d)); if (have.length < 2) return '';
+    return `<div class="chips" style="margin-bottom:6px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Discipline:')}</span><button class="chip ${isOn(cur, '') ? 'on' : ''}" data-${attr}="">${t('All')}</button>${have.map(d => `<button class="chip ${isOn(cur, d) ? 'on' : ''}" data-${attr}="${d}">${t(d)}<span class="n">${list.filter(x => x === d).length}</span></button>`).join('')}</div>`; };
   const anyOf = (v, test) => { const a = arr(v); return !a.length || a.some(test); };
   // ------------------------------------------------------------ "i" help tips (tap the small i for a short explanation)
   const TIPS = {
@@ -1568,6 +1593,7 @@
     if (qst) { E.st = qst; E.log = ''; E.q = ''; history.replaceState(null, '', '#/engineering'); }
     const asAt = up?.log_date || today();
     const all = items.map(i => ({ ...i, kind: i.extra?.kind || 'submittal' }));
+    { const byRef = {}; all.forEach(i => { if (i.ref && i.log_name !== 'MIR Log') { const d = subDisc(i); if (d !== 'General') byRef[i.ref] = d; } }); all.forEach(i => i.disc = subDisc(i, byRef)); }
     const sum = up ? SubLog.summary(all, asAt) : null;   // worked out from the rows (the copy saved at upload counted some items twice)
     const short = n => n.replace(' Submittal Log', '').replace(' Log', '');
     const p6Sub = i => (S.memo.p6done || {})[i.sub_activity_id];   // P6 shows the submission complete: it is submitted, whatever the log says
@@ -1593,7 +1619,7 @@
     const stMatch = (i, k) => k === 'attention' ? (od(i) || ['C', 'D', 'UR'].includes(i.status)) : k === 'overdue' ? od(i) : k === 'late' ? !!wc(i)?.late : k === 'AB' ? ['A', 'B', 'NR'].includes(i.status) : i.status === k;
     const kpiSel = arr(E.st).some(k => kpiKeys.includes(k));
     const engEv = (i, k, w) => k === 'sub' ? revIn(i, w, r => inWin(r.submitted, w)) : k === 'appr' ? revIn(i, w, r => inWin(r.returned, w) && ['A', 'B'].includes(r.code)) : k === 'cd' ? revIn(i, w, r => inWin(r.returned, w) && ['C', 'D'].includes(r.code)) : false;
-    const filt = all.filter(i => (!kpiSel || i.kind !== 'inspection') && anyOf(E.log, l => i.log_name === l) && anyOf(E.st, k => stMatch(i, k)) && evPass(E, (k, w) => engEv(i, k, w))
+    const filt = all.filter(i => (!kpiSel || i.kind !== 'inspection') && anyOf(E.log, l => i.log_name === l) && anyOf(E.dc, d => i.disc === d) && anyOf(E.st, k => stMatch(i, k)) && evPass(E, (k, w) => engEv(i, k, w))
       && (!E.q || (i.description + ' ' + (i.ref || '')).toLowerCase().includes(E.q.toLowerCase())));
     const logs = [...new Set(all.map(i => i.log_name))];
     const ETIP = { all: 'eng_total', AB: 'eng_ab', UR: 'eng_ur', C: 'eng_c', D: 'eng_d', overdue: 'eng_overdue' };
@@ -1613,6 +1639,7 @@
         ${lateW.length && (can('submittal_upload') || isAdmin()) ? `<button class="btn block" id="remall" style="margin:4px 0 10px">${t('Remind the consultant ({n} late)', { n: lateW.length })}</button>` : ''}
         ${fPanel(`        <div class="chips" style="margin-bottom:6px"><button class="chip ${isOn(E.st, 'all') ? 'on' : ''}" data-k="all">${t('All')}</button><button class="chip ${isOn(E.st, 'attention') ? 'on' : ''}" data-k="attention">${t('Needs attention')}</button>${lateW.length ? `<button class="chip ${isOn(E.st, 'late') ? 'on' : ''}" data-k="late">${t('Late with consultant')}<span class="n">${lateW.length}</span></button>` : ''}</div>
         <div class="chips" style="margin-bottom:6px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Log:')}</span><button class="chip ${isOn(E.log, '') ? 'on' : ''}" data-l="">${t('All logs')}</button>${logs.map(l => `<button class="chip ${isOn(E.log, l) ? 'on' : ''}" data-l="${esc(l)}">${esc(t(short(l)))}<span class="n">${all.filter(i => i.log_name === l).length}</span></button>`).join('')}</div>
+        ${discRow(E.dc, all.map(i => i.disc), 'edc')}
         ${whenRow(E, [['sub', 'Submitted'], ['appr', 'Approved'], ['cd', 'Returned C / D']], 'e')}`, filt.length)}
         <input class="input" id="eq" placeholder="${t('Search description or reference')}" value="${esc(E.q)}" style="margin-bottom:10px">
         ${kpiSel && filt.length ? (() => { const u = new Set(filt.map(i => i.log_name + '|' + (i.ref || '#' + i.sn))).size; return u !== filt.length ? `<p class="small muted" style="margin:0 2px 8px">${t('{s} submittals · {r} log rows – rows with the same reference are one submittal (e.g. several drawings in one submission).', { s: u, r: filt.length })}</p>` : ''; })() : ''}
@@ -1627,6 +1654,7 @@
     $$('[data-k]').forEach(b => b.onclick = () => { E.st = msel(E.st, b.dataset.k, 'attention'); soft(renderEngineering); });
     bindWhen(E, 'e', () => soft(renderEngineering));
     $$('[data-l]').forEach(b => b.onclick = () => { E.log = msel(E.log, b.dataset.l); soft(renderEngineering); });
+    $$('[data-edc]').forEach(b => b.onclick = () => { E.dc = msel(E.dc, b.dataset.edc); soft(renderEngineering); });
     if ($('#remall')) $('#remall').onclick = () => remindConsultant(lateW, wc);
     if ($('#eq')) $('#eq').oninput = e => { E.q = e.target.value; clearTimeout(E.tq); E.tq = setTimeout(() => { soft(renderEngineering).then(() => { const q = $('#eq'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }); }, 350); };
     $$('[data-i]').forEach(el => el.onclick = () => { const i = all.find(x => String(x.id) === el.dataset.i), x = i.extra || {};
@@ -1701,6 +1729,7 @@
     const logRow = i => logById[pk(i)] || log[i.sn] || {};   // by the log's P6 IDs, else by row number
     const ll = new Set((up?.data?.long_lead || []).map(r => SubLog.norm(r.material)));
     const appStatus = {}; subs.forEach(s => { if (s.app_activity_id && ['A', 'B', 'NR'].includes(s.status)) appStatus[s.app_activity_id] = s.status; });
+    const nmK = x => (x || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(), matSec = {}; subs.forEach(s => { if (s.log_name === 'Material Submittal Log' && s.extra?.section) matSec[nmK(s.description)] = s.extra.section; });
     const subByApp = {}; subs.forEach(s => { if (s.app_activity_id) (subByApp[s.app_activity_id] = subByApp[s.app_activity_id] || []).push(s); });
     const firstDn = {}; dns.forEach(d => { if (d.procurement_item_id && (!firstDn[d.procurement_item_id] || d.received_date < firstDn[d.procurement_item_id])) firstDn[d.procurement_item_id] = d.received_date; });
     const now = today();
@@ -1719,7 +1748,7 @@
       const mism = [];
       if (i.po_date && L.actual_po && i.po_date !== L.actual_po) mism.push(t('PO date: app {a}, log {b}', { a: fmt(i.po_date), b: fmt(L.actual_po) }));
       if (firstDn[i.id] && L.actual_delivery && firstDn[i.id] !== L.actual_delivery) mism.push(t('First delivery: app {a}, log {b}', { a: fmt(firstDn[i.id]), b: fmt(L.actual_delivery) }));
-      return { ...i, L, approved, apprDate, appIds, po, poSrc, del, delSrc, state, mism, longLead: /long/i.test(i.lead_class || '') || ll.has(SubLog.norm(i.material)), sc, stale: staleDays >= 14 ? staleDays : 0, lpos: lpos.filter(l => !isSC(l) && ((l.item_ids || []).includes(i.id) || l.id === i.lpo_id)).sort((a, b) => a.po_date < b.po_date ? -1 : 1), lpo: lpos.find(l => l.id === i.lpo_id), subs: appIds.flatMap(a => subByApp[a] || []) };
+      return { ...i, L, approved, apprDate, appIds, po, poSrc, del, delSrc, state, mism, longLead: /long/i.test(i.lead_class || '') || ll.has(SubLog.norm(i.material)), sc, stale: staleDays >= 14 ? staleDays : 0, lpos: lpos.filter(l => !isSC(l) && ((l.item_ids || []).includes(i.id) || l.id === i.lpo_id)).sort((a, b) => a.po_date < b.po_date ? -1 : 1), lpo: lpos.find(l => l.id === i.lpo_id), subs: appIds.flatMap(a => subByApp[a] || []), matSec: matSec[nmK(i.material)] || null };
     });
     return { rows, lpos, dns, up };
   }
@@ -1764,7 +1793,7 @@
 
   const supKey = x => String(x || '').toLowerCase().replace(/\b(l\.?l\.?c|sole|co|est|fze|fzc|trading)\b/g, '').replace(/[^a-z0-9\u0600-\u06ff]/g, '');
   const itemRow = (r, inGroup) => `<div class="item" data-r="${r.id}" style="cursor:pointer"><div class="main"><div class="nm">${esc(r.material)}</div>
-      <div class="meta">${inGroup ? '' : esc(r.discipline || '') + (r.longLead ? ' · <b>' + t('Long lead') + '</b>' : '') + ' · '}${r.po ? t('LPO {d}', { d: fmt(r.po) }) : r.sc ? (r.L.po_latest ? t('needed by {d}', { d: fmt(r.L.po_latest) }) : '') : t('latest LPO {d}', { d: fmt(r.L.po_latest) })}${r.del ? ' · ' + t('delivered {d}', { d: fmt(r.del) }) : r.po ? ' · ' + t('delivery by {d}', { d: fmt(r.sub_expected || r.L.delivery_latest) }) : ''}${!inGroup && r.sc ? ' · ' + t('Subcontract') + ': ' + esc(r.sc.supplier || '') : ''}</div>
+      <div class="meta">${inGroup ? '' : esc(t(r.disc || r.discipline || '')) + (r.longLead ? ' · <b>' + t('Long lead') + '</b>' : '') + ' · '}${r.po ? t('LPO {d}', { d: fmt(r.po) }) : r.sc ? (r.L.po_latest ? t('needed by {d}', { d: fmt(r.L.po_latest) }) : '') : t('latest LPO {d}', { d: fmt(r.L.po_latest) })}${r.del ? ' · ' + t('delivered {d}', { d: fmt(r.del) }) : r.po ? ' · ' + t('delivery by {d}', { d: fmt(r.sub_expected || r.L.delivery_latest) }) : ''}${!inGroup && r.sc ? ' · ' + t('Subcontract') + ': ' + esc(r.sc.supplier || '') : ''}</div>
       ${r.stale ? `<div class="small" style="color:var(--warn);font-weight:700">${t('No update from the subcontractor for {n} days', { n: r.stale })}</div>` : ''}</div>
       <div style="text-align:end"><span class="sb ${pst(r)[0]}">${t(pst(r)[1])}</span>${r.mism.length ? `<div class="small" style="color:var(--warn);font-weight:700">${t('Differs from log')}</div>` : ''}</div></div>`;
   const grpKey = (l, D) => { const sc = isSC(l) ? l : D.lpos.find(x => x.id === l.parent_id && isSC(x)); return sc ? 'sc' + sc.id : 's' + supKey(l.supplier); };
@@ -1793,7 +1822,7 @@
   function sortedItems(list, mode) {
     const sec = (label, rows, cls = '') => `<div class="lsec ${cls}"><span>${esc(label)}</span><b>${rows.length}</b></div>${rows.map(r => itemRow(r)).join('')}`;
     if (mode === 'az') return list.slice().sort((a, b) => a.material.localeCompare(b.material)).map(r => itemRow(r)).join('');
-    if (mode === 'disc') { const G = {}; list.forEach(r => (G[r.discipline || t('Other')] = G[r.discipline || t('Other')] || []).push(r));
+    if (mode === 'disc') { const G = {}; list.forEach(r => (G[t(r.disc || r.discipline || 'Other')] = G[t(r.disc || r.discipline || 'Other')] || []).push(r));
       return Object.keys(G).sort().map(k => sec(t(k), G[k].sort(byUrgency))).join(''); }
     if (mode === 'date') { const open = list.filter(r => r.state !== 'delivered').sort((a, b) => keyDate(a) < keyDate(b) ? -1 : keyDate(a) > keyDate(b) ? 1 : byUrgency(a, b)), G = [];
       open.forEach(r => { const k = keyDate(r) === '9999' ? '9999' : keyDate(r).slice(0, 7), past = keyDate(r) !== '9999' && keyDate(r) < today(); const id = past ? 'past' : k; let g = G.find(x => x.id === id); if (!g) G.push(g = { id, label: past ? t('Date already passed') : MONL(k === '9999' ? k : k + '-01'), rows: [], cls: past ? 'bad' : '' }); g.rows.push(r); });
@@ -2031,11 +2060,11 @@ Document Controller – MABANI`;
     S.memo = S.memo || {};
     if (!(keep === true && S.memo.proc)) { shell('Procurement', `<div class="empty">${t('Loading…')}</div>`, { back: true }); S.memo.proc = await procData(); }
     const D = S.memo.proc; const P = S.pr = S.pr || { f: 'attention', lead: '', q: '' };
-    const R = D.rows, c = s => R.filter(r => r.state === s).length;
+    const R = D.rows, c = s => R.filter(r => r.state === s).length; R.forEach(r => r.disc = procDisc(r));
     const attention = r => ['polate', 'dlate', 'podue'].includes(r.state) || r.mism.length || r.stale;
     const fMatch = (r, k) => k === 'attention' ? attention(r) : k === 'mism' ? r.mism.length : k === 'stale' ? r.stale : k === 'po' ? ['po', 'dlate'].includes(r.state) : r.state === k;
     const procEv = (r, k, w) => k === 'lpo' ? (r.lpos || []).some(l => inWin(l.po_date, w)) || inWin(r.po, w) : k === 'del' ? D.dns.some(d => d.procurement_item_id === r.id && inWin(d.received_date, w)) || inWin(r.del, w) : k === 'appr' ? inWin(r.apprDate, w) : false;
-    const list = R.filter(r => anyOf(P.f, k => fMatch(r, k)) && anyOf(P.lead, k => k === 'long' ? r.longLead : !r.longLead) && evPass(P, (k, w) => procEv(r, k, w))
+    const list = R.filter(r => anyOf(P.f, k => fMatch(r, k)) && anyOf(P.lead, k => k === 'long' ? r.longLead : !r.longLead) && anyOf(P.dc, d => r.disc === d) && evPass(P, (k, w) => procEv(r, k, w))
       && (!P.q || (r.material + ' ' + (r.discipline || '') + ' ' + (r.L.supplier || '')).toLowerCase().includes(P.q.toLowerCase())));
     const kpi = (k, label, v, cls = '') => `<button class="ek ${cls} ${isOn(P.f, k) ? 'on' : ''}" data-f="${k}"><b>${v}</b><span>${t(label)}</span></button>`;
     const V = P.v || 'items', nDocs = dnGroupsCount(D);
@@ -2058,6 +2087,7 @@ Document Controller – MABANI`;
       <div class="ekpi">${kpi('all', 'Items', R.length)}${kpi('podue', 'Due for LPO', c('podue'), 'warn')}${kpi('polate', 'LPO overdue', c('polate'), 'bad')}${kpi('po', 'Ordered – not delivered', c('po') + c('dlate'), 'rev')}${kpi('dlate', 'Delivery late', c('dlate'), 'bad')}${kpi('delivered', 'Delivered', c('delivered'), 'ok')}</div>
       <div style="margin-top:10px">${fPanel(`      <div class="chips" style="margin:10px 0 6px"><button class="chip ${isOn(P.f, 'all') ? 'on' : ''}" data-f="all">${t('All')}</button><button class="chip ${isOn(P.f, 'attention') ? 'on' : ''}" data-f="attention">${t('Needs attention')}</button><button class="chip ${isOn(P.f, 'await') ? 'on' : ''}" data-f="await">${t('Awaiting approval')}</button>${R.some(r => r.sc) ? `<button class="chip ${isOn(P.f, 'sub') ? 'on' : ''}" data-f="sub">${t('Under subcontract / supplier – order pending')}<span class="n">${c('sub')}</span></button>` : ''}${R.some(r => r.stale) ? `<button class="chip ${isOn(P.f, 'stale') ? 'on' : ''}" data-f="stale">${t('No subcontractor update 14+ days')}<span class="n">${R.filter(r => r.stale).length}</span></button>` : ''}<button class="chip ${isOn(P.f, 'mism') ? 'on' : ''}" data-f="mism">${t('Differs from log')}<span class="n">${R.filter(r => r.mism.length).length}</span></button>
         </div><div class="chips" style="margin:0 0 8px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Lead time:')}</span><button class="chip ${isOn(P.lead, '') ? 'on' : ''}" data-lead="">${t('Any')}</button><button class="chip ${isOn(P.lead, 'long') ? 'on' : ''}" data-lead="long">${t('Long lead')}</button><button class="chip ${isOn(P.lead, 'short') ? 'on' : ''}" data-lead="short">${t('Short lead')}</button></div>
+        ${discRow(P.dc, R.map(r => r.disc), 'pdc')}
         ${whenRow(P, [['appr', 'Material approved'], ['lpo', 'LPO issued'], ['del', 'Delivered']], 'p')}`, list.length)}</div>
         <div class="chips" style="margin:0 0 8px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Sort:')}</span>${[['urg', 'Priority'], ['date', 'Date needed'], ['disc', 'Discipline'], ['az', 'A–Z']].map(([k, l]) => `<button class="chip ${(P.sort || 'urg') === k ? 'on' : ''}" data-sort="${k}">${t(l)}</button>`).join('')}</div>
       <input class="input" id="pq" placeholder="${t('Search material or supplier')}" value="${esc(P.q)}" style="margin-bottom:10px">
@@ -2076,6 +2106,7 @@ Document Controller – MABANI`;
     $$('[data-f]').forEach(b => b.onclick = () => { P.f = msel(P.f, b.dataset.f, 'attention'); soft(renderProcurement); });
     bindWhen(P, 'p', () => soft(renderProcurement));
     $$('[data-lead]').forEach(b => b.onclick = () => { P.lead = msel(P.lead, b.dataset.lead); soft(renderProcurement); });
+    $$('[data-pdc]').forEach(b => b.onclick = () => { P.dc = msel(P.dc, b.dataset.pdc); soft(renderProcurement); });
     $$('[data-sort]').forEach(b => b.onclick = () => { P.sort = b.dataset.sort; soft(renderProcurement); });
     $$('[data-gs]').forEach(b => b.onclick = () => { P.gs = b.dataset.gs; soft(renderProcurement); });
     if ($('#pq')) $('#pq').oninput = e => { P.q = e.target.value; clearTimeout(P.tq); P.tq = setTimeout(() => soft(renderProcurement).then(() => { const q = $('#pq'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }), 350); };
