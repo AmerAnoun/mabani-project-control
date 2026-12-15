@@ -321,6 +321,23 @@
   }
 
 
+  // ------------------------------------------------------------ multi-select filters (2.8.11): tap several options in a row; "All" clears the row.
+  // Options in one row widen the list (either), different rows narrow it (and).
+  const arr = v => Array.isArray(v) ? v : (v && v !== 'all' ? [v] : []);
+  const isOn = (v, k) => (k === 'all' || k === '') ? !arr(v).length : arr(v).includes(k);
+  const msel = (v, k, preset) => { if (k === 'all' || k === '') return []; let a = arr(v).slice(); if (preset && k !== preset && a.length === 1 && a[0] === preset) a = [];
+    const i = a.indexOf(k); if (i >= 0) a.splice(i, 1); else a.push(k); return a; };
+  // "When" row: events in this week (Mon–Sun, the week ending at the Sunday cut-off), last week or this month
+  const winRange = w => { const td = today(), dow = new Date(td + 'T00:00:00Z').getUTCDay() || 7, mon = addDays(td, 1 - dow);
+    return w === 'lw' ? [addDays(mon, -7), addDays(mon, -1)] : w === 'tm' ? [td.slice(0, 8) + '01', td] : [mon, td]; };
+  const inWin = (d, w) => { if (!d) return false; const [a, b] = winRange(w); d = String(d).slice(0, 10); return d >= a && d <= b; };
+  const evPass = (st, test) => !arr(st.ev).length || arr(st.ev).some(k => test(k, st.win || 'tw'));
+  const whenRow = (st, events, attr) => `<div class="chips" style="margin:0 0 6px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('When:')}</span>${events.map(([k, l]) => `<button class="chip ${isOn(st.ev, k) ? 'on' : ''}" data-${attr}ev="${k}">${t(l)}</button>`).join('')}
+      ${arr(st.ev).length ? `<span class="small muted" style="margin-inline:6px 2px">·</span>${[['tw', 'This week'], ['lw', 'Last week'], ['tm', 'This month']].map(([k, l]) => `<button class="chip ${(st.win || 'tw') === k ? 'on' : ''}" data-${attr}win="${k}">${t(l)}</button>`).join('')}` : ''}</div>`;
+  const bindWhen = (st, attr, redraw) => { $$(`[data-${attr}ev]`).forEach(b => b.onclick = () => { st.ev = msel(st.ev, b.getAttribute(`data-${attr}ev`)); redraw(); });
+    $$(`[data-${attr}win]`).forEach(b => b.onclick = () => { st.win = b.getAttribute(`data-${attr}win`); redraw(); }); };
+  const revIn = (i, w, test) => (i.revisions || []).some(r => test(r, w));
+  const anyOf = (v, test) => { const a = arr(v); return !a.length || a.some(test); };
   // ------------------------------------------------------------ "i" help tips (tap the small i for a short explanation)
   const TIPS = {
     ov_progress: 'Planned = progress the baseline programme expected by the data date. Actual = progress achieved in the approved P6 update. Both are weighted by baseline cost. Variance = actual − planned. SPI = actual ÷ planned (above 1.00 = ahead). This period = progress planned / achieved in this week or month only.',
@@ -1552,13 +1569,16 @@
       return f != null && f > 0 ? { txt: t('Behind baseline · {n} days float available', { n: f % 1 ? f.toFixed(1) : f }), c: 'var(--warn)' } : { txt: t('Behind baseline') + (f != null ? ' · ' + t('no float') : ''), c: 'var(--late)' }; };
     const lateW = all.filter(i => wc(i)?.late).filter((i, k, A) => A.findIndex(x => x.log_name + '|' + (x.ref || '#' + x.sn) === i.log_name + '|' + (i.ref || '#' + i.sn)) === k);   // one per submittal (drawings of one reference count once)
     const kpiKeys = ['AB', 'UR', 'C', 'D', 'overdue'];   // the tiles count submittals (MIR/WIR excluded), one per reference, as on Roma's dashboard
-    const filt = all.filter(i => (!kpiKeys.includes(E.st) || i.kind !== 'inspection') && (!E.log || i.log_name === E.log) && (E.st === 'all' ? true : E.st === 'attention' ? (od(i) || ['C', 'D', 'UR'].includes(i.status)) : E.st === 'overdue' ? od(i) : E.st === 'late' ? !!wc(i)?.late : E.st === 'AB' ? ['A', 'B', 'NR'].includes(i.status) : i.status === E.st)
+    const stMatch = (i, k) => k === 'attention' ? (od(i) || ['C', 'D', 'UR'].includes(i.status)) : k === 'overdue' ? od(i) : k === 'late' ? !!wc(i)?.late : k === 'AB' ? ['A', 'B', 'NR'].includes(i.status) : i.status === k;
+    const kpiSel = arr(E.st).some(k => kpiKeys.includes(k));
+    const engEv = (i, k, w) => k === 'sub' ? revIn(i, w, r => inWin(r.submitted, w)) : k === 'appr' ? revIn(i, w, r => inWin(r.returned, w) && ['A', 'B'].includes(r.code)) : k === 'cd' ? revIn(i, w, r => inWin(r.returned, w) && ['C', 'D'].includes(r.code)) : false;
+    const filt = all.filter(i => (!kpiSel || i.kind !== 'inspection') && anyOf(E.log, l => i.log_name === l) && anyOf(E.st, k => stMatch(i, k)) && evPass(E, (k, w) => engEv(i, k, w))
       && (!E.q || (i.description + ' ' + (i.ref || '')).toLowerCase().includes(E.q.toLowerCase())));
     const logs = [...new Set(all.map(i => i.log_name))];
     const ETIP = { all: 'eng_total', AB: 'eng_ab', UR: 'eng_ur', C: 'eng_c', D: 'eng_d', overdue: 'eng_overdue' };
     const lateU = all.filter(subLate).filter((i, k, A) => A.findIndex(x => x.log_name + '|' + (x.ref || '#' + x.sn) === i.log_name + '|' + (i.ref || '#' + i.sn)) === k), flE = { yes: 0, no: 0, unk: 0 };
     lateU.forEach(i => { const f = tfOf(i); if (f == null) flE.unk++; else if (f > 0) flE.yes++; else flE.no++; });
-    const kpi = (k, label, v, cls = '') => `<button class="ek has-tip ${cls} ${E.st === k ? 'on' : ''}" data-k="${k}">${ETIP[k] ? tip(ETIP[k], 'abs', k === 'overdue' ? floatLine(nSubLate, flE, lateW.length) : '') : ''}<b>${v ?? 0}</b><span>${t(label)}</span></button>`;
+    const kpi = (k, label, v, cls = '') => `<button class="ek has-tip ${cls} ${isOn(E.st, k) ? 'on' : ''}" data-k="${k}">${ETIP[k] ? tip(ETIP[k], 'abs', k === 'overdue' ? floatLine(nSubLate, flE, lateW.length) : '') : ''}<b>${v ?? 0}</b><span>${t(label)}</span></button>`;
     shell('Engineering', `
       ${can('submittal_upload') ? `<div class="card"><div class="ov-h">${t('Upload the submittal log')}</div>
         <p class="small muted" style="margin-top:0">${t('Upload your usual submittal log workbook after updating it. The app reads every log, the Procurement Log and Long Lead Items – nothing to type.')}</p>
@@ -1570,10 +1590,11 @@
         <div class="ekpi">${kpi('all', 'Total submittals', sum?.total)}${kpi('AB', 'Approved (A+B)', sum?.approved, 'ok')}${kpi('UR', 'Under review', sum?.review, 'rev')}${kpi('C', 'Revise & resubmit', sum?.C, 'warn')}${kpi('D', 'Rejected', sum?.D, 'bad')}${kpi('overdue', 'Overdue', nSubLate + lateW.length, 'bad')}</div>
         <div class="small muted" style="margin:6px 2px 10px">${t('Overdue = {a} not submitted by the baseline date (as at {d}) + {b} late with the consultant.', { a: nSubLate, b: lateW.length, d: fmt(asAt) })}${(n => n ? ' ' + t('{n} of the late submissions still have float in P6.', { n }) : '')(all.filter((i, k, A) => subLate(i) && tfOf(i) > 0 && A.findIndex(x => x.log_name + '|' + (x.ref || '#' + x.sn) === i.log_name + '|' + (i.ref || '#' + i.sn)) === k).length)}</div>
         ${lateW.length && (can('submittal_upload') || isAdmin()) ? `<button class="btn block" id="remall" style="margin:4px 0 10px">${t('Remind the consultant ({n} late)', { n: lateW.length })}</button>` : ''}
-        <div class="chips" style="margin-bottom:6px"><button class="chip ${E.st === 'all' ? 'on' : ''}" data-k="all">${t('All')}</button><button class="chip ${E.st === 'attention' ? 'on' : ''}" data-k="attention">${t('Needs attention')}</button>${lateW.length ? `<button class="chip ${E.st === 'late' ? 'on' : ''}" data-k="late">${t('Late with consultant')}<span class="n">${lateW.length}</span></button>` : ''}</div>
-        <div class="chips" style="margin-bottom:6px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Log:')}</span><button class="chip ${!E.log ? 'on' : ''}" data-l="">${t('All logs')}</button>${logs.map(l => `<button class="chip ${E.log === l ? 'on' : ''}" data-l="${esc(l)}">${esc(t(short(l)))}<span class="n">${all.filter(i => i.log_name === l).length}</span></button>`).join('')}</div>
+        <div class="chips" style="margin-bottom:6px"><button class="chip ${isOn(E.st, 'all') ? 'on' : ''}" data-k="all">${t('All')}</button><button class="chip ${isOn(E.st, 'attention') ? 'on' : ''}" data-k="attention">${t('Needs attention')}</button>${lateW.length ? `<button class="chip ${isOn(E.st, 'late') ? 'on' : ''}" data-k="late">${t('Late with consultant')}<span class="n">${lateW.length}</span></button>` : ''}</div>
+        <div class="chips" style="margin-bottom:6px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Log:')}</span><button class="chip ${isOn(E.log, '') ? 'on' : ''}" data-l="">${t('All logs')}</button>${logs.map(l => `<button class="chip ${isOn(E.log, l) ? 'on' : ''}" data-l="${esc(l)}">${esc(t(short(l)))}<span class="n">${all.filter(i => i.log_name === l).length}</span></button>`).join('')}</div>
+        ${whenRow(E, [['sub', 'Submitted'], ['appr', 'Approved'], ['cd', 'Returned C / D']], 'e')}
         <input class="input" id="eq" placeholder="${t('Search description or reference')}" value="${esc(E.q)}" style="margin-bottom:10px">
-        ${kpiKeys.includes(E.st) && filt.length ? (() => { const u = new Set(filt.map(i => i.log_name + '|' + (i.ref || '#' + i.sn))).size; return u !== filt.length ? `<p class="small muted" style="margin:0 2px 8px">${t('{s} submittals · {r} log rows – rows with the same reference are one submittal (e.g. several drawings in one submission).', { s: u, r: filt.length })}</p>` : ''; })() : ''}
+        ${kpiSel && filt.length ? (() => { const u = new Set(filt.map(i => i.log_name + '|' + (i.ref || '#' + i.sn))).size; return u !== filt.length ? `<p class="small muted" style="margin:0 2px 8px">${t('{s} submittals · {r} log rows – rows with the same reference are one submittal (e.g. several drawings in one submission).', { s: u, r: filt.length })}</p>` : ''; })() : ''}
         <div class="list">${filt.length ? filt.slice(0, 200).map(i => `<div class="item" data-i="${i.id}" style="cursor:pointer"><div class="main"><div class="nm">${esc(i.description)}</div>
           <div class="meta">${esc(t(short(i.log_name)))}${i.ref ? ' · <span dir="ltr">' + esc(i.ref) + '</span>' : ''}${i.extra?.planned_approval ? ' · ' + t('baseline approval {d}', { d: fmt(i.extra.planned_approval) }) : ''}</div>
           ${(w => w ? `<div class="small" style="${w.late ? 'color:var(--late);font-weight:700' : 'color:var(--muted)'}">${t('With consultant {n} working days', { n: w.days })} · ${w.late ? t('{n} working days late (due {d})', { n: w.late, d: fmt(w.due) }) : w.due ? t('due {d}', { d: fmt(w.due) }) : ''}${remOf(i) ? ' · ' + t('reminded {d}', { d: fmt(remOf(i).slice(0, 10)) }) : ''}</div>` : '')(wc(i))}</div>
@@ -1582,8 +1603,9 @@
       : `<div class="empty">${t('No submittal log uploaded yet.')}</div>`}
       <div id="pcpsbox"></div>`, { back: true });
     renderPCPS();
-    $$('[data-k]').forEach(b => b.onclick = () => { E.st = E.st === b.dataset.k && !['attention', 'all'].includes(b.dataset.k) ? 'all' : b.dataset.k; soft(renderEngineering); });
-    $$('[data-l]').forEach(b => b.onclick = () => { E.log = b.dataset.l; soft(renderEngineering); });
+    $$('[data-k]').forEach(b => b.onclick = () => { E.st = msel(E.st, b.dataset.k, 'attention'); soft(renderEngineering); });
+    bindWhen(E, 'e', () => soft(renderEngineering));
+    $$('[data-l]').forEach(b => b.onclick = () => { E.log = msel(E.log, b.dataset.l); soft(renderEngineering); });
     if ($('#remall')) $('#remall').onclick = () => remindConsultant(lateW, wc);
     if ($('#eq')) $('#eq').oninput = e => { E.q = e.target.value; clearTimeout(E.tq); E.tq = setTimeout(() => { soft(renderEngineering).then(() => { const q = $('#eq'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }); }, 350); };
     $$('[data-i]').forEach(el => el.onclick = () => { const i = all.find(x => String(x.id) === el.dataset.i), x = i.extra || {};
@@ -1664,6 +1686,7 @@
     const rows = items.map(i => {
       const L = logRow(i), appIds = apps.filter(a => a.activity_id === i.po_activity_id).map(a => a.pred_id);
       const approved = appIds.some(a => appStatus[a]) || (!appIds.length && /material approved/i.test(L.remarks || ''));
+      const apprDate = appIds.flatMap(a => subByApp[a] || []).flatMap(x => (x.revisions || []).filter(r => r.returned && ['A', 'B'].includes(r.code)).map(r => r.returned)).sort()[0] || null;   // first A/B return of its material approval
       const po = i.po_date || L.actual_po || null, poSrc = i.po_date ? 'app' : L.actual_po ? 'log' : null;
       const del = firstDn[i.id] || i.sub_delivery || L.actual_delivery || null, delSrc = firstDn[i.id] ? 'app' : i.sub_delivery ? 'sub' : L.actual_delivery ? 'log' : null;
       let state = 'await';
@@ -1675,7 +1698,7 @@
       const mism = [];
       if (i.po_date && L.actual_po && i.po_date !== L.actual_po) mism.push(t('PO date: app {a}, log {b}', { a: fmt(i.po_date), b: fmt(L.actual_po) }));
       if (firstDn[i.id] && L.actual_delivery && firstDn[i.id] !== L.actual_delivery) mism.push(t('First delivery: app {a}, log {b}', { a: fmt(firstDn[i.id]), b: fmt(L.actual_delivery) }));
-      return { ...i, L, approved, appIds, po, poSrc, del, delSrc, state, mism, longLead: /long/i.test(i.lead_class || '') || ll.has(SubLog.norm(i.material)), sc, stale: staleDays >= 14 ? staleDays : 0, lpos: lpos.filter(l => !isSC(l) && ((l.item_ids || []).includes(i.id) || l.id === i.lpo_id)).sort((a, b) => a.po_date < b.po_date ? -1 : 1), lpo: lpos.find(l => l.id === i.lpo_id), subs: appIds.flatMap(a => subByApp[a] || []) };
+      return { ...i, L, approved, apprDate, appIds, po, poSrc, del, delSrc, state, mism, longLead: /long/i.test(i.lead_class || '') || ll.has(SubLog.norm(i.material)), sc, stale: staleDays >= 14 ? staleDays : 0, lpos: lpos.filter(l => !isSC(l) && ((l.item_ids || []).includes(i.id) || l.id === i.lpo_id)).sort((a, b) => a.po_date < b.po_date ? -1 : 1), lpo: lpos.find(l => l.id === i.lpo_id), subs: appIds.flatMap(a => subByApp[a] || []) };
     });
     return { rows, lpos, dns, up };
   }
@@ -1989,9 +2012,11 @@ Document Controller – MABANI`;
     const D = S.memo.proc; const P = S.pr = S.pr || { f: 'attention', lead: '', q: '' };
     const R = D.rows, c = s => R.filter(r => r.state === s).length;
     const attention = r => ['polate', 'dlate', 'podue'].includes(r.state) || r.mism.length || r.stale;
-    const list = R.filter(r => (P.f === 'all' || (P.f === 'attention' ? attention(r) : P.f === 'mism' ? r.mism.length : P.f === 'stale' ? r.stale : P.f === 'po' ? ['po', 'dlate'].includes(r.state) : r.state === P.f)) && (!P.lead || (P.lead === 'long' ? r.longLead : !r.longLead))
+    const fMatch = (r, k) => k === 'attention' ? attention(r) : k === 'mism' ? r.mism.length : k === 'stale' ? r.stale : k === 'po' ? ['po', 'dlate'].includes(r.state) : r.state === k;
+    const procEv = (r, k, w) => k === 'lpo' ? (r.lpos || []).some(l => inWin(l.po_date, w)) || inWin(r.po, w) : k === 'del' ? D.dns.some(d => d.procurement_item_id === r.id && inWin(d.received_date, w)) || inWin(r.del, w) : k === 'appr' ? inWin(r.apprDate, w) : false;
+    const list = R.filter(r => anyOf(P.f, k => fMatch(r, k)) && anyOf(P.lead, k => k === 'long' ? r.longLead : !r.longLead) && evPass(P, (k, w) => procEv(r, k, w))
       && (!P.q || (r.material + ' ' + (r.discipline || '') + ' ' + (r.L.supplier || '')).toLowerCase().includes(P.q.toLowerCase())));
-    const kpi = (k, label, v, cls = '') => `<button class="ek ${cls} ${P.f === k ? 'on' : ''}" data-f="${k}"><b>${v}</b><span>${t(label)}</span></button>`;
+    const kpi = (k, label, v, cls = '') => `<button class="ek ${cls} ${isOn(P.f, k) ? 'on' : ''}" data-f="${k}"><b>${v}</b><span>${t(label)}</span></button>`;
     const V = P.v || 'items', nDocs = dnGroupsCount(D);
     shell('Procurement', `
       ${can('po_dates') || can('delivery_notes') ? `<div class="two" style="margin-bottom:12px">${can('po_dates') ? `<button class="btn" id="addlpo">${t('Add LPO / Subcontract')}</button>` : ''}${can('delivery_notes') ? `<button class="btn ${can('po_dates') ? 'ghost' : ''}" id="adddn">${I.truck} ${t('Add delivery note')}</button>` : ''}</div>` : ''}
@@ -2010,8 +2035,9 @@ Document Controller – MABANI`;
       <div class="seg2" style="display:flex;gap:6px;margin:4px 0 12px"><button class="chip ${V === 'items' ? 'on' : ''}" data-v="items" style="flex:1">${t('Items')} <span class="n">${R.length}</span></button><button class="chip ${V === 'docs' ? 'on' : ''}" data-v="docs" style="flex:1">${t('Suppliers & subcontracts')} <span class="n">${nDocs}</span></button></div>
       ${V === 'items' ? `
       <div class="ekpi">${kpi('all', 'Items', R.length)}${kpi('podue', 'Due for LPO', c('podue'), 'warn')}${kpi('polate', 'LPO overdue', c('polate'), 'bad')}${kpi('po', 'Ordered – not delivered', c('po') + c('dlate'), 'rev')}${kpi('dlate', 'Delivery late', c('dlate'), 'bad')}${kpi('delivered', 'Delivered', c('delivered'), 'ok')}</div>
-      <div class="chips" style="margin:10px 0 6px"><button class="chip ${P.f === 'all' ? 'on' : ''}" data-f="all">${t('All')}</button><button class="chip ${P.f === 'attention' ? 'on' : ''}" data-f="attention">${t('Needs attention')}</button><button class="chip ${P.f === 'await' ? 'on' : ''}" data-f="await">${t('Awaiting approval')}</button>${R.some(r => r.sc) ? `<button class="chip ${P.f === 'sub' ? 'on' : ''}" data-f="sub">${t('Under subcontract / supplier – order pending')}<span class="n">${c('sub')}</span></button>` : ''}${R.some(r => r.stale) ? `<button class="chip ${P.f === 'stale' ? 'on' : ''}" data-f="stale">${t('No subcontractor update 14+ days')}<span class="n">${R.filter(r => r.stale).length}</span></button>` : ''}<button class="chip ${P.f === 'mism' ? 'on' : ''}" data-f="mism">${t('Differs from log')}<span class="n">${R.filter(r => r.mism.length).length}</span></button>
-        </div><div class="chips" style="margin:0 0 8px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Lead time:')}</span><button class="chip ${!P.lead ? 'on' : ''}" data-lead="">${t('Any')}</button><button class="chip ${P.lead === 'long' ? 'on' : ''}" data-lead="long">${t('Long lead')}</button><button class="chip ${P.lead === 'short' ? 'on' : ''}" data-lead="short">${t('Short lead')}</button></div>
+      <div class="chips" style="margin:10px 0 6px"><button class="chip ${isOn(P.f, 'all') ? 'on' : ''}" data-f="all">${t('All')}</button><button class="chip ${isOn(P.f, 'attention') ? 'on' : ''}" data-f="attention">${t('Needs attention')}</button><button class="chip ${isOn(P.f, 'await') ? 'on' : ''}" data-f="await">${t('Awaiting approval')}</button>${R.some(r => r.sc) ? `<button class="chip ${isOn(P.f, 'sub') ? 'on' : ''}" data-f="sub">${t('Under subcontract / supplier – order pending')}<span class="n">${c('sub')}</span></button>` : ''}${R.some(r => r.stale) ? `<button class="chip ${isOn(P.f, 'stale') ? 'on' : ''}" data-f="stale">${t('No subcontractor update 14+ days')}<span class="n">${R.filter(r => r.stale).length}</span></button>` : ''}<button class="chip ${isOn(P.f, 'mism') ? 'on' : ''}" data-f="mism">${t('Differs from log')}<span class="n">${R.filter(r => r.mism.length).length}</span></button>
+        </div><div class="chips" style="margin:0 0 8px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Lead time:')}</span><button class="chip ${isOn(P.lead, '') ? 'on' : ''}" data-lead="">${t('Any')}</button><button class="chip ${isOn(P.lead, 'long') ? 'on' : ''}" data-lead="long">${t('Long lead')}</button><button class="chip ${isOn(P.lead, 'short') ? 'on' : ''}" data-lead="short">${t('Short lead')}</button></div>
+        ${whenRow(P, [['appr', 'Material approved'], ['lpo', 'LPO issued'], ['del', 'Delivered']], 'p')}
         <div class="chips" style="margin:0 0 8px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Sort:')}</span>${[['urg', 'Priority'], ['date', 'Date needed'], ['disc', 'Discipline'], ['az', 'A–Z']].map(([k, l]) => `<button class="chip ${(P.sort || 'urg') === k ? 'on' : ''}" data-sort="${k}">${t(l)}</button>`).join('')}</div>
       <input class="input" id="pq" placeholder="${t('Search material or supplier')}" value="${esc(P.q)}" style="margin-bottom:10px">
       <div class="list">${list.length ? sortedItems(list, P.sort || 'urg') : `<div class="empty">${t('Nothing in this filter.')}</div>`}</div>`
@@ -2026,8 +2052,9 @@ Document Controller – MABANI`;
     $$('main [data-dn]').forEach(el => el.onclick = () => dnSheet(D.dns.find(x => String(x.id) === el.dataset.dn), D));
     $$('main [data-adddn]').forEach(b => b.onclick = () => dnForm(D, { supplier: b.dataset.adddn }));
     if ($('#adddn')) $('#adddn').onclick = () => dnForm(D);
-    $$('[data-f]').forEach(b => b.onclick = () => { P.f = P.f === b.dataset.f && !['attention', 'all'].includes(b.dataset.f) ? 'all' : b.dataset.f; soft(renderProcurement); });
-    $$('[data-lead]').forEach(b => b.onclick = () => { P.lead = b.dataset.lead; soft(renderProcurement); });
+    $$('[data-f]').forEach(b => b.onclick = () => { P.f = msel(P.f, b.dataset.f, 'attention'); soft(renderProcurement); });
+    bindWhen(P, 'p', () => soft(renderProcurement));
+    $$('[data-lead]').forEach(b => b.onclick = () => { P.lead = msel(P.lead, b.dataset.lead); soft(renderProcurement); });
     $$('[data-sort]').forEach(b => b.onclick = () => { P.sort = b.dataset.sort; soft(renderProcurement); });
     $$('[data-gs]').forEach(b => b.onclick = () => { P.gs = b.dataset.gs; soft(renderProcurement); });
     if ($('#pq')) $('#pq').oninput = e => { P.q = e.target.value; clearTimeout(P.tq); P.tq = setTimeout(() => soft(renderProcurement).then(() => { const q = $('#pq'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }), 350); };
@@ -2208,18 +2235,18 @@ Document Controller – MABANI`;
     const photos = S.memo.photos;
     const areas = [...new Set(photos.map(p => p.area).filter(Boolean))];
     const G = S.gal = S.gal || { area: '', purpose: '' };
-    const list = photos.filter(p => (!G.area || p.area === G.area) && (!G.purpose || purposeOf(p) === G.purpose));
+    const list = photos.filter(p => anyOf(G.area, a => p.area === a) && anyOf(G.purpose, u => purposeOf(p) === u));
     const used = PURPOSES.filter(([k]) => photos.some(p => purposeOf(p) === k));
     const byDay = {}; list.forEach(p => (byDay[p.taken_on] = byDay[p.taken_on] || []).push(p));
     shell('Site photos', `
-      ${used.length > 1 ? `<div class="chips" style="margin-bottom:6px"><button class="chip ${!G.purpose ? 'on' : ''}" data-u="">${t('All purposes')}</button>${used.map(([k, l]) => `<button class="chip ${G.purpose === k ? 'on' : ''}" data-u="${k}">${t(l)}</button>`).join('')}</div>` : ''}
-      ${areas.length ? `<div class="chips" style="margin-bottom:10px"><button class="chip ${!G.area ? 'on' : ''}" data-a="">${t('All')}</button>${areas.map(a => `<button class="chip ${G.area === a ? 'on' : ''}" data-a="${esc(a)}">${esc(areaLabel(a))}</button>`).join('')}</div>` : ''}
+      ${used.length > 1 ? `<div class="chips" style="margin-bottom:6px"><button class="chip ${isOn(G.purpose, '') ? 'on' : ''}" data-u="">${t('All purposes')}</button>${used.map(([k, l]) => `<button class="chip ${isOn(G.purpose, k) ? 'on' : ''}" data-u="${k}">${t(l)}</button>`).join('')}</div>` : ''}
+      ${areas.length ? `<div class="chips" style="margin-bottom:10px"><button class="chip ${isOn(G.area, '') ? 'on' : ''}" data-a="">${t('All')}</button>${areas.map(a => `<button class="chip ${isOn(G.area, a) ? 'on' : ''}" data-a="${esc(a)}">${esc(areaLabel(a))}</button>`).join('')}</div>` : ''}
       ${list.length ? Object.keys(byDay).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd)}</h2><span class="muted small">${byDay[dd].length}</span></div>
         ${PURPOSES.filter(([k]) => byDay[dd].some(p => purposeOf(p) === k)).map(([k, l]) => { const g = byDay[dd].filter(p => purposeOf(p) === k);
           return `<div class="galcat"><span class="pp-tag ${k}">${t(l)}</span> <span class="muted small">${g.length}</span></div><div class="gal">${g.map(p => `<button data-p="${p.id}"><img src="${esc(p.url)}" alt="" loading="lazy"></button>`).join('')}</div>`; }).join('')}`).join('')
       : `<div class="empty">${t('No site photos yet.')}</div>`}`, { back: true });
-    $$('[data-a]').forEach(b => b.onclick = () => { G.area = b.dataset.a; soft(renderGallery); });
-    $$('[data-u]').forEach(b => b.onclick = () => { G.purpose = b.dataset.u; soft(renderGallery); });
+    $$('[data-a]').forEach(b => b.onclick = () => { G.area = msel(G.area, b.dataset.a); soft(renderGallery); });
+    $$('[data-u]').forEach(b => b.onclick = () => { G.purpose = msel(G.purpose, b.dataset.u); soft(renderGallery); });
     $$('[data-p]').forEach(b => b.onclick = () => photoSheet(photos.find(x => String(x.id) === b.dataset.p), () => soft(renderGallery)));
   }
 
@@ -2484,22 +2511,27 @@ Document Controller – MABANI`;
         ${x.remarks ? `<div class="meta">${esc(x.remarks)}</div>` : ''}</div>`; };
     const FI = { wir: [['all', 'All'], ['ok', 'Approved'], ['ur', 'Under review'], ['cd', 'Revise / rejected']], ncr: [['all', 'All'], ['open', 'Open'], ['closed', 'Closed']] };
     FI.mir = FI.wir; FI.sor = FI.ncr;
-    const fI = i => Q.f === 'all' || (Q.f === 'ok' && ['A', 'B'].includes(i.status)) || (Q.f === 'ur' && i.status === 'UR') || (Q.f === 'cd' && ['C', 'D'].includes(i.status));
-    const fR = x => Q.f === 'all' || (Q.f === 'open' && x.open) || (Q.f === 'closed' && !x.open);
+    const fI = i => anyOf(Q.f, k => (k === 'ok' && ['A', 'B'].includes(i.status)) || (k === 'ur' && i.status === 'UR') || (k === 'cd' && ['C', 'D'].includes(i.status)));
+    const fR = x => anyOf(Q.f, k => (k === 'open' && x.open) || (k === 'closed' && !x.open));
     const NAME = { wir: 'Work Inspection Requests (WIR)', mir: 'Material Inspection Requests (MIR)', ncr: 'Non-Conformance Reports (NCR)', sor: 'Site Observation Reports (SOR)' };
+    const qEvI = (i, k, w) => k === 'sub' ? revIn(i, w, r => inWin(r.submitted, w)) : k === 'appr' ? revIn(i, w, r => inWin(r.returned, w) && ['A', 'B'].includes(r.code)) : false;
+    const qEvR = (x, k, w) => k === 'iss' ? inWin(x.issued, w) : k === 'clo' ? inWin(x.closed_on, w) : false;
     let list;
-    if (Q.v === 'wir' || Q.v === 'mir') { const L = (Q.v === 'wir' ? W : M).filter(fI); list = L.length ? L.map(i => iRow(i, Q.v === 'wir')).join('') : `<div class="small muted">${t('None in this view.')}</div>`; }
+    if (Q.v === 'wir' || Q.v === 'mir') { const L = (Q.v === 'wir' ? W : M).filter(i => fI(i) && evPass(Q, (k, w) => qEvI(i, k, w))); list = L.length ? L.map(i => iRow(i, Q.v === 'wir')).join('') : `<div class="small muted">${t('None in this view.')}</div>`; }
     else { const L = Q.v === 'ncr' ? N : R;
-      list = L ? (L.filter(fR).length ? L.filter(fR).sort((a, b) => (b.open - a.open) || a.sn - b.sn).map(rRow).join('') : `<div class="small muted">${t('None in this view.')}</div>`)
+      const fR2 = x => fR(x) && evPass(Q, (k, w) => qEvR(x, k, w));
+      list = L ? (L.filter(fR2).length ? L.filter(fR2).sort((a, b) => (b.open - a.open) || a.sn - b.sn).map(rRow).join('') : `<div class="small muted">${t('None in this view.')}</div>`)
         : `<div class="small">${t('Roma’s log has no {s} sheet yet. When she adds a sheet named “{n}” (columns: S/N, Ref. No., Description, Date Issued, Target Date, Status Open / Closed, Date Closed, Remarks), it shows here after her next log upload.', { s: Q.v.toUpperCase(), n: Q.v === 'ncr' ? 'NCR Log' : 'SOR Log' })}</div>`; }
     shell('QA/QC', `
       <div class="small muted" style="margin:-2px 2px 10px">${t('From the submittal log as at {d} (document control).', { d: fmt(asAt) })}</div>
       <div class="qa-grid">${iCard('wir', 'WIR', W)}${iCard('mir', 'MIR', M)}${rCard('ncr', 'NCR', N)}${rCard('sor', 'SOR', R)}</div>
       <div class="card"><div class="ov-h">${t(NAME[Q.v])}</div>
-        <div class="chips" style="margin-bottom:6px">${FI[Q.v].map(([k, l]) => `<button class="chip ${Q.f === k ? 'on' : ''}" data-qf="${k}">${t(l)}</button>`).join('')}</div>
+        <div class="chips" style="margin-bottom:6px">${FI[Q.v].map(([k, l]) => `<button class="chip ${isOn(Q.f, k) ? 'on' : ''}" data-qf="${k}">${t(l)}</button>`).join('')}</div>
+        ${whenRow(Q, Q.v === 'wir' || Q.v === 'mir' ? [['sub', 'Submitted'], ['appr', 'Approved']] : [['iss', 'Issued'], ['clo', 'Closed']], 'q')}
         ${list}</div>`);
-    $$('[data-qv]').forEach(b => b.onclick = () => { if (Q.v !== b.dataset.qv) { Q.v = b.dataset.qv; Q.f = 'all'; } renderQAQC(); });
-    $$('[data-qf]').forEach(b => b.onclick = () => { Q.f = b.dataset.qf; renderQAQC(); });
+    $$('[data-qv]').forEach(b => b.onclick = () => { if (Q.v !== b.dataset.qv) { Q.v = b.dataset.qv; Q.f = 'all'; Q.ev = []; } renderQAQC(); });
+    $$('[data-qf]').forEach(b => b.onclick = () => { Q.f = msel(Q.f, b.dataset.qf); renderQAQC(); });
+    bindWhen(Q, 'q', renderQAQC);
   }
 
   // ------------------------------------------------------------ PROJECT (general information, everyone)
@@ -2615,20 +2647,21 @@ Document Controller – MABANI`;
     const names = S.project.code_names || {};
     const td = today(), horizon = addDays(td, 7 * (S.project.lookahead_weeks || 3));
     const inPeriod = a => !a.done && (a.started || a.late || (a.bl_start && a.bl_start <= horizon));
-    const inView = a => P.view === 'all' ? true : P.view === 'late' ? a.late : P.view === 'done' ? a.done : inPeriod(a);
+    const inView = a => anyOf(P.view, k => k === 'late' ? a.late : k === 'done' ? a.done : k === 'period' ? inPeriod(a) : true);
     const base = acts.filter(inView);
     const cnt = (k, v) => base.filter(a => (a.codes || {})[k] === v).length;
     const vals = k => [...new Set(acts.map(a => (a.codes || {})[k]).filter(Boolean))].sort();
-    const list = base.filter(a => (!P.area || a.codes?.Area === P.area) && (!P.level || a.codes?.['Location / Level'] === P.level)
-      && (!P.disc || a.codes?.Discipline === P.disc) && (!P.q || (a.name + ' ' + a.activity_id).toLowerCase().includes(P.q.toLowerCase())))
+    const list = base.filter(a => anyOf(P.area, v => a.codes?.Area === v) && anyOf(P.level, v => a.codes?.['Location / Level'] === v)
+      && anyOf(P.disc, v => a.codes?.Discipline === v) && evPass(P, (k, w) => k === 'start' ? inWin(a.entry?.act_start || a.act_start, w) : k === 'fin' ? inWin(a.entry?.act_finish || a.act_finish, w) : false) && (!P.q || (a.name + ' ' + a.activity_id).toLowerCase().includes(P.q.toLowerCase())))
       .sort((x, y) => (y.late - x.late) || (y.started - x.started) || String(x.bl_start).localeCompare(String(y.bl_start)));
     const views = [['period', 'This period', acts.filter(inPeriod).length], ['late', 'Overdue', acts.filter(a => a.late).length],
       ['done', 'Complete', acts.filter(a => a.done).length], ['all', 'All', acts.length]];
-    const chipRow = (key, k, label) => `<div class="chips"><button class="chip ${!P[key] ? 'on' : ''}" data-f="${key}" data-v="">${t(label)}</button>${vals(k).filter(v => cnt(k, v) || P[key] === v).map(v =>
-      `<button class="chip ${P[key] === v ? 'on' : ''}" data-f="${key}" data-v="${esc(v)}">${esc((names[k] || {})[v] || v)}<span class="n">${cnt(k, v)}</span></button>`).join('')}</div>`;
+    const chipRow = (key, k, label) => `<div class="chips"><button class="chip ${isOn(P[key], '') ? 'on' : ''}" data-f="${key}" data-v="">${t(label)}</button>${vals(k).filter(v => cnt(k, v) || isOn(P[key], v)).map(v =>
+      `<button class="chip ${isOn(P[key], v) ? 'on' : ''}" data-f="${key}" data-v="${esc(v)}">${esc((names[k] || {})[v] || v)}<span class="n">${cnt(k, v)}</span></button>`).join('')}</div>`;
     const filters = `<div class="filters" style="margin-bottom:12px">
-        <div class="seg" style="margin:0">${views.map(([k, l, n]) => `<button class="${P.view === k ? 'on' : ''}" data-view="${k}">${t(l)} ${n}</button>`).join('')}</div>
+        <div class="seg" style="margin:0">${views.map(([k, l, n]) => `<button class="${isOn(P.view, k) ? 'on' : ''}" data-view="${k}">${t(l)} ${n}</button>`).join('')}</div>
         ${chipRow('area', 'Area', 'All areas')}${chipRow('level', 'Location / Level', 'All levels')}${chipRow('disc', 'Discipline', 'All disciplines')}
+        ${whenRow(P, [['start', 'Started'], ['fin', 'Finished']], 'g')}
         <input class="search" placeholder="${t('Search activity name or ID')}" value="${esc(P.q)}" id="q"></div>`;
     const body = list.length ? `<div class="list">${list.map(a => `
       <div class="item" data-id="${esc(a.activity_id)}">
@@ -2639,8 +2672,9 @@ Document Controller – MABANI`;
           <div class="small muted" style="margin-top:4px">${t(a.done ? 'Complete' : a.started ? 'In progress' : 'Not started')}</div></div>
       </div>`).join('')}</div>` : `<div class="empty">${t('No activities match these filters.')}</div>`;
     shell('Construction progress', `${ro ? `<p class="small" style="margin:0 0 8px"><span class="badge">${t('View only')}</span></p>` : ''}${filters}<p class="small muted" style="margin:0 0 10px">${t('{n} activities · data date {d}', { n: list.length, d: fmt(S.project.data_date) })}</p>${body}`);
-    $$('[data-view]').forEach(b => b.onclick = () => { P.view = b.dataset.view; soft(renderProgress); });
-    $$('[data-f]').forEach(b => b.onclick = () => { P[b.dataset.f] = b.dataset.v; soft(renderProgress); });
+    $$('[data-view]').forEach(b => b.onclick = () => { P.view = msel(P.view, b.dataset.view, 'period'); soft(renderProgress); });
+    bindWhen(P, 'g', () => soft(renderProgress));
+    $$('[data-f]').forEach(b => b.onclick = () => { P[b.dataset.f] = msel(P[b.dataset.f], b.dataset.v); soft(renderProgress); });
     const q = $('#q'); q.oninput = () => { clearTimeout(q._t); q._t = setTimeout(() => { P.q = q.value; renderProgress().then(() => { const n = $('#q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }); }, 350); };
     $$('.item[data-id]').forEach(el => el.onclick = () => (ro ? viewSheet : progressSheet)(acts.find(a => a.activity_id === el.dataset.id)));
   }
@@ -2818,9 +2852,9 @@ Document Controller – MABANI`;
       <div class="section-h"><h2>${t('Recent')}</h2><span class="small muted">${t('{n} photos', { n: photos.length })}</span></div>
       ${photos.length ? (() => { const F = S.phf = S.phf || { area: '', purpose: '' };
         const pAreas = [...new Set(photos.map(p => p.area).filter(Boolean))], pUsed = PURPOSES.filter(([k]) => photos.some(p => purposeOf(p) === k));
-        const fl = photos.filter(p => (!F.area || p.area === F.area) && (!F.purpose || purposeOf(p) === F.purpose));
-        const chips = `${pUsed.length > 1 ? `<div class="chips" style="margin-bottom:6px"><button class="chip ${!F.purpose ? 'on' : ''}" data-fu="">${t('All purposes')}</button>${pUsed.map(([k, l]) => `<button class="chip ${F.purpose === k ? 'on' : ''}" data-fu="${k}">${t(l)}</button>`).join('')}</div>` : ''}
-          ${pAreas.length > 1 ? `<div class="chips" style="margin-bottom:10px"><button class="chip ${!F.area ? 'on' : ''}" data-fa="">${t('All')}</button>${pAreas.map(a => `<button class="chip ${F.area === a ? 'on' : ''}" data-fa="${esc(a)}">${esc(areaLabel(a))}</button>`).join('')}</div>` : ''}`;
+        const fl = photos.filter(p => anyOf(F.area, a => p.area === a) && anyOf(F.purpose, u => purposeOf(p) === u));
+        const chips = `${pUsed.length > 1 ? `<div class="chips" style="margin-bottom:6px"><button class="chip ${isOn(F.purpose, '') ? 'on' : ''}" data-fu="">${t('All purposes')}</button>${pUsed.map(([k, l]) => `<button class="chip ${isOn(F.purpose, k) ? 'on' : ''}" data-fu="${k}">${t(l)}</button>`).join('')}</div>` : ''}
+          ${pAreas.length > 1 ? `<div class="chips" style="margin-bottom:10px"><button class="chip ${isOn(F.area, '') ? 'on' : ''}" data-fa="">${t('All')}</button>${pAreas.map(a => `<button class="chip ${isOn(F.area, a) ? 'on' : ''}" data-fa="${esc(a)}">${esc(areaLabel(a))}</button>`).join('')}</div>` : ''}`;
         const byD = {}; fl.forEach(p => (byD[p.taken_on] = byD[p.taken_on] || []).push(p));
         if (!fl.length) return chips + `<div class="empty">${t('Nothing in this filter.')}</div>`;
         return chips + 
@@ -2828,8 +2862,8 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
           ${PURPOSES.filter(([k]) => byD[dd].some(p => purposeOf(p) === k)).map(([k, l]) => { const g = byD[dd].filter(p => purposeOf(p) === k);
             return `<div class="galcat"><span class="pp-tag ${k}">${t(l)}</span> <span class="muted small">${g.length}</span></div><div class="photo-grid">${g.map(p => `<div class="ph" data-ph="${p.id}" style="cursor:pointer"><img src="${esc(p.url)}" loading="lazy" alt=""><span>${esc(p.item ? p.item + ' – ' : '')}${esc(p.caption || '')}</span></div>`).join('')}</div>`; }).join('')}`).join(''); })() : `<div class="empty">${t('No photos yet.')}</div>`}`);
     $$('[data-pu]').forEach(b => b.onclick = () => { U.purpose = b.dataset.pu; soft(renderPhotos); });
-    $$('[data-fu]').forEach(b => b.onclick = () => { S.phf.purpose = b.dataset.fu; soft(renderPhotos); });
-    $$('[data-fa]').forEach(b => b.onclick = () => { S.phf.area = b.dataset.fa; soft(renderPhotos); });
+    $$('[data-fu]').forEach(b => b.onclick = () => { S.phf.purpose = msel(S.phf.purpose, b.dataset.fu); soft(renderPhotos); });
+    $$('[data-fa]').forEach(b => b.onclick = () => { S.phf.area = msel(S.phf.area, b.dataset.fa); soft(renderPhotos); });
     if ($('#item')) $('#item').onchange = $('#item').oninput = () => { if (U.purpose === 'closeout') U.item = $('#item').value; else U.ref = $('#item').value; };
     $$('[data-ph]').forEach(el => el.onclick = () => photoSheet(photos.find(x => String(x.id) === el.dataset.ph), () => soft(renderPhotos)));
     // photos wait here until "Upload" is tapped
