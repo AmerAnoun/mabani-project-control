@@ -545,3 +545,5 @@ body.dvopen { overflow: hidden; }
 .pl, b.pl, .qline b.pl, .pib-q b.pl { color: var(--plan, #2F6DB5) !important; } .ac, b.ac, .qline b.ac, .pib-q b.ac { color: var(--act, #2E8B57) !important; }
 .sb.ok .ac { color: inherit !important; }
 @media (hover: hover) and (pointer: fine) { .fbox-h, .fbox .fgo, .fbg { display: none !important; } }
+/* 2.9.5 – icons inside full-width buttons stay icon-sized everywhere (the truck on "Add delivery note" in supplier cards was filling the button) */
+.btn > svg, .btn.block > svg, label.btn > svg { width: 20px; height: 20px; flex: none; }
