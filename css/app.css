@@ -470,7 +470,7 @@ input[type="date"].input::-webkit-date-and-time-value { text-align: start; }
 .tip { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; border: 1.3px solid var(--teal); color: var(--slate); background: var(--white);
   font: italic 700 10.5px/1 Georgia, 'Times New Roman', serif; cursor: pointer; flex: none; margin-inline-end: 6px; vertical-align: 1px; user-select: none; }
 .tip:hover, .tip:focus-visible { background: var(--slate); color: #fff; border-color: var(--slate); outline: none; }
-.tip.abs { position: absolute; top: 6px; inset-inline-start: 6px; margin: 0; }
+.tip.abs { position: absolute; top: 6px; inset-inline-end: 6px; margin: 0; }
 .has-tip { position: relative; }
 .ek.has-tip, .ovst.has-tip { padding-top: 12px; }
 .tipbox { position: absolute; z-index: 60; background: var(--slate); color: #fff; font-size: 12.5px; line-height: 1.5; padding: 10px 12px; border-radius: 10px; box-shadow: 0 6px 22px rgba(35,48,58,.28); }
@@ -478,3 +478,6 @@ a.ovst { text-decoration: none; display: block; } a.ovst:active { transform: sca
 .ovqa tr.go { cursor: pointer; } .ovqa tr.go:active td { background: var(--lteal); }
 .ovqa td:first-child .tip { margin-inline-end: 6px; }
 .tipbox .tipx { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.25); font-weight: 700; }
+.lsec { display: flex; align-items: center; gap: 8px; padding: 10px 12px 6px; font-size: 12px; font-weight: 700; color: var(--slate); text-transform: uppercase; letter-spacing: .03em; background: var(--cream); border-top: 1px solid var(--line); }
+.lsec:first-child { border-top: 0; } .lsec b { margin-inline-start: auto; font-size: 11px; background: var(--lteal); border-radius: 99px; padding: 0 8px; }
+.lsec.bad { color: var(--late); } .lsec.bad b { background: #F7D9D6; } .lsec.warn { color: var(--warn); } .lsec.warn b { background: #FBE7CC; } .lsec.ok { color: var(--ok); } .lsec.ok b { background: #DCEFE0; }
