@@ -289,6 +289,20 @@
         chk(await sb.storage.from('reports').upload(path, file, { contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
         return chk(await sb.from('hse_reports').upsert({ project_id: pid, file_path: path, issued_at: new Date().toISOString(), ...meta }, { onConflict: 'project_id,cutoff' }).select().single());
       },
+      // 2.12.0: Daily Site Report and HSE log
+      async dailyWork(pid, day) { return chk(await sb.from('daily_work').select('*').eq('project_id', pid).eq('day', day).order('id')); },
+      async saveWork(pid, row) { const { id, ...f } = row; return id ? chk(await sb.from('daily_work').update(f).eq('id', id).select().single()) : chk(await sb.from('daily_work').insert({ project_id: pid, ...f }).select().single()); },
+      async delWork(id) { await this.delRow('daily_work', id); },
+      async dailyReports(pid) { return chk(await sb.from('daily_reports').select('*').eq('project_id', pid).order('day', { ascending: false }).limit(400)); },
+      async putDailyPdf(pid, day, blob, tag = 'report') { const path = `${pid}/daily/${day}-${tag}-${Date.now()}.${blob.type === 'application/pdf' ? 'pdf' : (blob.type.split('/')[1] || 'bin')}`;
+        chk(await sb.storage.from('reports').upload(path, blob, { contentType: blob.type || 'application/pdf' })); return path; },
+      async issueDaily(pid, row) { return chk(await sb.from('daily_reports').upsert({ project_id: pid, issued_at: new Date().toISOString(), ...row }, { onConflict: 'project_id,day' }).select().single()); },
+      async updateDaily(id, f) { return chk(await sb.from('daily_reports').update(f).eq('id', id).select().single()); },
+      async delDaily(r) { await this.delRow('daily_reports', r.id); await this.rmFiles('reports', [r.file_path, r.consultant?.scan_path]); },
+      async hseEntries(pid, from, to) { return chk(await sb.from('hse_entries').select('*').eq('project_id', pid).gte('day', from).lte('day', to).order('day').order('id')); },
+      async hseOpenObs(pid) { return chk(await sb.from('hse_entries').select('*').eq('project_id', pid).eq('kind', 'observation').is('closed_on', null).order('day')); },
+      async saveHseEntry(pid, row) { const { id, ...f } = row; return id ? chk(await sb.from('hse_entries').update(f).eq('id', id).select().single()) : chk(await sb.from('hse_entries').insert({ project_id: pid, ...f }).select().single()); },
+      async delHseEntry(id) { await this.delRow('hse_entries', id); },
       async fileBlob(bucket, path) { const r = await sb.storage.from(bucket).download(path); if (r.error) throw new Error(r.error.message); return r.data; },
       async fileUrl(bucket, path, name) { const r = await sb.storage.from(bucket).createSignedUrl(path, 900, name ? { download: name } : undefined); if (r.error) throw new Error(r.error.message); return r.data.signedUrl; },
       async updatePhoto(id, fields) { return chk(await sb.from('photos').update(fields).eq('id', id).select().single()); },

@@ -175,6 +175,7 @@
     dn: [I.truck, '{by} added {n} delivery notes', '{by} added 1 delivery note'],
     finance: [I.money, '{by} uploaded the finance update (as of {d})'],
     hse: [I.rep, '{by} issued HSE report {no}'],
+    dsr: [I.rep, '{by} issued daily site report {no}'], dsrsigned: [I.check, 'Daily site report {no} signed by the consultant'],
     report: [I.donut, '{by} published the {no} report', '{by} published {n} reports'],
     issue: [I.info, '{by} raised {n} key issues', '{by} raised a key issue'],
     register: [I.doc, '{by} updated a project register'],
@@ -228,7 +229,7 @@
     const now = Date.now(); NW.touched = true; rows.forEach(([k, r]) => NW.seen.set(nkey(k, r), now)); api.markSeen(S.project.id, rows).catch(e => console.warn('seen', e));
   }
   // which "new" kinds each Home tile and page stands for; pages in AUTO count as seen once opened
-  const NEWK = { '#/procurement': ['lpo', 'dn', 'item', 'sup'], '#/engineering': ['sub', 'log'], '#/photos': ['photo'], '#/gallery': ['photo'], '#/daily': ['daily'], '#/issues': ['issue'], '#/makereports': ['hse'],
+  const NEWK = { '#/procurement': ['lpo', 'dn', 'item', 'sup'], '#/engineering': ['sub', 'log'], '#/photos': ['photo'], '#/gallery': ['photo'], '#/daily': ['daily'], '#/issues': ['issue'], '#/makereports': ['hse'], '#/dsr': ['dsr'],
     '#/payments': ['fin'], '#/reports': ['report'], '#/authorities': ['reg'], '#/review': ['prog'] };
   const AUTO = ['#/photos', '#/gallery', '#/daily', '#/makereports', '#/payments', '#/reports', '#/authorities', '#/review'];
   // opened from a notification or the Activity list: bring the first new thing into view
@@ -355,6 +356,7 @@
       rv0 || can('site_progress') ? api.issues(pid0).then(l => { live.issuesWaiting = l.filter(x => x.status === 'proposed').length; live.issuesOpen = l.filter(x => x.status === 'active').length; }).catch(() => {}) : null,
       can('submittal_upload') || can('view_status') ? Promise.all([api.subLatest(pid0), api.subItems(pid0), api.subsDoneInP6(pid0)]).then(([u, items, done]) => { if (!u) return; const d = new Set(done), asAt = u.log_date || today();
         live.qaOpen = ['ncr', 'sor'].reduce((n, k) => n + (u.data?.qa?.[k] || []).filter(x => x.open).length, 0); live.engOverdue = new Set(items.filter(i => (i.extra?.kind || 'submittal') !== 'inspection' && i.status === 'NS' && !d.has(i.sub_activity_id) && i.extra?.planned_submission && i.extra.planned_submission < asAt).map(i => i.log_name + '|' + (i.ref || '#' + i.sn))).size; }).catch(() => {}) : null,
+      can('daily') || isAdmin() ? api.dailyReports(pid0).then(l => { live.dsrToday = l.some(r => r.day === today()); }).catch(() => {}) : null,
       api.registers(pid0).then(R => { if (R.authority && window.Registers) live.nocOverdue = window.Registers.nocRows(R.authority.data, addDays(today(), -7), today()).filter(r => r.overdue).length; }).catch(() => {}) ]);
     if (can('daily') || seeProg) [acts, days] = await Promise.all([seeProg ? loadActs() : [], (can('daily') || seeProg) ? api.dailyDays(S.project.id).catch(() => []) : []]);
     await liveP;
@@ -364,6 +366,9 @@
       T(mine('site_progress') ? 'task' : 'site', '#/progress', I.prog, 'Construction progress', `<span class="s">${t('{n} in progress', { n: inprog })}${late ? ` · <b style="color:var(--late)">${t('{n} late', { n: late })}</b>` : ''}</span>`); }
     if (can('photos')) T(mine('photos') ? 'task' : 'site', '#/photos', I.cam, 'Site photos', ns('Upload today’s photos'));
     else if (can('view_progress')) T('site', '#/gallery', I.cam, 'Site photos', ns('View and download'));
+    if (can('daily') || isAdmin()) T(mine('daily') ? 'task' : 'site', '#/dsr', I.rep, 'Daily site report', live.dsrToday ? `<span class="s done">${t('✓ Issued today')}</span>` : mine('daily') ? `<span class="s due">${t('Issue today’s report')}</span>` : ns('Signed by contractor and consultant'));
+    else if (can('view_progress') || can('view_reports')) T('site', '#/dsr', I.rep, 'Daily site reports', ns('Signed daily reports'));
+    if (can('daily') || isAdmin() || can('view_reports')) T(mine('daily') ? 'task' : 'site', '#/hselog', I.check, 'HSE log', ns('Incidents, observations, toolbox talks'));
     if (can('daily') || isAdmin()) T(mine('daily') ? 'task' : 'site', '#/makereports', I.rep, mine('daily') ? 'Create reports' : 'HSE reports', ns('Weekly HSE report'));
     else if (can('view_reports')) T('site', '#/makereports', I.rep, 'HSE reports', ns('Issued weekly HSE reports'));
     if (can('submittal_upload') || can('view_status')) T(mine('submittal_upload') ? 'task' : 'eng', '#/engineering', I.doc, 'Engineering', cnt(live.engOverdue, '{n} not submitted by the baseline date') || ns(mine('submittal_upload') ? 'Upload the updated log' : 'Submittals and approvals'));
@@ -1487,12 +1492,13 @@
     shell('Create reports', `
       ${mk ? `<div class="card"><div class="ov-h">${t('Weekly HSE report')}</div>
         ${last ? `<div class="kvrow"><span>${t('Last issued')}</span><b dir="ltr">${esc(last.report_no)} · ${fmt(last.cutoff)}</b></div>
-          <button class="btn block" style="margin-top:10px" onclick="location.hash='#/safety'">${t('Create {n} (cut-off {d})', { n: esc(nextNo), d: fmt(nextCut) })}</button>`
+          <button class="btn block" style="margin-top:10px" onclick="location.hash='#/safety'">${t('Complete and issue {n} (cut-off {d})', { n: esc(nextNo), d: fmt(nextCut) })}</button>`
         : `<p class="small muted" style="margin-top:0">${t('First time only: issue last week’s final report below. From then on the app creates each new report from the last issued one.')}</p>`}
-        <div class="section-h" style="margin-top:16px"><h2 style="font-size:14px">${t('Issue the final report')}</h2></div>
-        <p class="small muted" style="margin-top:0">${t('After completing the report in Excel and saving it, drop it here. It becomes the official copy and the base for next week’s report.')}</p>
+        <button class="btn ghost block" style="margin-top:8px" onclick="location.hash='#/hselog'">${t('HSE log – incidents, observations, toolbox talks')}</button>
+        <details style="margin-top:14px"><summary class="small" style="cursor:pointer">${t('Or issue a report completed in Excel')}</summary>
+        <p class="small muted">${t('Only if a report was finished outside the app: open it in Excel, save it, then drop it here. It becomes the official copy and the base for next week’s report.')}</p>
         <label class="drop" for="hif">${I.upload}<div><b>${t('Choose or drop the final HSE report (.xlsx)')}</b></div></label>
-        <input type="file" id="hif" accept=".xlsx" class="hidden"><div id="hir"></div>
+        <input type="file" id="hif" accept=".xlsx" class="hidden"><div id="hir"></div></details>
       </div>` : ''}
       <div class="section-h"><h2>${t('Issued HSE reports')}</h2><span class="muted small">${list.length}</span></div>
       <div class="list">${list.length ? list.map(r => `<div class="item" data-hse="${r.id}" style="cursor:pointer"><div class="main"><div class="nm" dir="ltr">${esc(r.report_no)}</div>
@@ -1523,7 +1529,284 @@
     };
   }
 
-  // ------------------------------------------------------------ WEEKLY HSE REPORT (Tareef: next week's file from last week's, with safety photos)
+  // ============================================================ 2.12.0 – HSE LOG (feeds the weekly HSE report) =====================
+  const HSE_KINDS = [['incident', 'Incident / near miss'], ['observation', 'Observation (unsafe act / condition)'], ['tbt', 'Toolbox talk'], ['inspection', 'Inspection'],
+    ['induction', 'Induction (new workers)'], ['training', 'Training'], ['drill', 'Emergency drill'], ['warning', 'Warning letter / violation']];
+  const HSE_ACT = { tbt: 'Toolbox Talk', inspection: 'Inspection', induction: 'Induction', training: 'Training', drill: 'Emergency Drill', warning: 'Warning Letter / Violation' };
+  const meName = () => S.me?.known_as || S.me?.full_name || S.me?.email || '';
+  const hseLabel = k => t((HSE_KINDS.find(x => x[0] === k) || [k, k])[1]);
+  const hseText = e => { const d = e.data || {}; return e.kind === 'incident' ? `${d.type || ''} – ${d.description || ''}` : e.kind === 'observation' ? `${d.category ? d.category + ' – ' : ''}${d.text || ''}` : `${d.topic || ''}${d.attendees ? ' · ' + t('{n} attendees', { n: d.attendees }) : ''}`; };
+  function hseFields(kind) {
+    const L = HseReport.LISTS;
+    if (kind === 'incident') return [['time', 'Time', 'time'], ['location', 'Location'], ['type', 'Type', L.incident], ['description', 'Description', 'area'], ['person', 'Person / company'], ['injury', 'Injury / damage'],
+      ['action', 'Immediate action', 'area'], ['root', 'Root cause'], ['corrective', 'Corrective action', 'area'], ['status', 'Status', ['Open', 'Closed']]];
+    if (kind === 'observation') return [['location', 'Location'], ['category', 'Category', L.category], ['text', 'Observation (unsafe act / condition)', 'area'], ['risk', 'Risk level', L.risk],
+      ['responsible', 'Responsible'], ['action', 'Corrective action', 'area'], ['target', 'Target date', 'date']];
+    return [['topic', kind === 'inspection' ? 'Area / item inspected' : 'Topic'], ['by', 'Conducted by'], ['attendees', kind === 'induction' ? 'Number of new workers inducted' : 'Attendees', 'num'],
+      ['findings', 'Findings / remarks', 'area'], ['status', 'Status', ['Done', 'Planned']]];
+  }
+  function hseForm(kind, row, day, after) {
+    const d = row?.data || {}, F = hseFields(kind), canEd = can('daily') || isAdmin();
+    const inp = ([k, l, ty]) => Array.isArray(ty) ? `<select class="input" id="hf_${k}">${ty.map(o => `<option ${(d[k] ?? (k === 'status' ? ty[0] : '')) === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`
+      : ty === 'area' ? `<textarea class="input" id="hf_${k}" rows="2">${esc(d[k] || '')}</textarea>`
+      : `<input class="input" id="hf_${k}" ${ty === 'date' ? 'type="date"' : ty === 'time' ? 'type="time"' : ty === 'num' ? 'inputmode="numeric"' : ''} value="${esc(d[k] ?? (k === 'by' ? meName() : ''))}">`;
+    sheet(`<h2 style="margin:0 0 4px">${hseLabel(kind)}</h2><div class="small muted">${t('Goes into the weekly HSE report and the daily site report.')}</div>
+      <div class="field" style="margin-top:10px"><label>${t('Date')}</label><input class="input" type="date" id="hf_day" value="${esc(row?.day || day)}" max="${today()}"></div>
+      ${F.map(f => `<div class="field"><label>${t(f[1])}</label>${inp(f)}</div>`).join('')}
+      ${kind === 'observation' ? `<div class="field"><label>${t('Date closed')} <span class="muted small">${t('leave empty while open')}</span></label><input class="input" type="date" id="hf_closed" value="${esc(row?.closed_on || '')}"></div>` : ''}
+      ${canEd ? `<button class="btn block" id="hfgo">${t('Save')}</button>${row ? `<button class="btn ghost block" id="hfdel" style="margin-top:8px;color:var(--late)">${t('Delete')}</button>` : ''}` : ''}`, (el, close) => {
+      el.guard = true;
+      if (!canEd) { $$('input,select,textarea', el).forEach(x => x.disabled = true); return; }
+      $('#hfgo', el).onclick = async () => {
+        const data = {}; F.forEach(([k, , ty]) => { const v = $('#hf_' + k, el).value.trim(); data[k] = ty === 'num' ? (v === '' ? null : +v.replace(/\D/g, '')) : v; });
+        const req = kind === 'incident' ? 'description' : kind === 'observation' ? 'text' : 'topic';
+        if (!data[req]) return toast(t('Fill in: {f}', { f: t((F.find(f => f[0] === req) || [])[1]) }), true);
+        const b = $('#hfgo', el); b.disabled = true;
+        try { await api.saveHseEntry(S.project.id, { id: row?.id, kind, day: $('#hf_day', el).value || day, data, closed_on: kind === 'observation' ? ($('#hf_closed', el).value || null) : null });
+          toast(t('Saved')); close(); after?.(); } catch (err) { toast(err.message, true); b.disabled = false; }
+      };
+      if ($('#hfdel', el)) $('#hfdel', el).onclick = async () => { if (!confirm(t('Delete this entry?'))) return; try { await api.delHseEntry(row.id); toast(t('Deleted')); close(); after?.(); } catch (err) { toast(err.message, true); } };
+    });
+  }
+  const HL = { to: null };
+  async function renderHseLog() {
+    if (!can('daily') && !isAdmin() && !can('view_reports')) return renderHome();
+    const ed = can('daily') || isAdmin();
+    HL.to = HL.to || weekEnd(today()); const from = addDays(HL.to, -6);
+    shell('HSE log', `<div class="empty">${t('Loading…')}</div>`, { back: true });
+    const [list, open] = await Promise.all([api.hseEntries(S.project.id, from, HL.to), api.hseOpenObs(S.project.id)]);
+    const older = open.filter(o => o.day < from), byDay = {}; list.forEach(e => (byDay[e.day] = byDay[e.day] || []).push(e));
+    const cnt = k => list.filter(e => e.kind === k).length;
+    const row = e => `<div class="item" data-he="${e.id}" style="cursor:pointer"><div class="main"><div class="nm"><span class="badge ${e.kind === 'incident' ? 'late' : e.kind === 'observation' ? (e.closed_on ? 'ok' : 'warn') : ''}">${hseLabel(e.kind)}</span> ${esc(hseText(e))}</div>
+      <div class="meta">${fmt(e.day)}${e.data?.location ? ' · ' + esc(e.data.location) : ''}${e.kind === 'observation' ? ' · ' + (e.closed_on ? t('Closed {d}', { d: fmt(e.closed_on) }) : t('Open')) : ''}</div></div><span class="chev">›</span></div>`;
+    shell('HSE log', `
+      <p class="small muted" style="margin-top:0">${t('Record incidents, observations, toolbox talks, inspections and inductions as they happen. The weekly HSE report and the daily site report are filled from this log – nothing to type in Excel.')}</p>
+      <div class="row2" style="align-items:center;margin-bottom:10px"><button class="btn ghost sm" id="hlp">‹</button><div style="flex:1;text-align:center"><b>${t('Week {a} – {b}', { a: fmt(from), b: fmt(HL.to) })}</b></div><button class="btn ghost sm" id="hln" ${HL.to >= weekEnd(today()) ? 'disabled' : ''}>›</button></div>
+      <div class="card flat"><div class="kv">${kvi('Incidents', String(cnt('incident')))}${kvi('Observations', String(cnt('observation')))}${kvi('Toolbox talks', String(cnt('tbt')))}${kvi('Inspections', String(cnt('inspection')))}${kvi('Inducted', String(list.filter(e => e.kind === 'induction').reduce((a, e) => a + (+e.data?.attendees || 0), 0)))}</div></div>
+      ${ed ? `<div class="chips" style="flex-wrap:wrap;margin:12px 0">${HSE_KINDS.map(([k, l]) => `<button class="chip" data-hk="${k}">+ ${t(l)}</button>`).join('')}</div>` : ''}
+      ${older.length ? `<div class="section-h"><h2>${t('Open observations from earlier weeks')}</h2><span class="muted small">${older.length}</span></div><div class="list">${older.map(row).join('')}</div>` : ''}
+      <div class="section-h"><h2>${t('This week')}</h2><span class="muted small">${list.length}</span></div>
+      ${list.length ? Object.keys(byDay).sort().reverse().map(d => `<div class="small muted" style="margin:10px 2px 4px">${fmt(d)}</div><div class="list">${byDay[d].map(row).join('')}</div>`).join('')
+        : `<div class="empty">${t('Nothing recorded this week. If there were no incidents, the report says NIL automatically.')}</div>`}`, { back: true });
+    $('#hlp').onclick = () => { HL.to = addDays(HL.to, -7); quiet(renderHseLog); };
+    $('#hln').onclick = () => { HL.to = addDays(HL.to, 7); quiet(renderHseLog); };
+    $$('[data-hk]').forEach(b => b.onclick = () => hseForm(b.dataset.hk, null, today() < HL.to ? today() : HL.to, () => quiet(renderHseLog)));
+    $$('[data-he]').forEach(x => x.onclick = () => { const e = [...list, ...older].find(y => String(y.id) === x.dataset.he); hseForm(e.kind, e, e.day, () => quiet(renderHseLog)); });
+  }
+
+  // weekly HSE report content from the HSE log (incidents, observations incl. still-open ones, inspections & toolbox talks)
+  async function hseWeekEntries(cutoff) {
+    const from = addDays(cutoff, -6), all = await api.hseEntries(S.project.id, '2000-01-01', cutoff);
+    const wk = all.filter(e => e.day >= from), obsAll = all.filter(e => e.kind === 'observation' && (e.day >= from || !e.closed_on || e.closed_on >= from));
+    const yy = cutoff.slice(2, 4);
+    const obsRef = e => e.data?.ref || `OBS-${yy}-${String(e.id).padStart(4, '0')}`;
+    return {
+      incidents: wk.filter(e => e.kind === 'incident').map((e, i) => ({ ref: e.data?.ref || `INC-${yy}-${String(e.id).padStart(4, '0')}`, day: e.day, ...e.data })),
+      observations: obsAll.map(e => ({ ...e.data, ref: obsRef(e), day: e.day, closed_on: e.closed_on && e.closed_on <= cutoff ? e.closed_on : null })),
+      activities: wk.filter(e => HSE_ACT[e.kind]).map(e => ({ day: e.day, type: HSE_ACT[e.kind], topic: e.data?.topic, by: e.data?.by, attendees: e.data?.attendees, findings: e.data?.findings, status: e.data?.status || 'Done' })),
+      raw: wk };
+  }
+
+  // signature pad: resolves to a PNG data URL (or null when cancelled)
+  function signPad(title, name, note) {
+    return new Promise(res => { let done = false;
+      sheet(`<h2 style="margin:0 0 4px">${esc(title)}</h2>${note ? `<div class="small muted">${esc(note)}</div>` : ''}
+        <div class="field" style="margin-top:10px"><label>${t('Name')}</label><input class="input" id="sgn" value="${esc(name || '')}"></div>
+        <div class="sigbox"><canvas id="sgc" width="900" height="300"></canvas><span>${t('Sign here')}</span></div>
+        <div class="two" style="margin-top:10px"><button class="btn ghost" id="sgx">${t('Clear')}</button><button class="btn" id="sgo">${t('Sign')}</button></div>`, (el, close) => {
+        const c = $('#sgc', el), g = c.getContext('2d'); let drawn = false, last = null;
+        g.lineWidth = 4; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#1d2a6b';
+        const pt = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
+        c.onpointerdown = e => { c.setPointerCapture(e.pointerId); last = pt(e); drawn = true; el.querySelector('.sigbox span').style.display = 'none'; };
+        c.onpointermove = e => { if (!last) return; const p = pt(e); g.beginPath(); g.moveTo(...last); g.lineTo(...p); g.stroke(); last = p; };
+        c.onpointerup = c.onpointercancel = () => { last = null; };
+        $('#sgx', el).onclick = () => { g.clearRect(0, 0, c.width, c.height); drawn = false; el.querySelector('.sigbox span').style.display = ''; };
+        $('#sgo', el).onclick = () => { const nm = $('#sgn', el).value.trim(); if (!nm) return toast(t('Enter the name.'), true); if (!drawn) return toast(t('Sign in the box first.'), true);
+          done = true; close(); res({ name: nm, sig: c.toDataURL('image/png'), at: new Date().toISOString() }); };
+        const obs = new MutationObserver(() => { if (!document.body.contains(el)) { obs.disconnect(); if (!done) res(null); } }); obs.observe(document.body, { childList: true, subtree: true });
+      });
+    });
+  }
+
+  // ============================================================ 2.12.0 – DAILY SITE REPORT (DSR) ===================================
+  const DSR = { day: null };
+  const dsrNo = (list, day) => { const same = list.find(r => r.day === day); if (same) return same.report_no; const n = list.filter(r => r.day < day).length + 1; return `${S.project.code}-DSR-${String(n).padStart(3, '0')}`; };
+  async function dsrModel(day) {
+    const pid = S.project.id;
+    S.res = S.res || await api.resources(pid);
+    const [cur, work, dns, items, photos, hse, issues, wx] = await Promise.all([api.daily(pid, day), api.dailyWork(pid, day), api.dns(pid).catch(() => []), api.procItems(pid).catch(() => []),
+      api.photosAll(pid).catch(() => []), api.hseEntries(pid, day, day).catch(() => []), api.issues(pid).catch(() => []), weatherFor(day)]);
+    const nm = c => (S.res.find(x => x.code === c) || {}).name || String(c).replace(/^X:/, '');
+    const mp = cur.manpower.filter(r => (+r.mabani || 0) + (+r.subcontractor || 0) > 0).map(r => ({ trade: nm(r.resource_code), m: +r.mabani || 0, s: +r.subcontractor || 0 }));
+    const eq = (cur.equipment || []).filter(r => +r.qty > 0).map(r => ({ name: nm(r.resource_code), qty: +r.qty }));
+    const dl = dns.filter(d => d.received_date === day).map(d => ({ dn: d.dn_number || '', supplier: d.supplier || '', material: items.find(i => i.id === d.procurement_item_id)?.material || '', qty: d.qty, unit: d.unit || '', ref: d.order_ref || '' }));
+    const ph = photos.filter(p => p.taken_on === day);
+    const iss = issues.filter(i => String(i.entered_at || '').slice(0, 10) === day || (i.status === 'active' && String(i.entered_at || '').slice(0, 10) <= day)).map(i => i.text);
+    const isFri = new Date(day + 'T00:00:00').getDay() === 5;
+    const m = mp.reduce((a, r) => a + r.m, 0), s = mp.reduce((a, r) => a + r.s, 0);
+    return { day, weather: wx, isFri, manpower: mp, mTot: m, sTot: s, equipment: eq, work, deliveries: dl, photos: ph, hse, issues: iss, manhours: (m + s) * 8 };
+  }
+  async function renderDsr() {
+    if (!can('daily') && !can('view_progress') && !can('view_reports') && !isAdmin()) return renderHome();
+    const ed = can('daily') || isAdmin();
+    DSR.day = DSR.day || today();
+    shell('Daily site report', `<div class="empty">${t('Loading…')}</div>`, { back: true });
+    const [list, M, acts] = await Promise.all([api.dailyReports(S.project.id), dsrModel(DSR.day), ed && (can('site_progress') || can('view_progress')) ? loadActs().catch(() => []) : []]);
+    const issued = list.find(r => r.day === DSR.day), no = dsrNo(list, DSR.day);
+    DSR.pick = DSR.pickDay === DSR.day ? DSR.pick : M.photos.filter(p => purposeOf(p) === 'progress').slice(0, 6).map(p => p.id).concat(M.photos.filter(p => purposeOf(p) !== 'progress').slice(0, 2).map(p => p.id)).slice(0, 6);
+    DSR.pickDay = DSR.day; DSR.rem = DSR.remDay === DSR.day ? DSR.rem : (issued?.content?.remarks || ''); DSR.plan = DSR.remDay === DSR.day ? DSR.plan : (issued?.content?.plan || ''); DSR.remDay = DSR.day;
+    const ok = (b, txt, link, linkTxt) => `<div class="ckl ${b ? 'ok' : ''}"><i>${b ? '✓' : '!'}</i><span>${txt}</span>${link && ed ? `<a href="${link}">${t(linkTxt)}</a>` : ''}</div>`;
+    const wx = M.weather;
+    const statusBadge = r => r.status === 'signed' ? `<span class="badge ok">${t('Signed by both')}</span>` : `<span class="badge warn">${t('Awaiting consultant')}</span>`;
+    shell('Daily site report', `
+      <div class="two" style="margin-bottom:10px"><input class="input" type="date" id="dsd" value="${DSR.day}" max="${today()}"><div class="small muted" style="align-self:center"><b dir="ltr">${esc(no)}</b>${issued ? ' · ' + statusBadge(issued) : ''}</div></div>
+      ${issued ? `<div class="card flat"><div class="kvrow"><span>${t('Issued')}</span><b>${fmt(issued.day)} · ${esc(issued.contractor?.name || '')}</b></div>
+        <div class="kvrow"><span>${t('Consultant')}</span><b>${issued.consultant?.name ? esc(issued.consultant.name) + ' · ' + fmt(String(issued.consultant.at).slice(0, 10)) : t('Not signed yet')}</b></div>
+        <div class="two" style="margin-top:10px"><button class="btn ghost" id="dso">${I.doc} ${t('Open PDF')}</button>${ed && issued.status !== 'signed' ? `<button class="btn" id="dsc">${t('Consultant signs')}</button>` : `<span></span>`}</div>
+        ${ed && issued.status !== 'signed' ? `<label class="drop" for="dsu" style="margin-top:10px">${I.upload}<div><b>${t('Or upload the copy signed on paper')}</b></div><div class="small muted">${t('PDF or photo of the signed report')}</div></label><input type="file" id="dsu" accept="application/pdf,image/*" class="hidden">` : ''}
+        ${issued.consultant?.scan_path ? `<button class="btn ghost block" id="dss" style="margin-top:8px">${t('Open the signed paper copy')}</button>` : ''}</div>` : ''}
+      <div class="card"><div class="ov-h">${t('Ready to issue?')}</div>
+        ${ok(!!wx, wx ? `${t('Weather')}: ${wx.tmax}° / ${wx.tmin}°C · ${t('wind {w} km/h', { w: wx.wind })}${wx.rain ? ' · ' + t('rain {r} mm', { r: wx.rain }) : ''}${wx.desc ? ' · ' + t(wx.desc) : ''}` : t('Weather not available – check the connection'))}
+        ${ok(M.manpower.length || M.isFri, M.manpower.length ? t('Manpower: {n} (Mabani {m} · Sub {s})', { n: M.mTot + M.sTot, m: M.mTot, s: M.sTot }) + (M.equipment.length ? ' · ' + t('{n} equipment', { n: M.equipment.reduce((a, e) => a + e.qty, 0) }) : '') : M.isFri ? t('Friday – non-working day') : t('Manpower not entered'), '#/daily', 'Daily')}
+        ${ok(M.work.length, M.work.length ? t('{n} work item(s) with quantities', { n: M.work.length }) : t('No work quantities yet – add them below'))}
+        ${ok(true, M.deliveries.length ? t('{n} delivery note(s) received today', { n: M.deliveries.length }) : t('No delivery notes received today'), '#/delivery', 'Delivery notes')}
+        ${ok(true, M.photos.length ? t('{n} photo(s) taken today', { n: M.photos.length }) : t('No photos today'), '#/photos', 'Photos')}
+        ${ok(true, M.hse.length ? t('HSE: {n} entry(ies) today', { n: M.hse.length }) : t('HSE: no incident recorded today (NIL)'), '#/hselog', 'HSE log')}
+      </div>
+      <div class="card"><div class="ov-h">${t('Work done today – quantities')}</div>
+        ${M.work.length ? `<div class="list">${M.work.map(w => `<div class="item" data-w="${w.id}" style="cursor:pointer"><div class="main"><div class="nm">${esc(w.description)}</div><div class="meta">${esc(w.location || '')}${w.qty != null ? ` · <b dir="ltr">${fq(+w.qty, w.unit)}</b>` : ''}${w.remarks ? ' · ' + esc(w.remarks) : ''}</div></div><span class="chev">›</span></div>`).join('')}</div>` : `<p class="small muted" style="margin:0">${t('Nothing yet.')}</p>`}
+        ${ed ? `<button class="btn ghost block" id="dwa" style="margin-top:8px">+ ${t('Add work quantity')}</button>` : ''}</div>
+      ${M.deliveries.length ? `<div class="card"><div class="ov-h">${t('Materials delivered to site')}</div>${M.deliveries.map(d => `<div class="kvrow"><span>${esc(d.material || d.supplier)}<br><span class="small muted" dir="ltr">DN ${esc(d.dn)} · ${esc(d.supplier)}</span></span><b dir="ltr">${d.qty != null ? fq(+d.qty, d.unit) : '–'}</b></div>`).join('')}</div>` : ''}
+      ${M.photos.length ? `<div class="card"><div class="ov-h">${t('Photos in the report')} <span class="muted small">${DSR.pick.length}/6</span></div><div class="gal">${M.photos.map(p => { const i = DSR.pick.indexOf(p.id);
+        return `<button data-dp="${p.id}" class="${i >= 0 ? 'sel' : ''}"><img src="${esc(p.url)}" alt="" loading="lazy">${i >= 0 ? `<i>${i + 1}</i>` : ''}<em>${esc(p.caption || '')}</em></button>`; }).join('')}</div></div>` : ''}
+      <div class="card"><div class="ov-h">${t('Remarks, instructions and plan')}</div>
+        <div class="field"><label>${t('Remarks / consultant instructions / delays')}</label><textarea class="input" id="dsrr" rows="3" ${ed ? '' : 'disabled'}>${esc(DSR.rem)}</textarea></div>
+        <div class="field" style="margin-bottom:0"><label>${t('Plan for tomorrow')}</label><textarea class="input" id="dsrp" rows="2" ${ed ? '' : 'disabled'}>${esc(DSR.plan)}</textarea></div></div>
+      ${ed ? `<button class="btn block" id="dsi" ${M.manpower.length || M.isFri ? '' : 'disabled'}>${issued ? t('Re-issue {n} (replaces the issued copy)', { n: esc(no) }) : t('Sign and issue {n}', { n: esc(no) })}</button>
+        <p class="small muted" id="dsst">${t('One tap: the app makes the PDF with your signature. The consultant then signs on this phone, or you upload the copy he signed.')}</p>` : ''}
+      <div class="section-h"><h2>${t('Issued daily reports')}</h2><span class="muted small">${list.length}</span></div>
+      <div class="list">${list.length ? list.slice(0, 60).map(r => `<div class="item" data-ds="${r.day}" style="cursor:pointer"><div class="main"><div class="nm"><span dir="ltr">${esc(r.report_no)}</span> · ${fmt(r.day)}</div><div class="meta">${statusBadge(r)}</div></div><span class="chev">›</span></div>`).join('') : `<div class="empty">${t('No daily report issued yet.')}</div>`}</div>`, { back: true });
+    $('#dsd').onchange = e => { DSR.day = e.target.value; quiet(renderDsr); };
+    $$('[data-ds]').forEach(x => x.onclick = () => { DSR.day = x.dataset.ds; quiet(renderDsr); scrollTo(0, 0); });
+    if ($('#dsrr')) $('#dsrr').oninput = e => { DSR.rem = e.target.value; };
+    if ($('#dsrp')) $('#dsrp').oninput = e => { DSR.plan = e.target.value; };
+    $$('[data-dp]').forEach(b => b.onclick = () => { if (!ed) return; const id = +b.dataset.dp, i = DSR.pick.indexOf(id); if (i >= 0) DSR.pick.splice(i, 1); else if (DSR.pick.length < 6) DSR.pick.push(id); else return toast(t('6 photos maximum.'), true); quiet(renderDsr); });
+    const workForm = w => sheet(`<h2 style="margin:0 0 8px">${t('Work quantity')} · ${fmt(DSR.day)}</h2>
+      <div class="field"><label>${t('Work done (activity)')}</label><input class="input" id="wd" list="wdl" value="${esc(w?.description || '')}" placeholder="${t('e.g. Pile cap concrete PC-01 to PC-12')}"><datalist id="wdl">${acts.filter(a => a.started && !a.done).slice(0, 80).map(a => `<option value="${esc(a.name || a.activity_name || '')}">`).join('')}</datalist></div>
+      <div class="field"><label>${t('Location')}</label><input class="input" id="wl" value="${esc(w?.location || '')}" placeholder="${t('e.g. Mosque – grid A–C')}"></div>
+      <div class="two"><div class="field"><label>${t('Quantity')}</label><input class="input num" id="wq" inputmode="decimal" value="${w?.qty ?? ''}"></div><div class="field"><label>${t('Unit')}</label><input class="input" id="wu" list="wul" value="${esc(w?.unit || '')}"><datalist id="wul">${['m3', 'm2', 'm', 'ton', 'kg', 'nos', 'LS', '%'].map(u => `<option value="${u}">`).join('')}</datalist></div></div>
+      <div class="field"><label>${t('Remarks')}</label><input class="input" id="wr" value="${esc(w?.remarks || '')}"></div>
+      <button class="btn block" id="wgo">${t('Save')}</button>${w ? `<button class="btn ghost block" id="wdel" style="margin-top:8px;color:var(--late)">${t('Delete')}</button>` : ''}`, (el, close) => {
+      el.guard = true;
+      $('#wgo', el).onclick = async () => { const description = $('#wd', el).value.trim(); if (!description) return toast(t('Describe the work done.'), true);
+        const q = $('#wq', el).value.replace(',', '.').trim();
+        try { await api.saveWork(S.project.id, { id: w?.id, day: DSR.day, description, location: $('#wl', el).value.trim() || null, qty: q === '' ? null : +q, unit: $('#wu', el).value.trim() || null, remarks: $('#wr', el).value.trim() || null });
+          close(); quiet(renderDsr); } catch (err) { toast(err.message, true); } };
+      if ($('#wdel', el)) $('#wdel', el).onclick = async () => { try { await api.delWork(w.id); close(); quiet(renderDsr); } catch (err) { toast(err.message, true); } };
+    });
+    if ($('#dwa')) $('#dwa').onclick = () => workForm(null);
+    $$('[data-w]').forEach(x => x.onclick = () => ed && workForm(M.work.find(w => String(w.id) === x.dataset.w)));
+    if ($('#dso')) $('#dso').onclick = () => openFile('reports', issued.file_path, `${issued.report_no} ${issued.day}.pdf`);
+    if ($('#dss')) $('#dss').onclick = () => openFile('reports', issued.consultant.scan_path, `${issued.report_no} signed.${issued.consultant.scan_path.split('.').pop()}`);
+    if ($('#dsi')) $('#dsi').onclick = async () => {
+      const prevSig = (() => { try { return JSON.parse(localStorage.getItem('pmcs-sig:' + S.me.id) || 'null'); } catch { return null; } })();
+      let sig = prevSig && confirm(t('Use your saved signature ({n})? Cancel to sign again.', { n: prevSig.name })) ? { ...prevSig, at: new Date().toISOString() } : null;
+      if (!sig) { sig = await signPad(t('Contractor signature'), meName(), t('Signed for Rapid Building General Contracting (Mabani).')); if (!sig) return;
+        try { localStorage.setItem('pmcs-sig:' + S.me.id, JSON.stringify({ name: sig.name, sig: sig.sig })); } catch (e) {} }
+      const btn = $('#dsi'); btn.disabled = true; $('#dsst').textContent = t('Making the PDF…');
+      try {
+        const content = dsrContent(M, no);
+        const contractor = { ...sig, title: 'Project Manager / Site Engineer', by: S.me.id };
+        const blob = await dsrPdf(content, contractor, null);
+        const path = await api.putDailyPdf(S.project.id, DSR.day, blob);
+        const old = issued?.file_path;
+        await api.issueDaily(S.project.id, { day: DSR.day, report_no: no, content, file_path: path, contractor, consultant: null, status: 'issued' });
+        if (old) api.rmFiles('reports', [old]).catch(() => {});
+        toast(t('{n} issued', { n: no })); quiet(renderDsr);
+      } catch (err) { toast(err.message, true); btn.disabled = false; $('#dsst').textContent = ''; }
+    };
+    if ($('#dsc')) $('#dsc').onclick = async () => {
+      const cons = (S.project.info?.contacts || []).find(c => /consult/i.test(c.company || ''));
+      const sig = await signPad(t('Consultant signature'), issued.consultant?.name || cons?.name || '', t('{c} – reviewed and agreed.', { c: S.project.info?.consultant || S.project.consultant || '' })); if (!sig) return;
+      toast(t('Making the PDF…'));
+      try { const consultant = { ...sig, title: 'Consultant' };
+        const blob = await dsrPdf(issued.content, issued.contractor, consultant);
+        const path = await api.putDailyPdf(S.project.id, issued.day, blob, 'signed');
+        await api.updateDaily(issued.id, { consultant, file_path: path, status: 'signed' }); api.rmFiles('reports', [issued.file_path]).catch(() => {});
+        toast(t('Signed by both parties')); quiet(renderDsr); } catch (err) { toast(err.message, true); }
+    };
+    if ($('#dsu')) $('#dsu').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+      const nm = prompt(t('Consultant’s name on the signed copy:'), (S.project.info?.contacts || []).find(c => /consult/i.test(c.company || ''))?.name || ''); if (nm === null) return;
+      try { const path = await api.putDailyPdf(S.project.id, issued.day, f, 'paper');
+        await api.updateDaily(issued.id, { consultant: { name: nm, at: new Date().toISOString(), scan_path: path, title: 'Consultant' }, status: 'signed' }); toast(t('Signed copy saved')); quiet(renderDsr); }
+      catch (err) { toast(err.message, true); } };
+  }
+  function dsrContent(M, no) {
+    const p = S.project, info = p.info || {};
+    return { no, day: M.day, project: { code: p.code, name: p.name, location: p.location || info.location || '', contract_no: p.contract_no || info.contract_no || '', employer: p.employer || info.employer || '', consultant: p.consultant || info.consultant || '', contractor: info.contractor || 'Rapid Building General Contracting (Mabani) L.L.C.' },
+      weather: M.weather, isFri: M.isFri, manpower: M.manpower, mTot: M.mTot, sTot: M.sTot, equipment: M.equipment,
+      work: M.work.map(w => ({ description: w.description, location: w.location, qty: w.qty, unit: w.unit, remarks: w.remarks })), deliveries: M.deliveries,
+      hse: { manhours: M.manhours, entries: M.hse.map(e => ({ kind: hseLabel(e.kind), text: hseText(e), loc: e.data?.location || '' })) },
+      photos: DSR.pick.map(id => M.photos.find(x => x.id === id)).filter(Boolean).map(x => ({ path: x.file_path, url: x.url, caption: x.caption || '', area: areaLabel(x.area) || '' })),
+      issues: M.issues.slice(0, 8), remarks: DSR.rem.trim(), plan: DSR.plan.trim(), prepared: meName() };
+  }
+  // A4 PDF: blocks are laid out on 794 × 1123 px pages (never split), then each page is drawn by html2canvas
+  async function dsrPdf(c, contractor, consultant) {
+    await loadScriptOnce(LIBS.h2c[0], () => window.html2canvas, LIBS.h2c[1]); await loadScriptOnce(LIBS.pdf[0], () => window.jspdf, LIBS.pdf[1]);
+    const logo = await window.DashPage.rasterize('img/logo-dark.svg', 400).catch(() => '');
+    const photos = [];
+    for (const p of c.photos || []) { try { const b = p.path ? await api.photoBlob(p.path) : await (await fetch(p.url)).blob(); const s = await shrink(b, 900, 0.8);
+      photos.push({ ...p, src: await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(s); }) }); } catch (e) { photos.push({ ...p, src: '' }); } }
+    const e = s => esc(s ?? ''), d = c.day, dow = new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'long' });
+    const nf = v => v == null || v === '' ? '–' : Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 });
+    const tbl = (head, rows, w) => `<table><tr>${head.map((h, i) => `<th style="${w?.[i] ? 'width:' + w[i] : ''}">${h}</th>`).join('')}</tr>${rows.join('')}</table>`;
+    const sec = (title, body) => `<div class="b"><h3>${title}</h3>${body}</div>`;
+    const wx = c.weather;
+    const blocks = [
+      `<div class="b"><table class="kv"><tr><th>Project</th><td>${e(c.project.code)} – ${e(c.project.name)}</td><th>Report No.</th><td><b>${e(c.no)}</b></td></tr>
+        <tr><th>Employer</th><td>${e(c.project.employer)}</td><th>Date</th><td>${e(DashFmt(d))} (${dow})</td></tr>
+        <tr><th>Consultant</th><td>${e(c.project.consultant)}</td><th>Contract No.</th><td>${e(c.project.contract_no)}</td></tr>
+        <tr><th>Contractor</th><td>${e(c.project.contractor)}</td><th>Site status</th><td>${c.isFri ? 'Non-working day (Friday)' : 'Working day'}</td></tr></table></div>`,
+      sec('1. Weather', wx ? `<table class="kv"><tr><th>Temperature</th><td>${wx.tmax}°C max / ${wx.tmin}°C min</td><th>Wind</th><td>${wx.wind} km/h</td></tr><tr><th>Conditions</th><td>${e(wx.desc || '')}</td><th>Rain</th><td>${wx.rain ? wx.rain + ' mm' : 'Nil'}</td></tr></table><div class="note">Source: Open-Meteo, ${e(wx.place)}</div>` : '<p>Not available.</p>'),
+      sec('2. Manpower', c.manpower.length ? tbl(['Trade', 'Mabani', 'Subcontractor', 'Total'], [...c.manpower.map(r => `<tr><td>${e(r.trade)}</td><td class="n">${r.m}</td><td class="n">${r.s}</td><td class="n">${r.m + r.s}</td></tr>`),
+        `<tr class="t"><td>Total</td><td class="n">${c.mTot}</td><td class="n">${c.sTot}</td><td class="n">${c.mTot + c.sTot}</td></tr>`], ['52%', '16%', '16%', '16%']) + `<div class="note">Man-hours today: ${nf(c.hse.manhours)} (8 h/day)</div>` : '<p>No manpower on site.</p>'),
+      sec('3. Plant & equipment', c.equipment.length ? tbl(['Equipment', 'Qty'], c.equipment.map(r => `<tr><td>${e(r.name)}</td><td class="n">${r.qty}</td></tr>`), ['84%', '16%']) : '<p>No equipment recorded.</p>'),
+      sec('4. Work done today – quantities', c.work.length ? tbl(['#', 'Description', 'Location', 'Qty', 'Unit', 'Remarks'], c.work.map((w, i) => `<tr><td class="n">${i + 1}</td><td>${e(w.description)}</td><td>${e(w.location)}</td><td class="n">${nf(w.qty)}</td><td>${e(w.unit)}</td><td>${e(w.remarks)}</td></tr>`), ['5%', '38%', '18%', '10%', '8%', '21%']) : '<p>No quantities recorded.</p>'),
+      sec('5. Materials delivered to site', c.deliveries.length ? tbl(['DN No.', 'Supplier', 'Material', 'Qty', 'Order ref.'], c.deliveries.map(x => `<tr><td>${e(x.dn)}</td><td>${e(x.supplier)}</td><td>${e(x.material)}</td><td class="n">${nf(x.qty)} ${e(x.unit)}</td><td>${e(x.ref)}</td></tr>`), ['14%', '30%', '26%', '14%', '16%']) : '<p>No deliveries today.</p>'),
+      sec('6. Health, safety & environment', c.hse.entries.length ? tbl(['Type', 'Details', 'Location'], c.hse.entries.map(x => `<tr><td>${e(x.kind)}</td><td>${e(x.text)}</td><td>${e(x.loc)}</td></tr>`), ['24%', '56%', '20%']) : '<p>No accidents, incidents or near misses today (NIL).</p>'),
+      sec('7. Issues, instructions & remarks', `${c.issues.length ? `<p><b>Open key issues:</b></p><ul>${c.issues.map(x => `<li>${e(x)}</li>`).join('')}</ul>` : ''}${c.remarks ? `<p>${e(c.remarks).replace(/\n/g, '<br>')}</p>` : ''}${!c.issues.length && !c.remarks ? '<p>None.</p>' : ''}${c.plan ? `<p><b>Plan for tomorrow:</b> ${e(c.plan).replace(/\n/g, '<br>')}</p>` : ''}`),
+      ...(photos.length ? [`<div class="b"><h3>8. Site photos</h3></div>`, ...Array.from({ length: Math.ceil(photos.length / 2) }, (_, i) => `<div class="b ph">${photos.slice(i * 2, i * 2 + 2).map(p => `<figure>${p.src ? `<img src="${p.src}">` : '<div class="noimg"></div>'}<figcaption>${e(p.caption)}${p.area ? ' – ' + e(p.area) : ''}</figcaption></figure>`).join('')}</div>`)] : []),
+      `<div class="b sg"><h3>Signatures</h3><table class="sig"><tr><th>For the Contractor</th><th>For the Consultant</th></tr><tr>
+        <td>${contractor?.sig ? `<img src="${contractor.sig}">` : '<div class="sl"></div>'}<div>Name: <b>${e(contractor?.name || '')}</b></div><div>Date: ${contractor?.at ? e(DashFmt(String(contractor.at).slice(0, 10))) : ''}</div></td>
+        <td>${consultant?.sig ? `<img src="${consultant.sig}">` : '<div class="sl"></div>'}<div>Name: <b>${e(consultant?.name || '')}</b></div><div>Date: ${consultant?.at ? e(DashFmt(String(consultant.at).slice(0, 10))) : ''}</div></td></tr></table></div>`];
+    const host = document.createElement('div'); host.style.cssText = 'position:fixed;left:-10000px;top:0;width:794px';
+    host.innerHTML = `<style>.dsr{width:794px;height:1123px;background:#fff;color:#1d2327;font:11px/1.35 Cairo,Arial,sans-serif;padding:34px 40px 30px;box-sizing:border-box;position:relative;overflow:hidden}
+      .dsr .hd{display:flex;align-items:center;justify-content:space-between;border-bottom:3px solid #90B6BD;padding-bottom:8px;margin-bottom:10px}.dsr .hd img{height:38px}.dsr .hd h1{font-size:17px;margin:0;color:#3C4D57;text-align:right}.dsr .hd small{display:block;font-size:10px;color:#868A8B;font-weight:400}
+      .dsr .bd{height:960px;overflow:hidden}.dsr .ft{position:absolute;left:40px;right:40px;bottom:22px;display:flex;justify-content:space-between;font-size:9px;color:#868A8B;border-top:1px solid #E1EDEF;padding-top:4px}
+      .dsr h3{font-size:12px;color:#fff;background:#3C4D57;margin:10px 0 4px;padding:3px 8px}.dsr table{width:100%;border-collapse:collapse}.dsr th,.dsr td{border:1px solid #c9d3d6;padding:3px 6px;text-align:left;vertical-align:top}
+      .dsr th{background:#E1EDEF;font-weight:700}.dsr td.n{text-align:right}.dsr tr.t td{font-weight:700;background:#FAF8F0}.dsr table.kv{table-layout:fixed}.dsr table.kv th{width:16%}.dsr table.kv td{width:34%}.dsr .note{font-size:9.5px;color:#868A8B;margin-top:3px}.dsr p{margin:4px 0}.dsr ul{margin:4px 0 4px 18px;padding:0}
+      .dsr .ph{display:flex;gap:10px;margin-bottom:6px}.dsr figure{margin:0;flex:1;border:1px solid #c9d3d6;padding:4px}.dsr figure img,.dsr .noimg{width:100%;height:250px;object-fit:cover;display:block;background:#eee}.dsr figcaption{font-size:9.5px;margin-top:3px}
+      .dsr table.sig td{height:110px;width:50%}.dsr table.sig img{height:60px;display:block;margin-bottom:4px}.dsr .sl{height:60px}</style>`;
+    document.body.appendChild(host);
+    const pages = []; let body;
+    const newPage = () => { const pg = document.createElement('div'); pg.className = 'dsr';
+      pg.innerHTML = `<div class="hd">${logo ? `<img src="${logo}">` : '<b>MABANI</b>'}<h1>DAILY SITE REPORT<small>${e(c.project.code)} – ${e(c.project.name)} · ${e(c.no)} · ${e(DashFmt(d))}</small></h1></div><div class="bd"></div><div class="ft"><span>Issued from MABANI PMCS · Prepared by ${e(c.prepared)}</span><span class="pn"></span></div>`;
+      host.appendChild(pg); pages.push(pg); body = pg.querySelector('.bd'); };
+    newPage();
+    for (const html of blocks) { const tmp = document.createElement('div'); tmp.innerHTML = html; const b = tmp.firstElementChild; body.appendChild(b);
+      if (body.scrollHeight > body.clientHeight + 1 && body.children.length > 1) { body.removeChild(b); newPage(); body.appendChild(b); } }
+    pages.forEach((pg, i) => { pg.querySelector('.pn').textContent = `Page ${i + 1} of ${pages.length}`; });
+    try { await Promise.all([...host.querySelectorAll('img')].map(im => im.decode().catch(() => {})));
+      const doc = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
+      for (const [i, pg] of pages.entries()) { const cv = await window.html2canvas(pg, { scale: 2, backgroundColor: '#ffffff', logging: false, width: 794, height: 1123, windowWidth: 794 });
+        if (i) doc.addPage(); doc.addImage(cv.toDataURL('image/jpeg', 0.88), 'JPEG', 0, 0, 210, 297); }
+      return doc.output('blob');
+    } finally { host.remove(); }
+  }
+  const DashFmt = iso => { const [y, m, dd] = String(iso).slice(0, 10).split('-'); return `${dd}-${MON[+m - 1]}-${y}`; };
+
+  // ------------------------------------------------------------ WEEKLY HSE REPORT (Tareef): finalised and issued in the app (2.12.0)
+  // last issued report → next report: manpower from Daily, logs from the HSE log, sections 5–8 reviewed here, safety photos. No Excel step.
   async function renderSafety() {
     if (!can('daily') && !isAdmin()) return renderHome();
     shell('Weekly HSE report', `<div class="empty">${t('Loading…')}</div>`, { back: true });
@@ -1562,69 +1845,117 @@
         fill: { siteDays, subs, mabani: { label: 'Main Contractor – Labour (own crew)', labour: m.labour, days: m.days, manDays: m.manDays, remarks: m.days ? (m.lo === m.hi ? `${m.lo} on site` : `${m.lo}–${m.hi} on site`) : 'No own labour this week' },
                 sub: { label: 'Subcontractors' + (tl ? ' – ' + tl : ''), labour: sb.labour, days: sb.days, manDays: sb.manDays, remarks: sb.days ? `${sb.manDays} man-days` : 'No subcontractor labour this week' } } };
     }
+    // sections 5–8 and names: last week's, reviewed here; plant & equipment also takes this week's Daily › Equipment
+    let EN = null;
+    if (prev && H.cutoff) {
+      if (H.secFor !== prev.report_no + H.cutoff) {
+        const P = JSON.parse(JSON.stringify(prev.sections || {})), from = HseReport.addDays(H.cutoff, -6);
+        const eqd = await api.dailyEquipRange(S.project.id, from, H.cutoff).catch(() => []), by = {}, days = {};
+        eqd.forEach(r => { if (+r.qty > 0) { by[r.resource_code] = (by[r.resource_code] || 0) + +r.qty; (days[r.resource_code] = days[r.resource_code] || new Set()).add(r.day); } });
+        const nm = c => (S.res.find(x => x.code === c) || {}).name || String(c).replace(/^X:/, '');
+        P.equipment = P.equipment || [];
+        Object.keys(by).forEach(c => { const n = nm(c), q = Math.round(by[c] / days[c].size), low = n.toLowerCase();
+          const hit = P.equipment.find(x => x.name.toLowerCase().includes(low) || low.includes(x.name.toLowerCase()));
+          if (hit) hit.qty = q; else P.equipment.push({ name: n, qty: q, cert: '', lic: '', check: '', remarks: '' }); });
+        P.plan = (P.plan || []).map(text => ({ text }));
+        H.sec = P; H.names = { ...(prev.names || {}) }; H.secFor = prev.report_no + H.cutoff;
+      }
+      EN = await hseWeekEntries(H.cutoff);
+    }
     const gap = prev && H.cutoff ? Math.round((new Date(H.cutoff) - new Date(prev.cutoff)) / 864e5) : null;
+    const nextNo = prev ? HseReport.nextNo(prev.report_no) : '';
+    const YN = ['', 'Yes', 'No', 'N/A'], CO = ['', 'Good', 'Needs Repair', 'Replace'];
+    const sel = (k, i, f, v, opts) => `<select class="input sm" data-sk="${k}" data-i="${i}" data-f="${f}">${opts.map(o => `<option ${o === (v || '') ? 'selected' : ''} value="${esc(o)}">${esc(o || '–')}</option>`).join('')}</select>`;
+    const txt = (k, i, f, v, ph, area) => area ? `<textarea class="input sm" rows="2" data-sk="${k}" data-i="${i}" data-f="${f}" placeholder="${esc(t(ph))}">${esc(v || '')}</textarea>` : `<input class="input sm" data-sk="${k}" data-i="${i}" data-f="${f}" placeholder="${esc(t(ph))}" value="${esc(v ?? '')}">`;
+    const rows = (k, render, cap) => `${(H.sec?.[k] || []).map((x, i) => `<div class="hse-ed"><div class="hse-ef">${render(x, i)}</div><button class="dv-x" data-rm="${k}|${i}" aria-label="${t('Remove')}">×</button></div>`).join('')}
+      ${(H.sec?.[k] || []).length < cap ? `<button class="linkbtn" data-add="${k}">+ ${t('Add row')}</button>` : `<div class="small muted">${t('The report has room for {n} rows.', { n: cap })}</div>`}`;
+    const openOld = EN ? EN.observations.filter(o => !o.closed_on && o.day < HseReport.addDays(H.cutoff, -6)) : [];
     shell('Weekly HSE report', `
-      <p class="small muted" style="margin-top:0">${t('Makes next week’s report from last week’s file: same format, report and week numbers moved on, previous cumulative figures carried over, this week’s counts cleared, and your safety photos placed in the Site Photos sheet.')}</p>
+      <p class="small muted" style="margin-top:0">${t('The report is completed and issued here – no Excel step. Manpower comes from Daily, incidents, observations, toolbox talks and inspections from the HSE log, the rest is last week’s text for you to check.')}</p>
       <div class="card"><div class="ov-h">1 · ${t('Last week’s report')}</div>
         ${H.fromIssued ? `<p class="small muted" style="margin:0 0 6px">${t('Based on the last issued report – no file needed.')}</p>` : `<label class="drop" for="hf">${I.upload}<div><b>${prev ? esc(H.fileName) : t('Choose last week’s HSE report (.xlsx)')}</b></div><div class="small muted">${t('Or issue it first in Create reports')}</div></label>
         <input type="file" id="hf" accept=".xlsx" class="hidden">`}
         ${prev ? `<div class="kvrow"><span>${t('Last report')}</span><b dir="ltr">${esc(prev.report_no)} · ${t('week')} ${esc(prev.week)} · ${fmt(prev.cutoff)}</b></div>
-          <div class="kvrow"><span>${t('New report')}</span><b dir="ltr">${esc(HseReport.nextNo(prev.report_no))} · ${t('week')} ${(+prev.week || 0) + 1}</b></div>
+          <div class="kvrow"><span>${t('New report')}</span><b dir="ltr">${esc(nextNo)} · ${t('week')} ${(+prev.week || 0) + 1}</b></div>
           <div class="field" style="margin-top:8px"><label>${t('Cut-off date (Sunday)')}</label><input class="input" type="date" id="hc" value="${H.cutoff}"></div>
-          ${gap !== null && gap !== 7 ? `<div class="warnline">${t('Cut-off is {n} days after last week’s report (normally 7).', { n: gap })}</div>` : ''}
-          ${prev.open_obs.length ? `<div class="warnline">${t('{n} observation(s) were still open last week – add them again if not closed:', { n: prev.open_obs.length })}<br>${prev.open_obs.map(esc).join('<br>')}</div>` : ''}` : ''}
+          ${gap !== null && gap !== 7 ? `<div class="warnline">${t('Cut-off is {n} days after last week’s report (normally 7).', { n: gap })}</div>` : ''}` : ''}
       </div>
       ${prev ? `<div class="card"><div class="ov-h">2 · ${t('Manpower (from Daily)')}</div>
         ${MP.missing.length ? `<div class="warnline">${t('Enter manpower for these days in Daily first (save a day with zeros if the site was closed):')}<br><b dir="ltr">${MP.missing.map(d => fmt(d)).join(' · ')}</b></div><button class="btn ghost block" style="margin-top:10px" onclick="location.hash='#/daily'">${t('Go to Daily')}</button>`
         : `<div class="kvrow"><span>${t('Mabani labour')}</span><b dir="ltr">${t('avg {a}/day', { a: MP.m.labour })} · ${MP.m.days} ${t('days')} · ${MP.m.manDays} ${t('man-days')}</b></div>
            ${(MP.fill.subs || []).map(x => `<div class="kvrow"><span>${esc(x.label)}</span><b dir="ltr">${t('avg {a}/day', { a: x.labour })} · ${x.days} ${t('days')} · ${x.manDays} ${t('man-days')}</b></div>`).join('')}
-           <div class="kvrow" style="opacity:.7"><span>${t('Subcontractors')}</span><b dir="ltr">${t('avg {a}/day', { a: MP.sb.labour })} · ${MP.sb.days} ${t('days')} · ${MP.sb.manDays} ${t('man-days')}</b></div>
-           <p class="small muted" style="margin-bottom:0">${t('These figures go into the report’s manpower table. To change them, correct the day in Daily – not in Excel – so the app and the report match. Staff row is kept from last week.')}</p>`}
-      </div>` : ''}
-      <div class="card"><div class="ov-h">3 · ${t('Safety photos')} <span class="muted small">${H.pick.length}/6</span></div>
+           <p class="small muted" style="margin-bottom:0">${t('To change these figures, correct the day in Daily so the app and the report match. Staff row is kept from last week.')}</p>`}
+      </div>
+      <div class="card"><div class="ov-h">3 · ${t('HSE log this week')}</div>
+        <div class="kv">${kvi('Incidents', String(EN.incidents.length))}${kvi('Observations', String(EN.observations.filter(o => o.day >= HseReport.addDays(H.cutoff, -6)).length))}${kvi('Toolbox talks', String(EN.activities.filter(a => a.type === 'Toolbox Talk').length))}${kvi('Inspections', String(EN.activities.filter(a => a.type === 'Inspection').length))}${kvi('Inducted', String(EN.activities.filter(a => a.type === 'Induction').reduce((s, a) => s + (+a.attendees || 0), 0)))}</div>
+        ${!EN.incidents.length ? `<p class="small muted" style="margin:6px 0 0">${t('No incident recorded – the Incident Log will say NIL for the week.')}</p>` : ''}
+        ${openOld.length ? `<div class="warnline">${t('{n} observation(s) from earlier weeks are still open and will be listed again. Close them in the HSE log when done.', { n: openOld.length })}</div>` : ''}
+        ${!EN.activities.some(a => a.type === 'Toolbox Talk') ? `<div class="warnline">${t('No toolbox talk recorded this week.')}</div>` : ''}
+        <button class="btn ghost block" style="margin-top:10px" onclick="location.hash='#/hselog'">${t('Open the HSE log')}</button></div>
+      <details class="card hsed" ${H.open?.equipment ? 'open' : ''} data-op="equipment"><summary class="ov-h">4 · ${t('Plant & equipment on site')} <span class="muted small">${t('{n} rows', { n: (H.sec?.equipment || []).length })}</span></summary>
+        ${rows('equipment', (x, i) => `${txt('equipment', i, 'name', x.name, 'Equipment')}<div class="hse-g4">${txt('equipment', i, 'qty', x.qty, 'Qty')}${sel('equipment', i, 'cert', x.cert, YN)}${sel('equipment', i, 'lic', x.lic, YN)}${sel('equipment', i, 'check', x.check, YN)}</div>
+          <div class="small muted">${t('Qty · 3rd-party cert. valid · operator licensed · daily checklist done')}</div>${txt('equipment', i, 'remarks', x.remarks, 'Remarks', true)}`, 12)}</details>
+      <details class="card hsed" ${H.open?.signs ? 'open' : ''} data-op="signs"><summary class="ov-h">5 · ${t('Safety signs & safety equipment')} <span class="muted small">${t('{n} rows', { n: (H.sec?.signs || []).length })}</span></summary>
+        ${rows('signs', (x, i) => `${txt('signs', i, 'item', x.item, 'Item')}<div class="two">${sel('signs', i, 'avail', x.avail, YN)}${sel('signs', i, 'cond', x.cond, CO)}</div>${txt('signs', i, 'remarks', x.remarks, 'Remarks')}`, 10)}</details>
+      <details class="card hsed" ${H.open?.risks ? 'open' : ''} data-op="risks"><summary class="ov-h">6 · ${t('Main site activities & key risks')} <span class="muted small">${t('{n} rows', { n: (H.sec?.risks || []).length })}</span></summary>
+        ${rows('risks', (x, i) => `${txt('risks', i, 'act', x.act, 'Activity')}${txt('risks', i, 'loc', x.loc, 'Location')}${txt('risks', i, 'haz', x.haz, 'Key hazards', true)}${txt('risks', i, 'ctrl', x.ctrl, 'Control measures', true)}`, 7)}</details>
+      <details class="card hsed" ${H.open?.plan ? 'open' : ''} data-op="plan"><summary class="ov-h">7 · ${t('HSE plan for next week')} <span class="muted small">${t('{n} rows', { n: (H.sec?.plan || []).length })}</span></summary>
+        ${rows('plan', (x, i) => txt('plan', i, 'text', x.text, 'Plan item', true), 8)}</details>
+      <div class="card"><div class="ov-h">8 · ${t('Names')}</div>
+        <div class="field"><label>${t('Prepared by (HSE officer)')}</label><input class="input" data-nm="prepared" value="${esc(H.names?.prepared || '')}"></div>
+        <div class="field"><label>${t('Approved by (Project Manager)')}</label><input class="input" data-nm="approved" value="${esc(H.names?.approved || '')}"></div>
+        <div class="field" style="margin-bottom:0"><label>${t('Received by (Consultant)')}</label><input class="input" data-nm="consultant" value="${esc(H.names?.consultant || '')}"></div></div>` : ''}
+      <div class="card"><div class="ov-h">${prev ? 9 : 2} · ${t('Safety photos')} <span class="muted small">${H.pick.length}/6</span></div>
         ${all.length ? `<p class="small muted" style="margin-top:0">${t('This week’s safety photos are selected (numbered). Tap to remove or add – up to 6, in the order you want.')}</p><div class="gal">${all.map(p => { const i = H.pick.indexOf(p.id);
           return `<button data-p="${p.id}" class="${i >= 0 ? 'sel' : ''}"><img src="${esc(p.url)}" alt="" loading="lazy">${i >= 0 ? `<i>${i + 1}</i>` : ''}<em>${fmt(p.taken_on)}</em></button>`; }).join('')}</div>`
           : `<div class="empty">${t('No safety photos yet. Upload them in Photos with purpose “Safety (HSE)”.')}</div>`}
         ${H.pick.map((id, i) => { const p = all.find(x => x.id === id), d = H.txt[id] || {};
           return `<div class="hse-row"><b>${t('Photo')} ${i + 1}</b><input class="input sm" data-d="${id}" placeholder="${t('Description')}" value="${esc(d.d ?? p.caption ?? '')}"><input class="input sm" data-l="${id}" placeholder="${t('Location')}" value="${esc(d.l ?? areaName(p.area))}"></div>`; }).join('')}
       </div>
-      <button class="btn block" id="hgo" ${prev && MP && !MP.missing.length ? '' : 'disabled'}>${t('Create report')}</button>
-      <p class="small muted" id="hst">${t('Then open it in Excel, update statistics, observations, toolbox talks and next week’s plan, save it, and issue it in Create reports.')}</p>`, { back: true });
+      <button class="btn block" id="hgo" ${prev && MP && !MP.missing.length ? '' : 'disabled'}>${prev ? t('Issue {n}', { n: esc(nextNo) }) : t('Issue')}</button>
+      <button class="btn ghost block" id="hdl" style="margin-top:8px" ${prev && MP && !MP.missing.length ? '' : 'disabled'}>${t('Download the Excel only (not issued)')}</button>
+      <p class="small muted" id="hst">${t('Issuing saves the completed Excel report as the official copy (Create reports) and makes it the base for next week. Everyone can download it.')}</p>`, { back: true });
     if ($('#hf')) $('#hf').onchange = async e => {
       const f = e.target.files[0]; if (!f) return;
-      try { H.buf = await f.arrayBuffer(); H.prev = await HseReport.read(H.buf); H.fileName = f.name; H.fromIssued = false; H.cutoff = HseReport.addDays(H.prev.cutoff, 7); H.autoPicked = false;
+      try { H.buf = await f.arrayBuffer(); H.prev = await HseReport.read(H.buf); H.fileName = f.name; H.fromIssued = false; H.cutoff = HseReport.addDays(H.prev.cutoff, 7); H.autoPicked = false; H.secFor = null;
         if (!H.prev.layoutOK) throw new Error(t('The Site Photos sheet is not in the usual format.')); quiet(renderSafety); }
       catch (err) { H.prev = null; toast(err.message, true); }
     };
-    if ($('#hc')) $('#hc').onchange = () => { H.cutoff = $('#hc').value; quiet(renderSafety); };
+    if ($('#hc')) $('#hc').onchange = () => { H.cutoff = $('#hc').value; H.secFor = null; quiet(renderSafety); };
+    $$('[data-sk]').forEach(el => el.oninput = el.onchange = () => { const r = H.sec[el.dataset.sk][+el.dataset.i]; r[el.dataset.f] = el.value; });
+    $$('[data-rm]').forEach(b => b.onclick = () => { const [k, i] = b.dataset.rm.split('|'); H.sec[k].splice(+i, 1); quiet(renderSafety); });
+    $$('[data-add]').forEach(b => b.onclick = () => { (H.sec[b.dataset.add] = H.sec[b.dataset.add] || []).push({}); quiet(renderSafety); });
+    $$('[data-nm]').forEach(el => el.oninput = () => { H.names[el.dataset.nm] = el.value; });
+    $$('details[data-op]').forEach(d => d.ontoggle = () => { (H.open = H.open || {})[d.dataset.op] = d.open; });
     $$('[data-p]').forEach(b => b.onclick = () => { const id = +b.dataset.p, i = H.pick.indexOf(id);
       if (i >= 0) H.pick.splice(i, 1); else if (H.pick.length < 6) H.pick.push(id); else return toast(t('6 photos maximum.'), true); quiet(renderSafety); });
     $$('[data-d]').forEach(el => el.oninput = () => { (H.txt[el.dataset.d] = H.txt[el.dataset.d] || {}).d = el.value; });
     $$('[data-l]').forEach(el => el.oninput = () => { (H.txt[el.dataset.l] = H.txt[el.dataset.l] || {}).l = el.value; });
+    const make = async () => {
+      if (!H.cutoff) throw new Error(t('Enter the cut-off date.'));
+      if (!MP || MP.missing.length) throw new Error(t('Enter this week’s manpower in Daily first.'));
+      if (H.cutoff <= H.prev.cutoff) throw new Error(t('The cut-off date must be after last week’s ({d}).', { d: fmt(H.prev.cutoff) }));
+      const photos = [];
+      for (const id of H.pick) { const p = all.find(x => x.id === id), d = H.txt[id] || {};
+        let blob; try { blob = await api.photoBlob(p.file_path); } catch { blob = await (await fetch(p.url)).blob(); }
+        photos.push({ bytes: new Uint8Array(await (await shrink(blob, 1400)).arrayBuffer()), description: d.d ?? p.caption ?? '', location: d.l ?? areaName(p.area), date: p.taken_on }); }
+      const sections = { ...H.sec, equipment: (H.sec.equipment || []).filter(x => x.name), signs: (H.sec.signs || []).filter(x => x.item), risks: (H.sec.risks || []).filter(x => x.act), plan: (H.sec.plan || []).map(x => (x.text || '').trim()).filter(Boolean) };
+      const r = await HseReport.build(H.buf, { cutoff: H.cutoff, photos, manpower: MP.fill, entries: await hseWeekEntries(H.cutoff), sections, names: H.names });
+      r.fileName = r.name.replace(/^P241/, S.project.code); return r;
+    };
+    const save = async r => { const a = document.createElement('a'); a.href = URL.createObjectURL(r.blob); a.download = r.fileName; document.body.appendChild(a); a.click(); a.remove(); };
+    $('#hdl').onclick = async () => { const b = $('#hdl'); b.disabled = true; $('#hst').textContent = t('Preparing…');
+      try { await save(await make()); $('#hst').textContent = t('Downloaded – not issued.'); } catch (err) { toast(err.message, true); $('#hst').textContent = ''; } b.disabled = false; };
     $('#hgo').onclick = async () => {
-      if (!H.cutoff) return toast(t('Enter the cut-off date.'), true);
-      if (!MP || MP.missing.length) return toast(t('Enter this week’s manpower in Daily first.'), true);
-      if (!H.pick.length && !confirm(t('No safety photos are selected – the Site Photos sheet will be empty. Create the report anyway?'))) return;
-      if (H.cutoff <= H.prev.cutoff) return toast(t('The cut-off date must be after last week’s ({d}).', { d: fmt(H.prev.cutoff) }), true);
-      const btn = $('#hgo'); btn.disabled = true; $('#hst').textContent = t('Preparing…');
-      try {
-        const photos = [];
-        for (const id of H.pick) { const p = all.find(x => x.id === id), d = H.txt[id] || {};
-          let blob; try { blob = await api.photoBlob(p.file_path); } catch { blob = await (await fetch(p.url)).blob(); }
-          photos.push({ bytes: new Uint8Array(await (await shrink(blob, 1400)).arrayBuffer()), description: d.d ?? p.caption ?? '', location: d.l ?? areaName(p.area), date: p.taken_on }); }
-        const r = await HseReport.build(H.buf, { cutoff: H.cutoff, photos, manpower: MP.fill });
-        const name = r.name.replace(/^P241/, S.project.code);
-        if (window.showSaveFilePicker) {
-          try { const fh = await window.showSaveFilePicker({ id: 'pmcs-hse', suggestedName: name, types: [{ description: 'Excel', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }] });
-            const w = await fh.createWritable(); await w.write(r.blob); await w.close(); }
-          catch (err) { if (err.name === 'AbortError') { btn.disabled = false; $('#hst').textContent = ''; return; } throw err; }
-        } else { const a = document.createElement('a'); a.href = URL.createObjectURL(r.blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
-        $('#hst').textContent = t('{n} created. Open it in Excel, update the figures and send it as usual.', { n: name }); toast(t('Saved'));
-      } catch (err) { toast(err.message, true); $('#hst').textContent = ''; }
-      btn.disabled = false;
+      if (!H.pick.length && !confirm(t('No safety photos are selected – the Site Photos sheet will be empty. Issue anyway?'))) return;
+      const b = $('#hgo'); b.disabled = true; $('#hst').textContent = t('Preparing…');
+      try { const r = await make();
+        await api.issueHse(S.project.id, new File([r.blob], r.fileName, { type: r.blob.type }), { report_no: r.report_no, week: r.week, cutoff: H.cutoff, file_name: r.fileName, summary: r.stats });
+        toast(t('{n} issued', { n: r.report_no }));
+        S.hse = null; location.hash = '#/makereports';
+      } catch (err) { toast(err.message, true); $('#hst').textContent = ''; b.disabled = false; }
     };
   }
-
 
   // ------------------------------------------------------------ shared: photos → one PDF, open a stored file
   async function imagesToPdf(files) {
@@ -3789,7 +4120,7 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
   }
 
   // ------------------------------------------------------------ ROUTER / BOOT
-  const routes = { '#/boq': renderBoq, '#/home': renderHome, '#/progress': renderProgress, '#/daily': renderDaily, '#/photos': renderPhotos, '#/account': renderAccount,
+  const routes = { '#/boq': renderBoq, '#/dsr': renderDsr, '#/hselog': renderHseLog, '#/home': renderHome, '#/progress': renderProgress, '#/daily': renderDaily, '#/photos': renderPhotos, '#/account': renderAccount,
     '#/settings': renderSettings, '#/overview': renderOverview, '#/reports': renderReports, '#/compare': renderCompare, '#/engineering': renderEngineering, '#/qaqc': renderQAQC, '#/procurement': renderProcurement, '#/delivery': renderDelivery, '#/project': renderProject, '#/payments': renderPayments, '#/gallery': renderGallery, '#/reportphotos': renderReportPhotos, '#/safety': renderSafety, '#/makereports': renderMakeReports, '#/review': renderReview, '#/activity': renderActivity, '#/issues': renderIssues, '#/issue': renderIssue, '#/registers': renderIssues, '#/authorities': renderAuthorities, '#/admin/import': renderImport, '#/admin/users': renderUsers };
   async function route() {
     $$('.sheet-bg').forEach(x => x.remove());
