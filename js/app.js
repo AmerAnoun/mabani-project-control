@@ -2059,12 +2059,14 @@
   const partyStats = (items, D) => { const n = items.length, ord = items.filter(r => r.po || r.del).length, dl = items.filter(r => r.del).length, st = items.filter(r => r.stale).length;
     return `<div class="facts" style="margin-top:10px"><div><span>${t('Items')}</span><b>${n}</b></div><div><span>${t('Ordered')}</span><b>${ord} / ${n}</b></div><div><span>${t('Delivered')}</span><b>${dl} / ${n}</b></div></div>${st ? `<div class="warnline">${t('{n} without update 14+ days', { n: st })}</div>` : ''}`; };
   const docList = (title, rows) => rows.length ? `<div class="section-h" style="margin-top:14px"><h2 style="font-size:14px">${t(title)}</h2><span class="muted small">${rows.length}</span></div><div class="list">${rows.join('')}</div>` : '';
-  const lpoDocRow = (x, D) => `<div class="item" data-view="lpos|${esc(x.file_path)}|${esc(DOCT[x.doc_type || 'lpo'] + ' ' + x.po_number)}" style="cursor:pointer"><div class="main"><div class="nm"><span dir="ltr">${esc(x.po_number)}</span> <span class="badge">${t(DOCT[x.doc_type || 'lpo'])}</span></div><div class="meta">${fmt(x.po_date)}${isSC(x) ? '' : ' · ' + ((x.item_ids || []).map(id => D.rows.find(r => r.id === id)?.material).filter(Boolean).map(esc).join(', ') || '–')}</div></div><span class="chev">${t('View')}</span></div>`;
+  const lpoDocRow = (x, D) => `<div class="item" data-view="lpos|${esc(x.file_path)}|${esc(DOCT[x.doc_type || 'lpo'] + ' ' + x.po_number)}" style="cursor:pointer"><div class="main"><div class="nm"><span dir="ltr">${esc(x.po_number)}</span> <span class="badge">${t(DOCT[x.doc_type || 'lpo'])}</span></div><div class="meta">${fmt(x.po_date)}${isSC(x) ? '' : ' · ' + ((x.item_ids || []).map(id => D.rows.find(r => r.id === id)?.material).filter(Boolean).map(esc).join(', ') || '–')}</div></div>${!isSC(x) && canEditLpo() ? `<button class="linkbtn" data-elpo="${x.id}" style="margin-inline-end:8px">${t('Edit')}</button>` : ''}<span class="chev">${t('View')}</span></div>`;
   const dnDocRow = (d, D) => `<div class="item" data-view="delivery-notes|${esc(d.file_path)}|DN ${esc(d.dn_number || '')}" style="cursor:pointer"><div class="main"><div class="nm"><span dir="ltr">DN ${esc(d.dn_number || '–')}</span>${d.record_only ? ` <span class="badge">${t('Record only')}</span>` : ''}</div><div class="meta">${t('Received {d}', { d: fmt(d.received_date) })} · ${esc(D.rows.find(r => r.id === d.procurement_item_id)?.material || '–')}${d.qty != null ? ' · ' + fq(d.qty, d.unit) : ''}</div></div><span class="chev">${t('View')}</span></div>`;
   // search inside a card, and coming back to the same place after opening an item (2.9.1)
   const cardSearch = n => n > 3 ? `<input class="input sm" id="cq" type="search" placeholder="${t('Search item, LPO, DN or P6 ID')}" style="margin:4px 0 8px"><div class="small muted hidden" id="cqn" style="margin:-4px 2px 8px"></div>` : '';
   function bindCard(el, close, D, name, reopen, st = {}) {
     bindViews(el);
+    $$('[data-elpo]', el).forEach(b => b.onclick = e => { e.stopPropagation(); const here = { q: $('#cq', el)?.value || '', scroll: el.scrollTop };
+      close(); lpoEdit(D.lpos.find(x => String(x.id) === b.dataset.elpo), D, { name, go: () => reopen(here) }); });
     const filt = q => { q = (q || '').trim().toLowerCase(); let n = 0; $$('.pib', el).forEach(b => { const on = !q || b.dataset.s.includes(q); b.classList.toggle('hidden', !on); if (on) n++; });
       $$('.list .item[data-view]', el).forEach(b => b.classList.toggle('hidden', !!q && !b.innerText.toLowerCase().includes(q)));
       const c = $('#cqn', el); if (c) { c.classList.toggle('hidden', !q); c.textContent = t('{n} item(s) found', { n }); } };
@@ -2363,10 +2365,44 @@ Document Controller – MABANI`;
     $$('[data-lpo]').forEach(el => el.onclick = () => { const l = D.lpos.find(x => String(x.id) === el.dataset.lpo); if (isSC(l)) return scCard(l, D);
       fileSheet({ title: l.po_number, sub: `${l.supplier || ''} · ${fmt(l.po_date)} · ${(l.item_ids || []).map(id => R.find(r => r.id === id)?.material).filter(Boolean).join(', ')}`, bucket: 'lpos', path: l.file_path, by: l.entered_by, shared: true,
         what: t(isSC(l) ? 'this subcontract' : 'this LPO'), note: t(isSC(l) ? 'The items go back to the main list. Their own LPOs stay.' : 'The items keep their first LPO date from the remaining LPOs.'),
-        extra: isSC(l) && can('po_dates') ? { label: t('Organise items and LPOs'), run: () => scOrganise(l, D) } : null,
+        extra: isSC(l) && can('po_dates') ? { label: t('Organise items and LPOs'), run: () => scOrganise(l, D) } : !isSC(l) && canEditLpo() ? { label: t('Edit items and quantities'), run: () => lpoEdit(l, D) } : null,
         replace: async files => api.replaceLpoFile(l, await docFromFiles(files)), remove: () => api.delLpo(l), after: () => quiet(renderProcurement) }); });
     $$('main [data-open]').forEach(b => b.onclick = () => { const [bk, p] = b.dataset.open.split('|'); openFile(bk, p); }); bindViews($('main'));
     if ($('#addlpo')) $('#addlpo').onclick = () => lpoForm(D);
+  }
+  // 2.9.10: correct an uploaded LPO – number, date, supplier, the items it covers and each item's quantity (no new upload)
+  const canEditLpo = () => can('po_dates') || isAdmin();
+  function lpoEdit(l, D, back) {
+    const pick = new Set(l.item_ids || []), Q = { ...(l.details?.qty || {}) };
+    const lpi = r => `<label class="lpi" data-m="${esc((r.material + ' ' + (r.discipline || '')).toLowerCase())}"><input type="checkbox" value="${r.id}" ${pick.has(r.id) ? 'checked' : ''}><span>${esc(r.material)}<em>#${r.sn} · ${esc(r.discipline || '')}${r.sc ? ' · ' + t('Subcontract') + ': ' + esc(r.sc.supplier || '') : ''}</em></span></label>`;
+    const order = D.rows.slice().sort((a, b) => (pick.has(b.id) - pick.has(a.id)) || a.sn - b.sn);
+    sheet(`${back ? `<button class="backlink" id="eback">‹ ${t('Back to {n}', { n: esc(back.name) })}</button>` : ''}<h2 style="margin:0 0 4px">${t('Edit LPO')}</h2><div class="small muted">${t('Correct the details, the items and the quantities. The file stays the same.')}</div>
+      <div class="two" style="margin-top:10px"><div class="field"><label>${t('LPO number')}</label><input class="input" id="eno" dir="ltr" value="${esc(l.po_number || '')}"></div><div class="field"><label>${t('LPO date')}</label><input class="input" type="date" id="edt" max="${today()}" value="${esc(l.po_date || '')}"></div></div>
+      <div class="field"><label>${t('Supplier')}</label><input class="input" id="esu" value="${esc(l.supplier || '')}"></div>
+      <div class="field"><label>${t('Items covered by this LPO')} <span class="muted small" id="ecnt"></span></label><input class="input sm" id="eq" data-nodraft placeholder="${t('Search material')}" style="margin-bottom:6px"><div class="lpo-items" id="eit">${order.map(lpi).join('')}</div></div>
+      <div class="field"><label>${t('Quantity ordered')}</label>${unitList()}<div id="eqty"></div></div>
+      <div class="field"><label>${t('Remarks')}</label><input class="input" id="ere" value="${esc(l.remarks || '')}"></div>
+      <button class="btn block" id="ego">${t('Save changes')}</button>`, (el, close) => { el.guard = true;
+      if ($('#eback', el)) $('#eback', el).onclick = () => { close(); back.go(); };
+      const rows = () => { $$('#eqty [data-iq]', el).forEach(x => { Q[x.dataset.iq] = { ...(Q[x.dataset.iq] || {}), [x.dataset.k]: x.dataset.k === 'q' ? x.value : x.value }; });
+        const rs = D.rows.filter(r => pick.has(r.id)); $('#ecnt', el).textContent = t('{n} selected', { n: rs.length });
+        $('#eqty', el).innerHTML = rs.length ? rs.map(r => `<div class="qrow"><div class="small" style="flex:1;min-width:0">${esc(r.material)}</div><input class="input sm" data-iq="${r.id}" data-k="q" inputmode="decimal" dir="ltr" placeholder="${t('Qty')}" value="${esc(Q[r.id]?.q ?? '')}" style="width:96px"><input class="input sm" data-iq="${r.id}" data-k="u" list="unitl" placeholder="${t('Unit')}" value="${esc(Q[r.id]?.u || '')}" style="width:76px"></div>`).join('')
+          : `<p class="small muted" style="margin:0">${t('Tick the items first.')}</p>`; };
+      rows();
+      $$('#eit input', el).forEach(c => c.onchange = () => { c.checked ? pick.add(+c.value) : pick.delete(+c.value); rows(); });
+      $('#eq', el).oninput = e => { const q = e.target.value.toLowerCase(); $$('#eit .lpi', el).forEach(x => x.classList.toggle('hidden', !!q && !x.dataset.m.includes(q))); };
+      $('#ego', el).onclick = async () => {
+        const no = $('#eno', el).value.trim(), dt = $('#edt', el).value;
+        if (!no) return toast(t('Enter the LPO number.'), true); if (!dt || dt > today()) return toast(t('Enter the LPO date – not in the future.'), true);
+        if (!pick.size) return toast(t('Tick at least one item – or delete the LPO.'), true);
+        const qty = {}; $$('#eqty [data-iq][data-k="q"]', el).forEach(x => { const v = numF(x.value); if (v != null) qty[x.dataset.iq] = { q: v, u: $(`#eqty [data-iq="${x.dataset.iq}"][data-k="u"]`, el).value.trim() || null }; });
+        const b = $('#ego', el); b.disabled = true; b.textContent = t('Saving…');
+        try { const ids = [...pick], was = l.item_ids || [];
+          await api.updateLpo(l.id, { po_number: no, po_date: dt, supplier: $('#esu', el).value.trim() || null, remarks: $('#ere', el).value.trim() || null, item_ids: ids, details: { ...(l.details || {}), qty } });
+          await api.firstPo(S.project.id, [...new Set([...was, ...ids])]);   // first LPO date of every item touched
+          toast(t('LPO updated')); close(); S.memo.proc = null; quiet(renderProcurement); }
+        catch (err) { toast(err.message, true); b.disabled = false; b.textContent = t('Save changes'); } };
+    });
   }
   function lpoForm(D, pre = {}) {
     const pick = new Set(pre.item ? [pre.item] : []);
@@ -2529,10 +2565,13 @@ Document Controller – MABANI`;
         <div class="two" style="margin-top:10px"><div class="field"><label>${t('DN number')}</label><input class="input" id="dno" dir="ltr"></div><div class="field"><label>${t('DN date (printed)')}</label><input class="input" type="date" id="dpd" max="${today()}"></div></div>
         <div class="field"><label>${t('Received on site')}</label><input class="input" type="date" id="ddt" value="${today()}" max="${today()}"></div>
         <div class="field"><label>${t('Supplier')}</label><input class="input" id="dsu" value="${esc(pre.supplier || '')}" list="dsul"><datalist id="dsul">${[...new Set(D.lpos.map(l => l.supplier).filter(Boolean))].map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>
-        <label class="switch-row" style="margin:4px 0 8px"><div><b>${t('Record only')}</b><div class="small muted">${t('e.g. ready-mix concrete – not linked to a procurement item')}</div></div><input type="checkbox" id="drec"></label>
         <div class="field" id="ditw"><label>${t('Procurement item')}</label><select class="input" id="dit"><option value="">${t('Choose the item delivered')}</option>
           ${open.length ? `<optgroup label="${t('Ordered – awaiting delivery')}">${open.map(r => `<option value="${r.id}" ${pre.item === r.id ? 'selected' : ''}>${esc(r.material)}${r.lpo ? ' · ' + esc(r.lpo.po_number) : ''}</option>`).join('')}</optgroup>` : ''}
-          <optgroup label="${t('Other items')}">${rest.map(r => `<option value="${r.id}" ${pre.item === r.id ? 'selected' : ''}>${esc(r.material)}${r.del ? ' · ' + t('delivered {d}', { d: fmt(r.del) }) : ''}</option>`).join('')}</optgroup></select></div>
+          <optgroup label="${t('Other items')}">${rest.map(r => `<option value="${r.id}" ${pre.item === r.id ? 'selected' : ''}>${esc(r.material)}${r.del ? ' · ' + t('delivered {d}', { d: fmt(r.del) }) : ''}</option>`).join('')}</optgroup></select>
+          <button type="button" class="linkbtn" id="dnew" style="margin-top:6px">+ ${t('Item not in the list')}</button>
+          <div id="dnewf" class="hidden card flat" style="margin-top:6px"><div class="two"><div class="field"><label>${t('Material')}</label><input class="input" id="dnm" data-nodraft placeholder="${t('e.g. Diesel')}"></div>
+            <div class="field"><label>${t('Discipline')}</label><select class="input" id="dnd" data-nodraft>${[...new Set(D.rows.map(r => r.discipline).filter(Boolean))].map(d => `<option>${esc(d)}</option>`).join('')}</select></div></div>
+            <button type="button" class="btn ghost block" id="dnadd">${t('Add to the procurement list')}</button></div></div>
         <div class="two" id="dqw">${unitList()}<div class="field"><label>${t('Quantity delivered')}</label><input class="input" id="dqty" inputmode="decimal" dir="ltr" placeholder="${t('optional')}"></div><div class="field"><label>${t('Unit')}</label><input class="input" id="dunit" list="unitl" placeholder="m³, ton, nos…"></div></div>
         <div class="field"><label>${t('Order / LPO reference')}</label><input class="input" id="dor" dir="ltr" list="dorl"><datalist id="dorl">${D.lpos.map(l => `<option value="${esc(l.po_number)}">`).join('')}</datalist></div>
         <button class="btn block" id="dgo">${t('Save delivery note')}</button>`, (el, close) => {
@@ -2562,18 +2601,27 @@ Document Controller – MABANI`;
         const it = o.items[0] || (o.item ? { name: o.item } : null), r = it && nmMatch(D.rows, it.name); if (r) setV(el, '#dit', String(r.id));
         const q = it?.q ?? numF(o.quantity); if (q != null) { setV(el, '#dqty', q); setV(el, '#dunit', it?.u || o.unit); }
         $('.pcl', el).open = false; toast(r || !it ? t('Filled – please check') : t('Filled – choose the item, “{n}” was not found', { n: it.name })); };
-      $('#drec', el).onchange = e => $('#ditw', el).classList.toggle('hidden', e.target.checked);
+      $('#dnew', el).onclick = () => { $('#dnewf', el).classList.toggle('hidden'); $('#dnm', el).focus(); };
+      $('#dnadd', el).onclick = async () => {
+        const nm = $('#dnm', el).value.trim(), dc = $('#dnd', el).value; if (!nm) return toast(t('Type the material name.'), true);
+        const ex = D.rows.find(r => r.material.toLowerCase() === nm.toLowerCase()); if (ex) { setV(el, '#dit', String(ex.id)); $('#dnewf', el).classList.add('hidden'); return toast(t('"{n}" is already in the list – selected.', { n: ex.material })); }
+        const b = $('#dnadd', el); b.disabled = true;
+        try { const it = await api.addProcItem(S.project.id, { sn: Math.max(0, ...D.rows.map(r => r.sn || 0)) + 1, material: nm, discipline: dc || null, added_by: S.me.id });
+          const r = { ...it, L: {}, state: 'await', po: null, lpos: [], mism: [], subs: [] }; D.rows.push(r); byId[r.id] = r;
+          $('#dit', el).insertAdjacentHTML('beforeend', `<option value="${r.id}">${esc(r.material)} · ${t('Added')}</option>`); setV(el, '#dit', String(r.id));
+          $('#dnewf', el).classList.add('hidden'); toast(t('Added – selected for this delivery note')); S.memo.proc = null;
+        } catch (err) { toast(err.message, true); } b.disabled = false; };
       $('#dit', el).onchange = fill;
       $('#dgo', el).onclick = async () => {
-        const rec = $('#drec', el).checked, item = +$('#dit', el).value || null, dt = $('#ddt', el).value;
+        const item = +$('#dit', el).value || null, dt = $('#ddt', el).value;
         if (!files.length) return toast(t('Attach the delivery note (photos or PDF).'), true);
         if (!dt || dt > today()) return toast(t('Enter the date received – not in the future.'), true);
-        if (!rec && !item) return toast(t('Choose the item, or tick "Record only".'), true);
+        if (!item) return toast(t('Choose the item delivered – or add it with “+ Item not in the list”.'), true);
         const r = byId[item];
         if (r && !r.po && !confirm(t('No PO is recorded for {m}. Save the delivery note anyway?', { m: r.material }))) return;
         const b = $('#dgo', el); b.disabled = true; b.textContent = t('Saving…');
         try { const doc = await docFromFiles(files);
-          await api.saveDn(S.project.id, doc, { procurement_item_id: rec ? null : item, record_only: rec, dn_number: $('#dno', el).value.trim() || null, supplier: $('#dsu', el).value.trim() || null, order_ref: $('#dor', el).value.trim() || null, received_date: dt, printed_date: $('#dpd', el).value || null, ...(numF($('#dqty', el).value) != null ? { qty: numF($('#dqty', el).value), unit: $('#dunit', el).value.trim() || null } : {}) });
+          await api.saveDn(S.project.id, doc, { procurement_item_id: item, record_only: false, dn_number: $('#dno', el).value.trim() || null, supplier: $('#dsu', el).value.trim() || null, order_ref: $('#dor', el).value.trim() || null, received_date: dt, printed_date: $('#dpd', el).value || null, ...(numF($('#dqty', el).value) != null ? { qty: numF($('#dqty', el).value), unit: $('#dunit', el).value.trim() || null } : {}) });
           toast(t('Delivery note saved')); close(); quiet(renderProcurement); }
         catch (err) { toast(err.message, true); b.disabled = false; b.textContent = t('Save delivery note'); }
       };
