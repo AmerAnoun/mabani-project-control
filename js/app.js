@@ -1923,7 +1923,10 @@
   function dnAttach(groups, D) {
     const extra = new Map();
     D.dns.slice().sort((a, b) => a.received_date < b.received_date ? -1 : 1).forEach(d => {
-      let g = d.procurement_item_id ? groups.find(x => x.items.some(r => r.id === d.procurement_item_id)) : null;
+      // 2.10.1: an item ordered from several suppliers – the note goes to the supplier of its LPO reference (else its supplier name), not to the first card holding the item
+      const ri = d.procurement_item_id ? D.rows.find(x => x.id === d.procurement_item_id) : null, dk = ri ? dnKey(d, ri, D) : null;
+      let g = dk ? groups.find(x => x.k === dk) : null;
+      if (!g && d.procurement_item_id) g = groups.find(x => x.items.some(r => r.id === d.procurement_item_id));
       if (!g && d.supplier) g = groups.find(x => supKey(x.name) === supKey(d.supplier));
       if (!g) { const k = 'd' + (supKey(d.supplier) || 'none'); if (!extra.has(k)) extra.set(k, { k, name: d.supplier || t('No supplier'), rows: [], lp: [], items: [], dn: [], last: '' }); g = extra.get(k); }
       g.dn.push(d); if (d.received_date > (g.last || '')) g.last = d.received_date;
