@@ -864,6 +864,7 @@
     'B&W': 'أبيض وأسود',
     'Cropped': 'مقصوصة',
     'No edges found': 'لم تُحدد الحواف',
+    '{n} new in this card – marked “New” below': '{n} جديد في هذه البطاقة – موسوم بـ "جديد" أدناه',
     'New': 'جديد',
     '{n} new since you last looked': '{n} جديد منذ آخر زيارة',
     'Show only new': 'عرض الجديد فقط',

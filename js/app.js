@@ -64,7 +64,9 @@
     bg.innerHTML = `<div class="sheet"><div class="grab"></div>${html}</div>`;
     const sh = bg.firstElementChild;
     let snap0 = null, touched = false, done = false, timer = null;
-    const close = () => { done = true; clearTimeout(timer); sh.style.transition = 'transform .2s ease'; sh.style.transform = 'translateY(100%)'; bg.style.transition = 'opacity .2s'; bg.style.opacity = '0'; setTimeout(() => bg.remove(), 200); };
+    const close = () => { done = true; clearTimeout(timer);
+      if (NW.touched) { NW.touched = false; const h = location.hash.split('?')[0]; if (routes[h]) setTimeout(() => { if (!$('.sheet-bg')) quiet(routes[h]); }, 240); }   /* 2.10.2: dots go as soon as the card closes */
+      sh.style.transition = 'transform .2s ease'; sh.style.transform = 'translateY(100%)'; bg.style.transition = 'opacity .2s'; bg.style.opacity = '0'; setTimeout(() => bg.remove(), 200); };
     const dirty = () => sh.guard && (touched || (snap0 && JSON.stringify(fSer(sh)) !== snap0));
     const saveDraft = async () => { const D0 = sh.draft; if (done || !D0 || !dirty()) return;
       const files = (D0.getFiles?.() || []).slice(0, 20), size = files.reduce((a, f) => a + (f.size || 0), 0);
@@ -220,9 +222,10 @@
   const isNew = (k, r) => { const c = NW.ch.get(nkey(k, r)); if (!c || !S.me || c.by === S.me.id) return false; return Math.max(NW.seen.get(nkey(k, r)) || 0, NW.seen.get(nkey(k, '*')) || 0) < c.at; };
   const newCount = kinds => { let n = 0; NW.ch.forEach(c => { if (kinds.includes(c.k) && isNew(c.k, c.r)) n++; }); return n; };
   const ndot = on => on ? `<i class="ndot" title="${t('New')}"></i>` : '';
+  const nbadge = on => on ? `<span class="nnew">${t('New')}</span>` : '';   // inside a card: a readable label on the new rows
   function markSeen(rows) {
     rows = rows.filter(([k, r]) => r === '*' ? newCount([k]) : isNew(k, r)); if (!rows.length || !S.project) return;
-    const now = Date.now(); rows.forEach(([k, r]) => NW.seen.set(nkey(k, r), now)); api.markSeen(S.project.id, rows).catch(e => console.warn('seen', e));
+    const now = Date.now(); NW.touched = true; rows.forEach(([k, r]) => NW.seen.set(nkey(k, r), now)); api.markSeen(S.project.id, rows).catch(e => console.warn('seen', e));
   }
   // which "new" kinds each Home tile and page stands for; pages in AUTO count as seen once opened
   const NEWK = { '#/procurement': ['lpo', 'dn', 'item', 'sup'], '#/engineering': ['sub', 'log'], '#/photos': ['photo'], '#/gallery': ['photo'], '#/daily': ['daily'], '#/issues': ['issue'], '#/makereports': ['hse'],
@@ -1957,6 +1960,7 @@
       const lab = k === 'sub' ? 'Under subcontract / supplier – order pending' : k === 'po' ? 'Ordered – awaiting delivery' : PST[k][1];
       return sec(t(lab), rows, ['polate', 'dlate'].includes(k) ? 'bad' : k === 'podue' ? 'warn' : k === 'delivered' ? 'ok' : ''); }).join('');
   }
+  let cardNewN = 0;
   const procNew = (r, D) => isNew('item', r.id) || (r.lpos || []).some(l => isNew('lpo', l.id)) || (D?.dns || []).some(d => d.procurement_item_id === r.id && isNew('dn', d.id)) || (r.sc && isNew('lpo', r.sc.id));
   const PK = ['lpo', 'dn', 'item', 'sup'];
   const grpScore = g => g.items.filter(r => ['polate', 'dlate'].includes(r.state)).length * 100 + g.items.filter(r => r.stale).length * 10 + g.items.filter(r => !r.po && !r.del).length;
@@ -2032,14 +2036,14 @@
     const q = qtyOf(r, D, key), others = key ? itemParties(r, D).filter(p => p.k !== key) : [], ids = [r.po_activity_id, r.fab_activity_id, r.del_activity_id].filter(Boolean);
     const sub = r.subs?.[0];
     const st = [r.material, '#' + r.sn, r.disc, r.discipline, sub?.ref, ...ids, ...q.ol.map(x => x.l.po_number), ...q.dl.map(d => 'DN ' + (d.dn_number || '')), t(pst(r)[1])].filter(Boolean).join(' ').toLowerCase();
-    return `<div class="pib" data-s="${esc(st)}"><div class="pib-h" data-r="${r.id}"><div style="flex:1;min-width:0"><div class="nm">${ndot(isNew('item', r.id) || q.ol.some(x => isNew('lpo', x.l.id)) || q.dl.some(d => isNew('dn', d.id)))}${esc(r.material)}</div>
+    return `<div class="pib" data-s="${esc(st)}"><div class="pib-h" data-r="${r.id}"><div style="flex:1;min-width:0"><div class="nm">${nbadge(isNew('item', r.id) || q.ol.some(x => isNew('lpo', x.l.id)) || q.dl.some(d => isNew('dn', d.id)))}${esc(r.material)}</div>
         <div class="meta">#${r.sn} · ${esc(t(r.disc || r.discipline || ''))}${sub?.ref ? ` · <span dir="ltr">${esc(sub.ref)}</span> ${badge(sub.status)}` : ''}${r.apprDate ? ' · <span class="ac">' + t('approved {d}', { d: fmt(r.apprDate) }) + '</span>' : ''}${!r.po && r.L.po_latest ? ' · <span class="pl">' + t('LPO due by {d}', { d: fmt(r.L.po_latest) }) + '</span>' : ''}${ids.length ? `<br><span dir="ltr" class="ids">${esc(ids.join(' · '))}</span>` : ''}</div></div>
         <span class="sb ${pst(r)[0]}">${t(pst(r)[1])}</span></div>
       ${others.length ? `<div class="small muted" style="margin:2px 0 4px">${t('Also ordered from {n} – quantities here are this supplier’s only', { n: others.map(p => esc(p.name)).join(', ') })}</div>` : ''}
       <div class="pib-q"><span>${t('BOQ')} <b class="pl">${q.boq != null ? fq(q.boq, q.bu) : '–'}</b></span><span>${t('Ordered')} <b class="ac">${fq(q.ord, q.ou)}</b></span><span>${t('Delivered')} <b class="ac">${fq(q.del, q.du)}</b></span></div>
-      <div class="pib-d">${q.ol.length ? q.ol.map(({ l, q: x }) => `<button class="dchip" data-nk="lpo|${l.id}" data-view="lpos|${esc(l.file_path)}|LPO ${esc(l.po_number)}">${ndot(isNew('lpo', l.id))}<b>LPO</b> <span dir="ltr">${esc(l.po_number)}</span> · ${fmt(l.po_date)}${x?.q != null ? ' · ' + fq(x.q, x.u) : ''}</button>`).join('')
+      <div class="pib-d">${q.ol.length ? q.ol.map(({ l, q: x }) => `<button class="dchip" data-nk="lpo|${l.id}" data-view="lpos|${esc(l.file_path)}|LPO ${esc(l.po_number)}">${nbadge(isNew('lpo', l.id))}<b>LPO</b> <span dir="ltr">${esc(l.po_number)}</span> · ${fmt(l.po_date)}${x?.q != null ? ' · ' + fq(x.q, x.u) : ''}</button>`).join('')
         : r.po_source === 'subcontractor' ? `<span class="dchip off"><b>${t('Order')}</b> ${fmt(r.po_date)}${r.po_number ? ' · <span dir="ltr">' + esc(r.po_number) + '</span>' : ''} · ${t('reported')}</span>` : `<span class="dchip off">${t('No LPO yet')}</span>`}
-        ${q.dl.length ? q.dl.sort((a, b) => a.received_date < b.received_date ? -1 : 1).map(d => `<button class="dchip dn" data-nk="dn|${d.id}" data-view="delivery-notes|${esc(d.file_path)}|DN ${esc(d.dn_number || '')}">${ndot(isNew('dn', d.id))}<b>DN</b> <span dir="ltr">${esc(d.dn_number || '–')}</span> · ${fmt(d.received_date)}${d.qty != null ? ' · ' + fq(d.qty, d.unit) : ''}</button>`).join('')
+        ${q.dl.length ? q.dl.sort((a, b) => a.received_date < b.received_date ? -1 : 1).map(d => `<button class="dchip dn" data-nk="dn|${d.id}" data-view="delivery-notes|${esc(d.file_path)}|DN ${esc(d.dn_number || '')}">${nbadge(isNew('dn', d.id))}<b>DN</b> <span dir="ltr">${esc(d.dn_number || '–')}</span> · ${fmt(d.received_date)}${d.qty != null ? ' · ' + fq(d.qty, d.unit) : ''}</button>`).join('')
         : r.sub_delivery ? `<span class="dchip off dn"><b>${t('Delivered')}</b> ${fmt(r.sub_delivery)} · ${t('reported')}</span>` : `<span class="dchip off dn">${t('No delivery note yet')}</span>`}</div></div>`;
   }
   const bindViews = el => $$('[data-view]', el).forEach(b => b.onclick = e => { e.stopPropagation(); const [bk, p, ti] = b.dataset.view.split('|');
@@ -2098,8 +2102,8 @@
   const partyStats = (items, D) => { const n = items.length, ord = items.filter(r => r.po || r.del).length, dl = items.filter(r => r.del).length, st = items.filter(r => r.stale).length;
     return `<div class="facts" style="margin-top:10px"><div><span>${t('Items')}</span><b>${n}</b></div><div><span>${t('Ordered')}</span><b>${ord} / ${n}</b></div><div><span>${t('Delivered')}</span><b>${dl} / ${n}</b></div></div>${st ? `<div class="warnline">${t('{n} without update 14+ days', { n: st })}</div>` : ''}`; };
   const docList = (title, rows) => rows.length ? `<div class="section-h" style="margin-top:14px"><h2 style="font-size:14px">${t(title)}</h2><span class="muted small">${rows.length}</span></div><div class="list">${rows.join('')}</div>` : '';
-  const lpoDocRow = (x, D) => `<div class="item" data-nk="lpo|${x.id}" data-view="lpos|${esc(x.file_path)}|${esc(DOCT[x.doc_type || 'lpo'] + ' ' + x.po_number)}" style="cursor:pointer"><div class="main"><div class="nm">${ndot(isNew('lpo', x.id))}<span dir="ltr">${esc(x.po_number)}</span> <span class="badge">${t(DOCT[x.doc_type || 'lpo'])}</span></div><div class="meta">${fmt(x.po_date)}${isSC(x) ? '' : ' · ' + ((x.item_ids || []).map(id => D.rows.find(r => r.id === id)?.material).filter(Boolean).map(esc).join(', ') || '–')}</div></div>${!isSC(x) && canEditLpo() ? `<button class="linkbtn" data-elpo="${x.id}" style="margin-inline-end:8px">${t('Edit')}</button>` : ''}<span class="chev">${t('View')}</span></div>`;
-  const dnDocRow = (d, D) => `<div class="item" data-nk="dn|${d.id}" data-view="delivery-notes|${esc(d.file_path)}|DN ${esc(d.dn_number || '')}" style="cursor:pointer"><div class="main"><div class="nm">${ndot(isNew('dn', d.id))}<span dir="ltr">DN ${esc(d.dn_number || '–')}</span>${d.record_only ? ` <span class="badge">${t('Record only')}</span>` : ''}</div><div class="meta">${t('Received {d}', { d: fmt(d.received_date) })} · ${esc(D.rows.find(r => r.id === d.procurement_item_id)?.material || '–')}${d.qty != null ? ' · ' + fq(d.qty, d.unit) : ''}</div></div><span class="chev">${t('View')}</span></div>`;
+  const lpoDocRow = (x, D) => `<div class="item" data-nk="lpo|${x.id}" data-view="lpos|${esc(x.file_path)}|${esc(DOCT[x.doc_type || 'lpo'] + ' ' + x.po_number)}" style="cursor:pointer"><div class="main"><div class="nm">${nbadge(isNew('lpo', x.id))}<span dir="ltr">${esc(x.po_number)}</span> <span class="badge">${t(DOCT[x.doc_type || 'lpo'])}</span></div><div class="meta">${fmt(x.po_date)}${isSC(x) ? '' : ' · ' + ((x.item_ids || []).map(id => D.rows.find(r => r.id === id)?.material).filter(Boolean).map(esc).join(', ') || '–')}</div></div>${!isSC(x) && canEditLpo() ? `<button class="linkbtn" data-elpo="${x.id}" style="margin-inline-end:8px">${t('Edit')}</button>` : ''}<span class="chev">${t('View')}</span></div>`;
+  const dnDocRow = (d, D) => `<div class="item" data-nk="dn|${d.id}" data-view="delivery-notes|${esc(d.file_path)}|DN ${esc(d.dn_number || '')}" style="cursor:pointer"><div class="main"><div class="nm">${nbadge(isNew('dn', d.id))}<span dir="ltr">DN ${esc(d.dn_number || '–')}</span>${d.record_only ? ` <span class="badge">${t('Record only')}</span>` : ''}</div><div class="meta">${t('Received {d}', { d: fmt(d.received_date) })} · ${esc(D.rows.find(r => r.id === d.procurement_item_id)?.material || '–')}${d.qty != null ? ' · ' + fq(d.qty, d.unit) : ''}</div></div><span class="chev">${t('View')}</span></div>`;
   // search inside a card, and coming back to the same place after opening an item (2.9.1)
   const cardSearch = n => n > 3 ? `<input class="input sm" id="cq" type="search" placeholder="${t('Search item, LPO, DN or P6 ID')}" style="margin:4px 0 8px"><div class="small muted hidden" id="cqn" style="margin:-4px 2px 8px"></div>` : '';
   function bindCard(el, close, D, name, reopen, st = {}) {
@@ -2115,11 +2119,11 @@
       close(); procSheet(D.rows.find(r => String(r.id) === x.dataset.r), D, { name, go: () => reopen(here) }); });
   }
   function scCard(l, D, st) {
-    markSeen([['lpo', l.id]]);
     const d = l.details || {}, items = D.rows.filter(r => r.sc?.id === l.id).sort(byUrgency), lp = D.lpos.filter(x => x.parent_id === l.id).sort((a, b) => a.po_date < b.po_date ? -1 : 1), ed = can('po_dates'), sp = isSup(l);
     const dns = D.dns.filter(x => items.some(r => r.id === x.procurement_item_id) || (!x.procurement_item_id && x.supplier && supKey(x.supplier) === supKey(l.supplier)));
+    const seenAll = [['lpo', l.id], ...items.map(r => ['item', r.id]), ...lp.map(x => ['lpo', x.id]), ...dns.map(x => ['dn', x.id])]; cardNewN = [...new Set(seenAll.filter(([k, r]) => isNew(k, r)).map(([k, r]) => k + r))].filter(x => !x.startsWith('item')).length; setTimeout(() => markSeen(seenAll), 0);
     const amt = d.value != null ? `AED ${Number(d.value).toLocaleString('en-US')}${d.pricing ? ' · ' + t(d.pricing) : ''}${d.breakdown ? '<br><span class="small muted">' + esc(d.breakdown) + '</span>' : ''}` : d.breakdown ? esc(d.breakdown) + (d.pricing ? ' · ' + t(d.pricing) : '') : d.pricing ? t(d.pricing) : '';
-    sheet(`<h2 style="margin:0 0 4px">${esc(l.supplier || t(DOCT[l.doc_type]))}</h2><div class="small muted">${t(sp ? 'Supplier – supply agreement' : 'Subcontractor')}</div>
+    sheet(`<h2 style="margin:0 0 4px">${esc(l.supplier || t(DOCT[l.doc_type]))}</h2><div class="small muted">${t(sp ? 'Supplier – supply agreement' : 'Subcontractor')}</div>${cardNewN ? `<div class="newbar" style="margin-top:8px"><span>${ndot(true)} ${t('{n} new in this card – marked “New” below', { n: cardNewN })}</span></div>` : ''}
       ${partyStats(items, D)}
       <div class="cardsec">${t('Contract')}</div>
       <div class="kv">${kvi(sp ? 'Agreement / reference no.' : 'Contract reference no.', `<span dir="ltr">${esc(l.po_number)}</span>`)}${kvi(sp ? 'Agreement date' : 'Contract date', fmt(l.po_date))}
@@ -2148,10 +2152,11 @@
   }
   // a supplier with LPOs only (no supply agreement): details kept in proc_suppliers
   function supCard(g, D, st) {
-    markSeen([['sup', supKey(g.name)]]);
+    const seenAll = [['sup', supKey(g.name)], ...g.items.flatMap(r => [['item', r.id], ...(r.lpos || []).filter(l => grpKey(l, D) === g.k).map(l => ['lpo', l.id])]), ...g.lp.map(x => ['lpo', x.id]), ...g.dn.map(x => ['dn', x.id])];
+    cardNewN = [...new Set(seenAll.filter(([k, r]) => isNew(k, r)).map(([k, r]) => k + r))].filter(x => !x.startsWith('item')).length; setTimeout(() => markSeen(seenAll), 0);
     const sk = supKey(g.name), rec = (D.sups || []).find(x => x.skey === sk), d = rec?.details || {};
     const items = g.items.slice().sort(byUrgency), first = g.lp[0], last = g.lp[g.lp.length - 1];
-    sheet(`<h2 style="margin:0 0 4px">${esc(g.name)}</h2><div class="small muted">${t('Supplier')}</div>
+    sheet(`<h2 style="margin:0 0 4px">${esc(g.name)}</h2><div class="small muted">${t('Supplier')}</div>${cardNewN ? `<div class="newbar" style="margin-top:8px"><span>${ndot(true)} ${t('{n} new in this card – marked “New” below', { n: cardNewN })}</span></div>` : ''}
       ${partyStats(items, D)}
       <div class="kv" style="margin-top:6px">${kvi('LPOs', g.lp.length ? `${g.lp.length} · ${t('first {d}', { d: fmt(first.po_date) })}${g.lp.length > 1 ? ' · ' + t('latest {d}', { d: fmt(last.po_date) }) : ''}` : '–')}${kvi('Delivery notes', String(g.dn.length))}
         ${kvi('Supplies', esc(d.scope || ''), true)}${kvi('Payment terms', esc(d.payment || ''))}${kvi('TRN', d.trn ? `<span dir="ltr">${esc(d.trn)}</span>` : '')}${contactKv(d)}${kvi('Notes', esc(d.notes || ''), true)}
