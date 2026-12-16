@@ -1848,12 +1848,12 @@
       <div class="facts"><div><span>${t('LPO due by')}</span><b class="pl">${fmt(r.L.po_latest)}</b></div><div><span>${t('Latest delivery')}</span><b class="pl">${fmt(r.L.delivery_latest)}</b></div><div><span>${t('Required on site')}</span><b class="pl">${fmt(r.L.required_on_site)}</b></div></div>
       <div class="kv"><span>${t('LPO')}</span><b class="${r.po ? 'ac' : ''}">${r.po ? fmt(r.po) + (r.lpo ? ' · <span dir="ltr">' + esc(r.lpo.po_number) + '</span>' : '') + (r.poSrc === 'log' ? ' · ' + t('from log') : '') : '–'}</b>
         <span>${t('First delivery')}</span><b class="${r.del ? 'ac' : ''}">${r.del ? fmt(r.del) + (r.delSrc === 'log' ? ' · ' + t('from log') : r.delSrc === 'sub' ? ' · ' + t('from the subcontractor') : '') : '–'}</b>
-        ${r.L.supplier ? `<span>${t('Supplier')}</span><b>${esc(r.lpo?.supplier || r.L.supplier)}</b>` : ''}
+        ${itemParties(r, D).length || r.L.supplier ? `<span>${t(itemParties(r, D).length > 1 ? 'Suppliers' : 'Supplier')}</span><b>${itemParties(r, D).length ? itemParties(r, D).map(p => esc(p.name)).join('<br>') : esc(r.L.supplier)}</b>` : ''}
         ${r.L.installation ? `<span>${t('For')}</span><b>${esc(r.L.installation)}</b>` : ''}
         <span>${t('P6 activities')}</span><b dir="ltr" style="font-size:12px">${esc([r.po_activity_id, r.fab_activity_id, r.del_activity_id].filter(Boolean).join(' · ') || '–')}</b>
         ${r.subs.length ? `<span>${t('Material submittal')}</span><b>${r.subs.map(s => `${esc(s.ref || s.description)} ${badge(s.status)}`).join('<br>')}</b>` : ''}</div>
       ${r.mism.length ? `<div class="warnline">${t('Differs from the submittal log:')}<br>${r.mism.join('<br>')}</div>` : ''}
-      <div class="cardsec">${t('Quantities')}</div>${qtyBlock(r, D)}
+      <div class="cardsec">${t('Quantities')}</div>${qtyBlock(r, D)}${bySupplier(r, D)}
       ${(r.lpos.length || dn.length) && (can('po_dates') || can('delivery_notes')) ? `<button class="btn ghost block" id="pqty" style="margin-top:8px">${t('Enter quantities')}</button>` : ''}
       ${r.sc ? `<div class="card flat" style="margin-top:10px"><div class="small muted">${t(isSup(r.sc) ? 'Supplier' : 'Subcontract')}</div><b>${esc(r.sc.supplier || '')}</b> · <span dir="ltr">${esc(r.sc.po_number)}</span> · ${t(isSup(r.sc) ? 'agreement {d}' : 'awarded {d}', { d: fmt(r.sc.po_date) })}
         <p class="small muted" style="margin:6px 0 0">${t(isSup(r.sc) ? 'Covered by the supply agreement. Record the supplier’s status update (order and delivery dates), or upload his LPO / order if he gives one.' : 'The subcontractor orders this item. Record his status update (order and delivery dates), or upload his LPO if he gives one.')}</p>
@@ -1880,10 +1880,11 @@
   }
 
   const supKey = x => String(x || '').toLowerCase().replace(/\b(l\.?l\.?c|sole|co|est|fze|fzc|trading)\b/g, '').replace(/[^a-z0-9\u0600-\u06ff]/g, '');
-  const itemRow = (r, inGroup) => `<div class="item" data-r="${r.id}" style="cursor:pointer"><div class="main"><div class="nm">${esc(r.material)}</div>
-      <div class="meta">${inGroup ? '' : esc(t(r.disc || r.discipline || '')) + (r.longLead ? ' · <b>' + t('Long lead') + '</b>' : '') + ' · '}${r.po ? `<span class="ac">${t('LPO {d}', { d: fmt(r.po) })}</span>` : r.L.po_latest ? `<span class="pl">${t('LPO due by {d}', { d: fmt(r.L.po_latest) })}</span>` : ''}${r.del ? ' · <span class="ac">' + t('delivered {d}', { d: fmt(r.del) }) + '</span>' : r.po ? ' · <span class="pl">' + t('delivery by {d}', { d: fmt(r.sub_expected || r.L.delivery_latest) }) + '</span>' : ''}${!inGroup && r.sc ? ' · ' + t('Subcontract') + ': ' + esc(r.sc.supplier || '') : ''}</div>
-      ${r.stale ? `<div class="small" style="color:var(--warn);font-weight:700">${t('No update from the subcontractor for {n} days', { n: r.stale })}</div>` : ''}${S.memo?.proc ? qtyLine(r, S.memo.proc) : ''}</div>
-      <div style="text-align:end"><span class="sb ${pst(r)[0]}">${t(pst(r)[1])}</span>${r.mism.length ? `<div class="small" style="color:var(--warn);font-weight:700">${t('Differs from log')}</div>` : ''}</div></div>`;
+  const itemRow = (r, inGroup) => { const gk = typeof inGroup === 'string' ? inGroup : null, gl = gk && S.memo?.proc ? (r.lpos || []).filter(l => grpKey(l, S.memo.proc) === gk) : [], po = gl[0]?.po_date || r.po;
+    return `<div class="item" data-r="${r.id}" style="cursor:pointer"><div class="main"><div class="nm">${esc(r.material)}</div>
+      <div class="meta">${inGroup ? '' : esc(t(r.disc || r.discipline || '')) + (r.longLead ? ' · <b>' + t('Long lead') + '</b>' : '') + ' · '}${po ? `<span class="ac">${t('LPO {d}', { d: fmt(po) })}</span>` : r.L.po_latest ? `<span class="pl">${t('LPO due by {d}', { d: fmt(r.L.po_latest) })}</span>` : ''}${r.del ? ' · <span class="ac">' + t('delivered {d}', { d: fmt(r.del) }) + '</span>' : r.po ? ' · <span class="pl">' + t('delivery by {d}', { d: fmt(r.sub_expected || r.L.delivery_latest) }) + '</span>' : ''}${!inGroup && r.sc ? ' · ' + t('Subcontract') + ': ' + esc(r.sc.supplier || '') : ''}</div>
+      ${r.stale ? `<div class="small" style="color:var(--warn);font-weight:700">${t('No update from the subcontractor for {n} days', { n: r.stale })}</div>` : ''}${S.memo?.proc ? qtyLine(r, S.memo.proc, gk) : ''}</div>
+      <div style="text-align:end"><span class="sb ${pst(r)[0]}">${t(pst(r)[1])}</span>${r.mism.length ? `<div class="small" style="color:var(--warn);font-weight:700">${t('Differs from log')}</div>` : ''}</div></div>`; };
   const grpKey = (l, D) => { const sc = isSC(l) ? l : D.lpos.find(x => x.id === l.parent_id && isSC(x)); return sc ? 'sc' + sc.id : 's' + supKey(l.supplier); };
   // delivery notes go to the card of the supplier / subcontractor of their item, else to the card with the same supplier name, else to a card of their own
   function dnAttach(groups, D) {
@@ -1940,8 +1941,8 @@
           <div class="small muted">${t('{n} LPO(s)', { n: g.lp.length })} · ${t('{n} DN(s)', { n: g.dn.length })} · ${t('{n} item(s)', { n: g.items.length })}${g.lp[0] ? ' · ' + t('first LPO {d}', { d: fmt(g.lp[0].po_date) }) : g.sc ? ' · ' + t(isSup(g.sc) ? 'agreement {d}' : 'awarded {d}', { d: fmt(g.sc.po_date) }) : ''}${pend && g.sc ? ' · <b>' + t('{n} not ordered yet', { n: pend }) + '</b>' : ''}${stale ? ' · <b style="color:var(--warn)">' + t('{n} without update 14+ days', { n: stale }) + '</b>' : ''}</div></div><span class="chev" style="transition:transform .2s">⌄</span></summary>
         <div style="padding:0 6px 8px">
           ${g.sc ? `<div class="small muted" style="margin:4px 8px">${t(isSup(g.sc) ? 'Supply agreement' : 'Subcontract')}</div><div class="list">${docRow(g.sc)}</div>` : ''}
-          ${g.sc && g.items.length ? `<div class="small muted" style="margin:10px 8px 4px">${t('Items')}</div><div class="list">${g.items.map(r => itemRow(r, true)).join('')}</div>` : ''}
-          ${!g.sc && g.items.length ? `<div class="small muted" style="margin:10px 8px 4px">${t('Items')}</div><div class="list">${g.items.map(r => itemRow(r, true)).join('')}</div>` : ''}
+          ${g.sc && g.items.length ? `<div class="small muted" style="margin:10px 8px 4px">${t('Items')}</div><div class="list">${g.items.map(r => itemRow(r, g.k)).join('')}</div>` : ''}
+          ${!g.sc && g.items.length ? `<div class="small muted" style="margin:10px 8px 4px">${t('Items')}</div><div class="list">${g.items.map(r => itemRow(r, g.k)).join('')}</div>` : ''}
           ${g.lp.length ? `<div class="small muted" style="margin:10px 8px 4px">${t('LPOs')}</div><div class="list">${g.lp.map((l, k) => docRow(l, k === 0 && g.lp.length > 1)).join('')}</div>` : ''}
           ${g.dn.length ? `<div class="small muted" style="margin:10px 8px 4px">${t('Delivery notes')}</div><div class="list">${g.dn.map((d, k) => dnRow(d, R, k === 0 && g.dn.length > 1)).join('')}</div>` : ''}
           ${can('delivery_notes') ? `<button class="btn ghost block" style="margin-top:8px" data-adddn="${esc(g.name)}">${I.truck} ${t('Add delivery note')}</button>` : ''}
@@ -1956,15 +1957,20 @@
   const numF = v => { v = String(v ?? '').replace(/[, ]/g, ''); return v !== '' && !isNaN(+v) ? +v : null; };
   const fq = (n, u) => n == null ? '–' : `${Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 })}${u ? ' ' + esc(u) : ''}`;
   const lpoQ = (l, id) => l?.details?.qty?.[id] || null;
-  function qtyOf(r, D) {
-    const ol = (r.lpos || []).map(l => ({ l, q: lpoQ(l, r.id) })), dl = D.dns.filter(d => d.procurement_item_id === r.id);
+  // 2.9.9: an item can be ordered from several suppliers – in a supplier / subcontractor card only that party's LPOs and delivery notes count
+  const dnKey = (d, r, D) => { const ls = r.lpos || [], ref = squashRef(d.order_ref);
+    const l = (ref && ls.find(x => squashRef(x.po_number) === ref)) || (d.supplier && ls.find(x => supKey(x.supplier) === supKey(d.supplier)));
+    return l ? grpKey(l, D) : r.sc ? 'sc' + r.sc.id : ls[0] ? grpKey(ls[0], D) : null; };
+  const itemParties = (r, D) => { const m = new Map(); (r.lpos || []).forEach(l => { const k = grpKey(l, D); if (!m.has(k)) m.set(k, { k, name: (isSC(l) ? l : D.lpos.find(x => x.id === l.parent_id && isSC(x)) || l).supplier || t('No supplier') }); }); return [...m.values()]; };
+  function qtyOf(r, D, key) {
+    const ol = (r.lpos || []).filter(l => !key || grpKey(l, D) === key).map(l => ({ l, q: lpoQ(l, r.id) })), dl = D.dns.filter(d => d.procurement_item_id === r.id && (!key || dnKey(d, r, D) === key));
     const sum = a => a.length ? a.reduce((s, x) => s + x, 0) : null;
     const oq = ol.filter(x => x.q?.q != null), dq = dl.filter(d => d.qty != null);
     const ou = [...new Set(oq.map(x => x.q.u).filter(Boolean))], du = [...new Set(dq.map(d => d.unit).filter(Boolean))];
     return { ol, dl, ord: sum(oq.map(x => +x.q.q)), ou: ou.join(' / '), ordAll: oq.length === ol.length, del: sum(dq.map(d => +d.qty)), du: du.join(' / '), delAll: dq.length === dl.length,
       boq: r.boq_qty ?? null, bu: r.boq_unit || '', mixed: ou.length > 1 || du.length > 1 };
   }
-  const qtyLine = (r, D) => { const q = qtyOf(r, D); if (q.ord == null && q.del == null && q.boq == null) return '';
+  const qtyLine = (r, D, key) => { const q = qtyOf(r, D, key); if (q.ord == null && q.del == null && q.boq == null) return '';
     return `<div class="small qline">${q.boq != null ? `${t('BOQ')} <b class="pl">${fq(q.boq, q.bu)}</b> · ` : ''}${t('Ordered')} <b class="ac">${fq(q.ord, q.ou)}</b> · ${t('Delivered')} <b class="ac">${fq(q.del, q.du)}</b></div>`; };
   // quantities block of an item: BOQ (waiting for the BOQ section), ordered, delivered, balances
   function qtyBlock(r, D) {
@@ -1976,14 +1982,22 @@
       <div><span>${t('Left to order')}</span><b>${bal(q.boq, q.ord, q.bu, q.ou)}</b></div><div><span>${t('Left to deliver')}</span><b>${bal(q.ord, q.del, q.ou, q.du)}</b></div></div>
       ${q.mixed ? `<div class="warnline">${t('Different units are used for this item – totals may not add up. Check the units.')}</div>` : ''}`;
   }
+  // item sheet: one line per supplier when an item is ordered from more than one
+  function bySupplier(r, D) {
+    const ps = itemParties(r, D); if (ps.length < 2) return '';
+    return `<div class="small muted" style="margin:10px 0 4px">${t('By supplier')}</div><div class="bysup">${ps.map(p => { const q = qtyOf(r, D, p.k);
+      return `<div><div style="min-width:0"><b>${esc(p.name)}</b><div class="small muted">${q.ol.map(x => `LPO <span dir="ltr">${esc(x.l.po_number)}</span> · ${fmt(x.l.po_date)}`).join('<br>') || '–'}</div></div>
+        <div class="bq"><span>${t('Ordered')} <b class="ac">${fq(q.ord, q.ou)}</b>${q.ol.length && !q.ordAll ? ` <em class="rd">${q.ord == null ? t('Quantity not entered on the LPO') : t('{a} of {n} LPOs have a quantity', { a: q.ol.filter(x => x.q?.q != null).length, n: q.ol.length })}</em>` : ''}</span><span>${t('Delivered')} <b class="ac">${fq(q.del, q.du)}</b></span></div></div>`; }).join('')}</div>`;
+  }
   // an item inside a supplier / subcontractor card: codes, quantities, and its own LPOs and delivery notes
-  function itemBlock(r, D) {
-    const q = qtyOf(r, D), ids = [r.po_activity_id, r.fab_activity_id, r.del_activity_id].filter(Boolean);
+  function itemBlock(r, D, key) {
+    const q = qtyOf(r, D, key), others = key ? itemParties(r, D).filter(p => p.k !== key) : [], ids = [r.po_activity_id, r.fab_activity_id, r.del_activity_id].filter(Boolean);
     const sub = r.subs?.[0];
     const st = [r.material, '#' + r.sn, r.disc, r.discipline, sub?.ref, ...ids, ...q.ol.map(x => x.l.po_number), ...q.dl.map(d => 'DN ' + (d.dn_number || '')), t(pst(r)[1])].filter(Boolean).join(' ').toLowerCase();
     return `<div class="pib" data-s="${esc(st)}"><div class="pib-h" data-r="${r.id}"><div style="flex:1;min-width:0"><div class="nm">${esc(r.material)}</div>
         <div class="meta">#${r.sn} · ${esc(t(r.disc || r.discipline || ''))}${sub?.ref ? ` · <span dir="ltr">${esc(sub.ref)}</span> ${badge(sub.status)}` : ''}${r.apprDate ? ' · <span class="ac">' + t('approved {d}', { d: fmt(r.apprDate) }) + '</span>' : ''}${!r.po && r.L.po_latest ? ' · <span class="pl">' + t('LPO due by {d}', { d: fmt(r.L.po_latest) }) + '</span>' : ''}${ids.length ? `<br><span dir="ltr" class="ids">${esc(ids.join(' · '))}</span>` : ''}</div></div>
         <span class="sb ${pst(r)[0]}">${t(pst(r)[1])}</span></div>
+      ${others.length ? `<div class="small muted" style="margin:2px 0 4px">${t('Also ordered from {n} – quantities here are this supplier’s only', { n: others.map(p => esc(p.name)).join(', ') })}</div>` : ''}
       <div class="pib-q"><span>${t('BOQ')} <b class="pl">${q.boq != null ? fq(q.boq, q.bu) : '–'}</b></span><span>${t('Ordered')} <b class="ac">${fq(q.ord, q.ou)}</b></span><span>${t('Delivered')} <b class="ac">${fq(q.del, q.du)}</b></span></div>
       <div class="pib-d">${q.ol.length ? q.ol.map(({ l, q: x }) => `<button class="dchip" data-view="lpos|${esc(l.file_path)}|LPO ${esc(l.po_number)}"><b>LPO</b> <span dir="ltr">${esc(l.po_number)}</span> · ${fmt(l.po_date)}${x?.q != null ? ' · ' + fq(x.q, x.u) : ''}</button>`).join('')
         : r.po_source === 'subcontractor' ? `<span class="dchip off"><b>${t('Order')}</b> ${fmt(r.po_date)}${r.po_number ? ' · <span dir="ltr">' + esc(r.po_number) + '</span>' : ''} · ${t('reported')}</span>` : `<span class="dchip off">${t('No LPO yet')}</span>`}
@@ -2073,7 +2087,7 @@
       ${d.contact || d.phone || d.email || d.address || d.office ? `<div class="cardsec">${t('Contact')}</div><div class="kv">${contactKv(d)}</div>` : ''}
       ${l.remarks ? `<div class="kv">${kvi('Remarks', esc(l.remarks))}</div>` : ''}
       <div class="section-h" style="margin-top:14px"><h2 style="font-size:14px">${t('Items – LPO and delivery note')}</h2><span class="muted small">${items.length}</span></div>${cardSearch(items.length)}
-      ${items.length ? items.map(r => itemBlock(r, D)).join('') : `<div class="empty">${t('No items yet – use “Organise items and LPOs”.')}</div>`}
+      ${items.length ? items.map(r => itemBlock(r, D, 'sc' + l.id)).join('') : `<div class="empty">${t('No items yet – use “Organise items and LPOs”.')}</div>`}
       ${docList(sp ? 'Supplier’s LPOs / orders' : 'Subcontractor’s LPOs', lp.map(x => lpoDocRow(x, D)))}
       ${docList('Delivery notes', dns.map(x => dnDocRow(x, D)))}
       <div style="display:grid;gap:8px;margin-top:14px">
@@ -2100,7 +2114,7 @@
         ${kvi('Supplies', esc(d.scope || ''), true)}${kvi('Payment terms', esc(d.payment || ''))}${kvi('TRN', d.trn ? `<span dir="ltr">${esc(d.trn)}</span>` : '')}${contactKv(d)}${kvi('Notes', esc(d.notes || ''), true)}
         ${!Object.values(d).some(Boolean) ? `<span></span><b class="muted small">${t('Supplier details not entered yet.')}</b>` : ''}</div>
       <div class="section-h" style="margin-top:14px"><h2 style="font-size:14px">${t('Items – LPO and delivery note')}</h2><span class="muted small">${items.length}</span></div>${cardSearch(items.length)}
-      ${items.length ? items.map(r => itemBlock(r, D)).join('') : `<div class="empty">${t('No items linked yet.')}</div>`}
+      ${items.length ? items.map(r => itemBlock(r, D, g.k)).join('') : `<div class="empty">${t('No items linked yet.')}</div>`}
       ${docList('LPOs', g.lp.map(x => lpoDocRow(x, D)))}${docList('Delivery notes', g.dn.map(x => dnDocRow(x, D)))}
       <div style="display:grid;gap:8px;margin-top:14px">
         ${can('po_dates') || can('delivery_notes') ? `<button class="btn ghost block" id="spe">${t('Edit supplier details')}</button>` : ''}
