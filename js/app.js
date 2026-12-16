@@ -1633,7 +1633,13 @@
   const DSR = { day: null };
   // 2.12.1: numbered by date – DSR-001 = the first day of the period (P241: 10-Oct-2026), so back-dated reports take their own number
   const dsrStart = () => S.project.info?.dsr_start || '2026-10-10';
-  const dsrNo = (list, day) => { const same = list.find(r => r.day === day); if (same) return same.report_no; const n = Math.round((Date.parse(day) - Date.parse(dsrStart())) / 864e5) + 1; return `${S.project.code}-DSR-${String(Math.max(1, n)).padStart(3, '0')}`; };
+  // 2.12.3: baseline 6-day site calendar (Sat–Thu, P6 holidays) – off days have no daily report; numbers count working days only
+  async function siteCal() { if (!S.cal6 || S.cal6.pid !== S.project.id) { const cals = await api.calendars(S.project.id).catch(() => []);
+      const c = cals.find(x => /6 day site/i.test(x.name)) || cals.find(x => (x.workdays || []).length === 6) || { name: 'Sat–Thu', workdays: [1, 2, 3, 4, 6, 7], holidays: [] };
+      S.cal6 = { pid: S.project.id, name: c.name, workdays: c.workdays, holidays: new Set(c.holidays || []) }; } return S.cal6; }
+  const calWd = (C, d) => { const w = new Date(d + 'T00:00:00Z').getUTCDay() || 7; return C.workdays.includes(w) && !C.holidays.has(d); };
+  const dsrNo = (list, day, C) => { const same = list.find(r => r.day === day); if (same) return same.report_no; let n = 0;
+    for (let d = dsrStart(); d <= day; d = addDays(d, 1)) if (calWd(C, d)) n++; return `${S.project.code}-DSR-${String(Math.max(1, n)).padStart(3, '0')}`; };
   const dsrFile = r => `${r.report_no} - ${DashFmt(r.day)}${r.status === 'signed' && r.consultant?.scan_path ? ' (signed)' : ''}.pdf`;
   const consName = () => (S.project.info?.contacts || []).find(c => /consult/i.test(c.company || ''))?.name || '';
   const phoneSign = () => S.project.info?.dsr_consultant_sign === 'phone';
@@ -1662,7 +1668,8 @@
     DSR.day = DSR.day || today();
     shell('Daily site report', `<div class="empty">${t('Loading…')}</div>`, { back: true });
     const [list, M, acts] = await Promise.all([api.dailyReports(S.project.id), dsrModel(DSR.day), ed && (can('site_progress') || can('view_progress')) ? loadActs().catch(() => []) : []]);
-    const issued = list.find(r => r.day === DSR.day), no = dsrNo(list, DSR.day);
+    const C = await siteCal(), off = !calWd(C, DSR.day);
+    const issued = list.find(r => r.day === DSR.day), no = off ? '' : dsrNo(list, DSR.day, C);
     DSR.pick = DSR.pickDay === DSR.day ? DSR.pick : M.photos.filter(p => purposeOf(p) === 'progress').slice(0, 6).map(p => p.id).concat(M.photos.filter(p => purposeOf(p) !== 'progress').slice(0, 2).map(p => p.id)).slice(0, 6);
     DSR.pickDay = DSR.day; DSR.rem = DSR.remDay === DSR.day ? DSR.rem : (issued?.content?.remarks || ''); DSR.plan = DSR.remDay === DSR.day ? DSR.plan : (issued?.content?.plan || ''); DSR.remDay = DSR.day;
     const ok = (b, txt, link, linkTxt) => `<div class="ckl ${b ? 'ok' : ''}"><i>${b ? '✓' : '!'}</i><span>${txt}</span>${link && ed ? `<a href="${link}">${t(linkTxt)}</a>` : ''}</div>`;
@@ -1675,7 +1682,8 @@
         <div class="two" style="margin-top:10px"><button class="btn ghost" id="dso">${I.doc} ${t('Open PDF')}</button>${ed && issued.status !== 'signed' && phoneSign() ? `<button class="btn" id="dsc">${t('Consultant signs')}</button>` : `<span></span>`}</div>
         ${ed && issued.status !== 'signed' ? `<label class="drop" for="dsu" style="margin-top:10px">${I.upload}<div><b>${t(phoneSign() ? 'Or upload the copy signed on paper' : 'Upload the copy signed by the consultant')}</b></div><div class="small muted">${t('PDF or photo of the signed report')}</div></label><input type="file" id="dsu" accept="application/pdf,image/*" class="hidden">` : ''}
         ${issued.consultant?.scan_path ? `<button class="btn ghost block" id="dss" style="margin-top:8px">${t('Open the signed paper copy')}</button>` : ''}</div>` : ''}
-      <div class="card"><div class="ov-h">${t('Ready to issue?')}</div>
+      ${off && !issued ? `<div class="card"><div class="ov-h">${t('Off day – no daily report')}</div><p class="small muted" style="margin:0">${t('{d} is a {w} on the baseline calendar ({c}). Daily reports are issued for working days only.', { d: fmt(DSR.day), w: t(new Date(DSR.day + 'T00:00:00Z').getUTCDay() === 5 ? 'Friday' : 'public holiday'), c: esc(C.name) })}</p></div>` : ''}
+      <div class="card ${off ? 'hidden' : ''}"><div class="ov-h">${t('Ready to issue?')}</div>
         ${ok(!!wx, wx ? `${t('Weather')}: ${wx.tmax}° / ${wx.tmin}°C · ${t('wind {w} km/h', { w: wx.wind })}${wx.rain ? ' · ' + t('rain {r} mm', { r: wx.rain }) : ''}${wx.desc ? ' · ' + t(wx.desc) : ''}` : t('Weather not available – check the connection'))}
         ${ok(M.mTot + M.sTot || M.isFri, M.mTot + M.sTot ? t('Manpower: {n} (Mabani {m} · Sub {s})', { n: M.mTot + M.sTot, m: M.mTot, s: M.sTot }) + (M.equipment.some(e => e.qty) ? ' · ' + t('{n} equipment', { n: M.equipment.reduce((a, e) => a + e.qty, 0) }) : '') : M.isFri ? t('Friday – non-working day') : t('Manpower not entered'), '#/daily', 'Daily')}
         ${ok(M.work.length, M.work.length ? t('{n} work item(s) with quantities', { n: M.work.length }) : t('No work quantities yet – add them below'))}
@@ -1692,7 +1700,7 @@
       <div class="card"><div class="ov-h">${t('Remarks, instructions and plan')}</div>
         <div class="field"><label>${t('Remarks / consultant instructions / delays')}</label><textarea class="input" id="dsrr" rows="3" ${ed ? '' : 'disabled'}>${esc(DSR.rem)}</textarea></div>
         <div class="field" style="margin-bottom:0"><label>${t('Plan for tomorrow')}</label><textarea class="input" id="dsrp" rows="2" ${ed ? '' : 'disabled'}>${esc(DSR.plan)}</textarea></div></div>
-      ${ed ? `<button class="btn ghost block" id="dsv" style="margin-bottom:8px">${t('Preview PDF (not issued)')}</button><button class="btn block" id="dsi" ${M.mTot + M.sTot || M.isFri ? '' : 'disabled'}>${issued ? t('Re-issue {n} (replaces the issued copy)', { n: esc(no) }) : t('Sign and issue {n}', { n: esc(no) })}</button>
+      ${ed && !off ? `<button class="btn ghost block" id="dsv" style="margin-bottom:8px">${t('Preview PDF (not issued)')}</button><button class="btn block" id="dsi" ${M.mTot + M.sTot || M.isFri ? '' : 'disabled'}>${issued ? t('Re-issue {n} (replaces the issued copy)', { n: esc(no) }) : t('Sign and issue {n}', { n: esc(no) })}</button>
         <p class="small muted" id="dsst">${t('One tap: the app makes the PDF with your signature. Print it for the consultant to sign, then upload the signed copy here.')}</p>` : ''}
       <div class="section-h"><h2>${t('Issued daily reports')}</h2><span class="muted small">${list.length}</span></div>
       <div class="list">${list.length ? list.slice(0, 60).map(r => `<div class="item" data-ds="${r.day}" style="cursor:pointer"><div class="main"><div class="nm"><span dir="ltr">${esc(r.report_no)}</span> · ${fmt(r.day)}</div><div class="meta">${statusBadge(r)}</div></div><span class="chev">›</span></div>`).join('') : `<div class="empty">${t('No daily report issued yet.')}</div>`}</div>`, { back: true });
@@ -1872,7 +1880,7 @@
     if (prev && H.cutoff) {
       S.res = S.res || await api.resources(S.project.id);
       const from = HseReport.addDays(H.cutoff, -6), rows = await api.dailyRange(S.project.id, from, H.cutoff);
-      const days = []; for (let i = 0; i < 7; i++) { const d = HseReport.addDays(from, i); if (new Date(d + 'T00:00:00').getDay() !== 5) days.push(d); }
+      const C6 = await siteCal(); const days = []; for (let i = 0; i < 7; i++) { const d = HseReport.addDays(from, i); if (calWd(C6, d)) days.push(d); }
       const saved = new Set(rows.map(r => r.day)), missing = days.filter(d => !saved.has(d));
       const wd = d => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short' });
       const per = k => { const by = {}; rows.forEach(r => by[r.day] = (by[r.day] || 0) + (r[k] || 0)); const ds = Object.keys(by).filter(d => by[d] > 0).sort(); const md = ds.reduce((a, d) => a + by[d], 0);
