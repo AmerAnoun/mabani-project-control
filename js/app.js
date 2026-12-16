@@ -45,12 +45,38 @@
     const el = document.createElement('div'); el.className = 'toast' + (err ? ' err' : ''); el.textContent = msg;
     document.body.appendChild(el); setTimeout(() => el.remove(), err ? 4500 : 2600);
   }
+  // ---- 2.9.8: forms never lose what was typed. A guarded form asks before closing when something was filled in;
+  // on phones a tap outside it never closes it; a form with a draft key is saved on the phone (IndexedDB) while typing and offered back.
+  const DR = (() => { let db = null; const open = () => db || (db = new Promise((ok, no) => { const r = indexedDB.open('pc-drafts', 1); r.onupgradeneeded = () => r.result.createObjectStore('d'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }));
+    const tx = async (m, f) => { const d = await open(); return new Promise((ok, no) => { const q = f(d.transaction('d', m).objectStore('d')); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); }); };
+    return { get: k => tx('readonly', s => s.get(k)).catch(() => null), put: (k, v) => tx('readwrite', s => s.put(v, k)).catch(() => null), del: k => tx('readwrite', s => s.delete(k)).catch(() => null) }; })();
+  const fKey = x => x.id || (x.name && !/^(checkbox|radio)$/.test(x.type) ? 'n:' + x.name : '') || (x.dataset.iq ? `iq:${x.dataset.iq}:${x.dataset.k}` : (x.type === 'checkbox' || x.type === 'radio') ? `${x.closest('[id]')?.id || ''}:${x.value}` : '');
+  const fFields = sh => $$('input, select, textarea', sh).filter(x => !/^(file|hidden|button|submit|search)$/.test(x.type) && !x.closest('[data-nodraft]') && fKey(x));
+  const fSer = sh => { const o = {}; fFields(sh).forEach(x => o[fKey(x)] = (x.type === 'checkbox' || x.type === 'radio') ? x.checked : x.value); return o; };
+  const isTouch = () => matchMedia('(hover: none)').matches;
+  function askDiscard(bg) {
+    return new Promise(ok => { const a = document.createElement('div'); a.className = 'ask';
+      a.innerHTML = `<div class="ask-c"><b>${t('Discard what you typed?')}</b><p class="small muted">${t('The details you entered in this form will be lost.')}</p><button class="btn block" id="akk">${t('Keep editing')}</button><button class="btn ghost block" id="akd" style="margin-top:8px;color:var(--late)">${t('Discard')}</button></div>`;
+      bg.appendChild(a); const end = v => { a.remove(); ok(v); }; $('#akk', a).onclick = () => end(false); $('#akd', a).onclick = () => end(true); a.onclick = e => { if (e.target === a) end(false); }; });
+  }
   function sheet(html, onMount) {
     const bg = document.createElement('div'); bg.className = 'sheet-bg';
     bg.innerHTML = `<div class="sheet"><div class="grab"></div>${html}</div>`;
     const sh = bg.firstElementChild;
-    const close = () => { sh.style.transition = 'transform .2s ease'; sh.style.transform = 'translateY(100%)'; bg.style.transition = 'opacity .2s'; bg.style.opacity = '0'; setTimeout(() => bg.remove(), 200); };
-    bg.addEventListener('click', e => { if (e.target === bg) close(); });
+    let snap0 = null, touched = false, done = false, timer = null;
+    const close = () => { done = true; clearTimeout(timer); sh.style.transition = 'transform .2s ease'; sh.style.transform = 'translateY(100%)'; bg.style.transition = 'opacity .2s'; bg.style.opacity = '0'; setTimeout(() => bg.remove(), 200); };
+    const dirty = () => sh.guard && (touched || (snap0 && JSON.stringify(fSer(sh)) !== snap0));
+    const saveDraft = async () => { const D0 = sh.draft; if (done || !D0 || !dirty()) return;
+      const files = (D0.getFiles?.() || []).slice(0, 20), size = files.reduce((a, f) => a + (f.size || 0), 0);
+      await DR.put(D0.key, { at: Date.now(), fields: fSer(sh), extra: D0.getExtra?.() || null, files: size < 25e6 ? files.map(f => ({ name: f.name, type: f.type, blob: f })) : [] }); };
+    const later = () => { if (!sh.draft || done) return; clearTimeout(timer); timer = setTimeout(saveDraft, 800); };
+    sh.touch = () => { touched = true; later(); };
+    sh.addEventListener('input', later); sh.addEventListener('change', later);
+    document.addEventListener('visibilitychange', () => { if (document.hidden && bg.isConnected) saveDraft(); });
+    // a close the person asked for (tap outside, grey bar, swipe, ×): ask first when something was filled in
+    const tryClose = async () => { if (!dirty()) { if (sh.draft) DR.del(sh.draft.key); return close(); }
+      if (await askDiscard(bg)) { done = true; if (sh.draft) await DR.del(sh.draft.key); close(); } else { sh.style.transition = 'transform .2s ease'; sh.style.transform = ''; } };
+    bg.addEventListener('click', e => { if (e.target !== bg) return; if (sh.guard && isTouch()) { sh.classList.remove('nudge'); void sh.offsetWidth; sh.classList.add('nudge'); return; } tryClose(); });
     // swipe down to close: from the grey bar, or from anywhere when the sheet is scrolled to the top
     let y0 = null, dy = 0, t0 = 0, fromGrab = false, drag = false;
     const skip = el => /^(INPUT|TEXTAREA|SELECT|BUTTON|A|LABEL)$/.test(el.tagName) || el.type === 'range' || !!el.closest('button, a, label, input, textarea, select');
@@ -58,9 +84,32 @@
     sh.addEventListener('touchmove', e => { if (y0 === null) return; dy = e.touches[0].clientY - y0;
       if (!drag) { if (dy < -4 && !fromGrab) { y0 = null; return; } if (dy < 12) return; drag = true; sh.style.transition = 'none'; }   // a tap's small movement never starts a drag
       e.preventDefault(); sh.style.transform = `translateY(${Math.max(0, dy - 12)}px)`; }, { passive: false });
-    sh.addEventListener('touchend', () => { if (y0 === null) return; y0 = null; if (!drag) return; drag = false; const fast = dy > 50 && Date.now() - t0 < 250; if (dy > 120 || fast) close(); else { sh.style.transition = 'transform .2s ease'; sh.style.transform = ''; } });
-    sh.querySelector('.grab').addEventListener('click', close);
-    document.body.appendChild(bg); onMount?.(sh, close); return bg;
+    sh.addEventListener('touchend', () => { if (y0 === null) return; y0 = null; if (!drag) return; drag = false; const fast = dy > 50 && Date.now() - t0 < 250; if (dy > 120 || fast) tryClose(); else { sh.style.transition = 'transform .2s ease'; sh.style.transform = ''; } });
+    sh.querySelector('.grab').addEventListener('click', tryClose);
+    // the form's own close (after Save): the draft is no longer needed
+    const doneClose = () => { done = true; clearTimeout(timer); if (sh.draft) DR.del(sh.draft.key); close(); };
+    document.body.appendChild(bg); onMount?.(sh, doneClose);
+    if (sh.guard) { sh.querySelector('.grab').insertAdjacentHTML('beforeend', `<button type="button" class="sh-x" aria-label="${t('Close')}">×</button>`);
+      $('.sh-x', sh).onclick = e => { e.stopPropagation(); tryClose(); }; }
+    setTimeout(async () => { snap0 = JSON.stringify(fSer(sh)); const D0 = sh.draft; if (!D0) return;
+      const d = await DR.get(D0.key); if (!d || !bg.isConnected) return;
+      if (Date.now() - d.at > 14 * 864e5) return DR.del(D0.key);
+      const tm = new Date(d.at), when = tm.toDateString() === new Date().toDateString() ? tm.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : fmt(`${tm.getFullYear()}-${String(tm.getMonth() + 1).padStart(2, '0')}-${String(tm.getDate()).padStart(2, '0')}`).replace(/[⁦⁩]/g, '');
+      const bn = document.createElement('div'); bn.className = 'drb';
+      bn.innerHTML = `<div><b>${t('Unsaved draft from {d}', { d: esc(when) })}</b><div class="small">${t('It closed before it was saved. Restore what was typed?')}</div></div><div class="drb-b"><button type="button" class="btn sm" id="drr">${t('Restore')}</button><button type="button" class="btn ghost sm" id="drx">${t('Discard')}</button></div>`;
+      sh.querySelector('.grab').after(bn);
+      $('#drx', bn).onclick = () => { DR.del(D0.key); bn.remove(); };
+      $('#drr', bn).onclick = async () => { bn.remove();
+        if (d.extra) D0.setExtra?.(d.extra);
+        const put = (first) => fFields(sh).forEach(x => { const k = fKey(x); if (!(k in d.fields)) return; const v = d.fields[k];
+          if (x.type === 'checkbox' || x.type === 'radio') { if (x.checked !== v) { x.checked = v; x.dispatchEvent(new Event('change', { bubbles: true })); } }
+          else if (x.value !== v) { x.value = v; if (first) { x.dispatchEvent(new Event('input', { bubbles: true })); x.dispatchEvent(new Event('change', { bubbles: true })); } } });
+        put(true); await new Promise(r => setTimeout(r, 30)); put(false);
+        $$('details.fdet:not(.pcl)', sh).forEach(x => { if ($$('input, textarea', x).some(i => i.value)) x.open = true; });
+        if (d.files?.length) D0.setFiles?.(d.files.map(f => new File([f.blob], f.name, { type: f.type })));
+        touched = true; toast(t('Draft restored – please check')); };
+    }, 60);
+    return bg;
   }
   const isAdmin = () => !!S.me?.is_admin;
   const can = p => isAdmin() || S.perms.includes(p);
@@ -643,7 +692,7 @@
         ${rv && x.status === 'proposed' ? `<button class="btn block" id="ea" style="margin-top:8px">${t('Approve – show on the report')}</button>` : ''}
         ${canClose ? `<button class="btn ghost block" id="ec" style="margin-top:8px">${t('Close – resolved')}</button>` : ''}
         ${rv && x.status === 'closed' ? `<button class="btn ghost block" id="eo" style="margin-top:8px">${t('Reopen')}</button>` : ''}
-        ${(rv || (mine(x) && x.status === 'proposed')) ? `<button class="btn ghost block" id="ed" style="margin-top:8px;color:var(--late)">${t('Delete')}</button>` : ''}`, (el2, close) => {
+        ${(rv || (mine(x) && x.status === 'proposed')) ? `<button class="btn ghost block" id="ed" style="margin-top:8px;color:var(--late)">${t('Delete')}</button>` : ''}`, (el2, close) => { el2.guard = true;
         const go = async f => { try { await f(); close(); quiet(renderIssues); } catch (e) { toast(e.message, true); } };
         if ($('#es', el2)) $('#es', el2).onclick = () => go(() => api.updateIssue(x.id, { text: $('#et', el2).value.trim() }));
         if ($('#ea', el2)) $('#ea', el2).onclick = () => go(() => api.updateIssue(x.id, { text: $('#et', el2).value.trim(), status: 'active' }));
@@ -681,7 +730,7 @@
         <div class="field"><label>${t('Impact (1–4)')}</label><select class="input" id="ri" ${rv ? '' : 'disabled'}>${[1, 2, 3, 4].map(n => `<option ${r.impact === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
         <div class="field"><label>${t('Mitigation')}</label><textarea class="input" id="rm" rows="3" ${rv ? '' : 'readonly'}>${esc(r.mitigation || '')}</textarea></div>
         <div class="field"><label>${t('Status')}</label><select class="input" id="rs" ${rv ? '' : 'disabled'}>${['Open', 'Closed'].map(o => `<option value="${o}" ${r.status === o ? 'selected' : ''}>${t(o)}</option>`).join('')}</select></div>
-        ${rv ? `<button class="btn block" id="rsv">${t('Save')}</button>` : ''}`, (el2, close) => {
+        ${rv ? `<button class="btn block" id="rsv">${t('Save')}</button>` : ''}`, (el2, close) => { el2.guard = true;
         if (!$('#rsv', el2)) return;
         $('#rsv', el2).onclick = async () => { const v = { ...r, description: $('#rd', el2).value.trim(), prob: +$('#rp', el2).value, impact: +$('#ri', el2).value, mitigation: $('#rm', el2).value.trim(), status: $('#rs', el2).value, updated: today() };
           if (!v.description) return; if (v.status === 'Closed' && r.status !== 'Closed') v.closed_on = today();
@@ -1950,7 +1999,7 @@
       ${q.ol.length ? `<div class="small muted" style="margin:12px 0 4px">${t('Ordered – per LPO')}</div>${q.ol.map(({ l, q: x }) => line('l' + l.id, `<b dir="ltr">${esc(l.po_number)}</b> · ${fmt(l.po_date)}`, x?.q, x?.u)).join('')}` : `<p class="small muted">${t('No LPO for this item yet.')}</p>`}
       ${q.dl.length ? `<div class="small muted" style="margin:12px 0 4px">${t('Delivered – per delivery note')}</div>${q.dl.map(d => line('d' + d.id, `<b dir="ltr">DN ${esc(d.dn_number || '–')}</b> · ${fmt(d.received_date)}`, d.qty, d.unit)).join('')}` : ''}
       <p class="small muted" style="margin-top:10px">${t('BOQ quantity comes from the BOQ section (coming soon).')}</p>
-      <button class="btn block" id="qgo">${t('Save')}</button>`, (el, close) => {
+      <button class="btn block" id="qgo">${t('Save')}</button>`, (el, close) => { el.guard = true;
       $('#qgo', el).onclick = async () => {
         const b = $('#qgo', el); b.disabled = true;
         try {
@@ -2070,7 +2119,7 @@
       <div class="two">${f('ss6', 'Mobile', d.phone, 'dir="ltr" inputmode="tel"')}${f('ss7', 'Office phone', d.office, 'dir="ltr" inputmode="tel"')}</div>
       ${f('ss8', 'Email', d.email, 'dir="ltr" inputmode="email"')}${f('ss9', 'Address / P.O. Box', d.address)}
       <div class="field"><label>${t('Notes')}</label><textarea class="input" id="ss10" rows="2">${esc(d.notes || '')}</textarea></div>
-      <button class="btn block" id="ssgo2">${t('Save')}</button>`, (el, close) => {
+      <button class="btn block" id="ssgo2">${t('Save')}</button>`, (el, close) => { el.guard = true;
       $('#ssgo2', el).onclick = async () => { const v = id => $(id, el).value.trim() || null, b = $('#ssgo2', el); b.disabled = true;
         const det = { scope: v('#ss1'), payment: v('#ss2'), trn: v('#ss3'), contact: v('#ss4'), title: v('#ss5'), phone: v('#ss6'), office: v('#ss7'), email: v('#ss8'), address: v('#ss9'), notes: v('#ss10') };
         try { const x = await api.saveSupplier(S.project.id, supKey(g.name), g.name, det); D.sups = (D.sups || []).filter(y => y.skey !== x.skey).concat(x); toast(t('Saved')); close(); supCard(g, D); }
@@ -2083,7 +2132,7 @@
       <div class="field"><label>${t('Subcontractor')}</label><input class="input" id="ssu" value="${esc(l.supplier || '')}"></div>
       ${scFields(l.details || {})}
       <div class="field"><label>${t('Remarks')}</label><input class="input" id="sre" value="${esc(l.remarks || '')}"></div>
-      <button class="btn block" id="sgo2">${t('Save')}</button>`, (el, close) => {
+      <button class="btn block" id="sgo2">${t('Save')}</button>`, (el, close) => { el.guard = true;
       $('#sgo2', el).onclick = async () => {
         const no = $('#sno', el).value.trim(), dt = $('#sdt', el).value; if (!no || !dt) return toast(t('Enter the number and date.'), true);
         const b = $('#sgo2', el); b.disabled = true;
@@ -2105,7 +2154,7 @@
         <div class="field"><label>${t('Expected delivery')}</label><input class="input" type="date" id="sse" value="${r.sub_expected || ''}"></div>
         <div class="field"><label>${t('Delivered on')}</label><input class="input" type="date" id="ssd" max="${mx}" value="${r.sub_delivery || ''}"></div></div>
       <div class="field"><label>${t('Note')}</label><input class="input" id="ssn" value="${esc(r.sub_note || '')}" placeholder="${t('e.g. confirmed by phone with the subcontractor')}"></div>
-      <button class="btn block" id="ssgo">${t('Save')}</button>`, (el, close) => {
+      <button class="btn block" id="ssgo">${t('Save')}</button>`, (el, close) => { el.guard = true;
       $('#ssgo', el).onclick = async () => {
         const o = $('#sso', el)?.value || null, d = $('#ssd', el).value || null;
         if (d && !o && man && !r.po) return toast(t('Enter the order date too.'), true);
@@ -2129,7 +2178,7 @@
         <div class="lpo-items" id="oit">${items.map(r => `<label class="lpi" data-m="${esc(r.material.toLowerCase())}"><input type="checkbox" value="${r.id}" ${r.sc?.id === l.id ? 'checked' : ''}><span>${esc(r.material)}<em>${esc(r.discipline || '')}${r.sc && r.sc.id !== l.id ? ' · ' + t('now under {n}', { n: esc(r.sc.supplier || r.sc.po_number) }) : ''}</em></span></label>`).join('')}</div></div>
       <div class="field"><label>${t('LPOs of this subcontractor')}</label>
         <div class="lpo-items" id="olp">${lpos.length ? lpos.map(x => `<label class="lpi"><input type="checkbox" value="${x.id}" ${x.parent_id === l.id ? 'checked' : ''}><span dir="ltr">${esc(x.po_number)}<em>${esc(x.supplier || '')} · ${fmt(x.po_date)}${x.parent_id && x.parent_id !== l.id ? ' · ' + t('now under {n}', { n: esc(nm(x.parent_id)) }) : ''}</em></span></label>`).join('') : `<p class="small muted">${t('No LPOs yet.')}</p>`}</div></div>
-      <button class="btn block" id="ogo">${t('Save')}</button>`, (el, close) => {
+      <button class="btn block" id="ogo">${t('Save')}</button>`, (el, close) => { el.guard = true;
       const cnt = () => { $('#oic', el).textContent = t('{n} selected', { n: $$('#oit input:checked', el).length }); }; cnt();
       $$('#oit input', el).forEach(c => c.onchange = cnt);
       $('#oq', el).oninput = e => { const q = e.target.value.toLowerCase(); $$('#oit .lpi', el).forEach(x => x.classList.toggle('hidden', !!q && !x.dataset.m.includes(q))); };
@@ -2316,7 +2365,7 @@ Document Controller – MABANI`;
       ${pasteBox('lpc')}
       <div class="two" style="margin-top:10px"><div class="field"><label id="lnol">${t('LPO number')}</label><input class="input" id="lno" dir="ltr" placeholder="BBMLPO1020-4"></div><div class="field"><label id="ldtl">${t('LPO date')}</label><input class="input" type="date" id="ldt" max="${today()}"></div></div>
       <div class="field"><label id="lsul">${t('Supplier')}</label><input class="input" id="lsu" list="lsul2" autocomplete="off" placeholder="${t('e.g. Bucomac')}" value="${esc(pre.supplier || '')}"><datalist id="lsul2">${[...new Map(D.lpos.filter(l => l.supplier).map(l => [supKey(l.supplier), l.supplier])).values()].map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>
-      <div class="field"><label id="litl">${t('Items covered by this LPO')} <span class="muted small" id="lcnt"></span></label><input class="input sm" id="lq" placeholder="${t('Search material')}" style="margin-bottom:6px">
+      <div class="field"><label id="litl">${t('Items covered by this LPO')} <span class="muted small" id="lcnt"></span></label><input class="input sm" id="lq" data-nodraft placeholder="${t('Search material')}" style="margin-bottom:6px">
         <div class="lpo-items" id="lit">${order.map(lpi).join('')}</div>
         <button type="button" class="linkbtn" id="lnew" style="margin-top:6px">+ ${t('Item not in the list')}</button>
         <div id="lnewf" class="hidden card flat" style="margin-top:6px"><div class="two"><div class="field"><label>${t('Material')}</label><input class="input" id="lnm" placeholder="${t('e.g. Post-tension')}"></div>
@@ -2328,9 +2377,12 @@ Document Controller – MABANI`;
       <div class="field"><label>${t('Remarks')}</label><input class="input" id="lre"></div>
       <button class="btn block" id="lgo">${t('Save LPO')}</button>`, (el, close) => {
       let files = [], type = 'lpo';
+      el.guard = true; el.draft = { key: `lpo:${S.project.id}:${pre.parent || ''}`, getFiles: () => files, getExtra: () => ({ type }),
+        setFiles: fs => { files = fs; $('#lfn', el).textContent = files.length === 1 ? files[0].name : t('{n} photos', { n: files.length }); },
+        setExtra: o => { if (o.type && o.type !== type) $(`#ltype [data-t="${o.type}"]`, el)?.click(); } };
       if (pre.item) { const c = $(`#lit input[value="${pre.item}"]`, el); if (c) { c.checked = true; c.closest('.lpi').parentNode.prepend(c.closest('.lpi')); } $('#lcnt', el).textContent = t('{n} selected', { n: 1 }); }
       setTimeout(() => qtyRows(), 0);
-      $$('#ltype [data-t]', el).forEach(b => b.onclick = () => { type = b.dataset.t; $$('#ltype [data-t]', el).forEach(x => x.classList.toggle('on', x === b));
+      $$('#ltype [data-t]', el).forEach(b => b.onclick = () => { if (type !== b.dataset.t) el.touch?.(); type = b.dataset.t; $$('#ltype [data-t]', el).forEach(x => x.classList.toggle('on', x === b));
         const sc = isSC(type), sp = isSup(type);
         $('#lnol', el).textContent = t(sp ? 'Agreement / reference no.' : sc ? 'Subcontract no.' : 'LPO number'); $('#ldtl', el).textContent = t(sp ? 'Agreement date' : sc ? 'Award date' : 'LPO date');
         $('#lsul', el).textContent = t(sc && !sp ? 'Subcontractor' : 'Supplier'); $('#litl', el).firstChild.textContent = t(sp ? 'Items supplied under this agreement' : sc ? 'Items under this subcontract' : 'Items covered by this LPO') + ' ';
@@ -2344,7 +2396,7 @@ Document Controller – MABANI`;
           $$('details.fdet:not(.pcl)', el).forEach(x => x.open = true); }
         setV(el, '#lre', o.remarks); $('.pcl', el).open = false;
         toast(miss.length ? t('Filled – not found in the list, tick by hand: {m}', { m: miss.join(', ') }) : t('Filled – please check')); };
-      $('#lf', el).onchange = e => { files = [...e.target.files]; $('#lfn', el).textContent = files.length === 1 ? files[0].name : t('{n} photos', { n: files.length }); };
+      $('#lf', el).onchange = e => { files = [...e.target.files]; $('#lfn', el).textContent = files.length === 1 ? files[0].name : t('{n} photos', { n: files.length }); el.touch(); };
       $('#lq', el).oninput = e => { const q = e.target.value.toLowerCase(); $$('.lpi', el).forEach(x => x.classList.toggle('hidden', !!q && !x.dataset.m.includes(q)));
         if (q.length > 2 && !$$('.lpi:not(.hidden)', el).length) { $('#lnewf', el).classList.remove('hidden'); $('#lnm', el).value = e.target.value; } };
       const more = () => { const a = isSC(type) ? [] : D.rows.filter(r => pick.has(r.id) && r.po); const m = $('#lmore', el); m.classList.toggle('hidden', !a.length);
@@ -2471,6 +2523,8 @@ Document Controller – MABANI`;
         <div class="field"><label>${t('Order / LPO reference')}</label><input class="input" id="dor" dir="ltr" list="dorl"><datalist id="dorl">${D.lpos.map(l => `<option value="${esc(l.po_number)}">`).join('')}</datalist></div>
         <button class="btn block" id="dgo">${t('Save delivery note')}</button>`, (el, close) => {
       let files = [];
+      const setFiles = (fs, label) => { files = fs; $('#dfn', el).textContent = label || (files.length === 1 ? files[0].name : t('{n} pages / photos', { n: files.length })); el.touch(); };
+      el.guard = true; el.draft = { key: `dn:${S.project.id}`, getFiles: () => files, setFiles: fs => setFiles(fs) };
       const fill = () => { const r = byId[+$('#dit', el).value]; if (r && !$('#dunit', el).value) $('#dunit', el).value = (r.lpos || []).map(l => lpoQ(l, r.id)?.u).find(Boolean) || D.dns.find(d => d.procurement_item_id === r.id && d.unit)?.unit || r.boq_unit || '';
         if (r) { if (!$('#dsu', el).value) $('#dsu', el).value = r.lpo?.supplier || r.sc?.supplier || r.L.supplier || ''; if (!$('#dor', el).value && r.lpo) $('#dor', el).value = r.lpo.po_number; } };
       if (pre.item) fill();
@@ -2486,8 +2540,8 @@ Document Controller – MABANI`;
             if (its.length === 1 && !$('#dit', el).value) { setV(el, '#dit', String(its[0])); got.push(t('Procurement item')); } }
           o.innerHTML = got.length ? `✓ ${t('Read from the note – please check')}: ${got.map(esc).join(', ')}` : t('Nothing could be read clearly – please type the details.'); }
         catch (e) { o.textContent = t('The note could not be read automatically – please type the details.'); } };
-      $('#df2', el).onchange = e => { files = [...e.target.files]; $('#dfn', el).textContent = files.length === 1 ? files[0].name : t('{n} photos', { n: files.length }); if (files.length) autoRead(files); };
-      $('#dscan', el).onclick = () => scanDoc((fs, cs) => { files = fs; $('#dfn', el).textContent = t('Scanned – {n} page(s)', { n: fs.length }); autoRead(fs, cs); }, t('Scan delivery note'));
+      $('#df2', el).onchange = e => { setFiles([...e.target.files], e.target.files.length === 1 ? e.target.files[0].name : t('{n} photos', { n: e.target.files.length })); if (files.length) autoRead(files); };
+      $('#dscan', el).onclick = () => scanDoc((fs, cs) => { setFiles(fs, t('Scanned – {n} page(s)', { n: fs.length })); autoRead(fs, cs); }, t('Scan delivery note'));
       $('#dpcgo', el).onclick = () => { const o = parseClaude($('#dpc', el).value); if (o.kind && o.kind !== 'DN') return toast(t('This is not a delivery-note answer.'), true);
         setV(el, '#dno', o['dn no'] || o['dn number']); setV(el, '#dpd', o['dn date'] || o.date); setV(el, '#dsu', o.supplier); setV(el, '#dor', o['lpo ref'] || o['lpo no'] || o['order ref']);
         if (o.received) setV(el, '#ddt', o.received);
@@ -3039,7 +3093,7 @@ Document Controller – MABANI`;
         <div class="field"><label>${t('Remark / constraint')}</label><textarea class="input" name="rm" placeholder="${t('e.g. waiting for steel delivery, consultant inspection pending…')}">${esc(e0.remark || '')}</textarea></div>
         <div class="err" id="perr"></div>
         <button class="btn block" style="margin-top:6px">${t('Submit for approval')}</button>
-      </form>`, (el, close) => {
+      </form>`, (el, close) => { el.guard = true;
       const f = $('#pf', el), pr = f.pr, pct = f.pct, aff = $('#aff', el);
       const sync = v => { pr.value = v; pct.value = v; aff.style.display = +v === 100 ? '' : 'none'; };
       sync(a.pct);
@@ -3360,7 +3414,7 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
         <div class="err" id="ue"></div>
         <button class="btn block">${t(isNew ? 'Create account' : 'Save changes')}</button>
         ${isNew ? '' : `<button type="button" class="btn ghost block" id="rpw" style="margin-top:10px">${t('Reset password')}</button>`}
-      </form>`, (el, close) => {
+      </form>`, (el, close) => { el.guard = true;
       const bindAcc = () => {
         $$('.acc', el).forEach(box => {
           const i = +box.dataset.i;
