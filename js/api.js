@@ -127,6 +127,10 @@
       },
       async putSubItems(pid, upId, parsed) {
         const up = { id: upId };
+        // 2.10.0: submittals that are new or changed in this log get a "new" marker for the others
+        try { const key = i => `${i.log_name}|${i.ref || i.description}`, sig = i => JSON.stringify([i.status, i.revisions]);
+          const old = new Map((await this.subItems(pid)).map(i => [key(i), sig(i)])); const ch = parsed.items.filter(i => old.size && old.get(key(i)) !== sig(i)).map(key);
+          if (ch.length) await sb.rpc('note_changes', { p: pid, k: 'sub', refs: ch.slice(0, 500) }); } catch (e) { console.warn('markers', e); }
         chk(await sb.from('submittal_items').delete().eq('project_id', pid));
         const rows = parsed.items.map(i => ({ project_id: pid, upload_id: up.id, log_name: i.log_name, sn: i.sn, ref: i.ref, description: i.description, sub_activity_id: i.sub_activity_id || null, app_activity_id: i.app_activity_id || null, revisions: i.revisions, status: i.status, extra: { ...i.extra, kind: i.kind, status_text: i.status_text, no_p6: !!i.no_p6 } }));
         for (let k = 0; k < rows.length; k += 400) chk(await sb.from('submittal_items').insert(rows.slice(k, k + 400)));
@@ -262,6 +266,10 @@
         const d = await sb.storage.from('reports').download(r.file_path); if (d.error) throw new Error(d.error.message);
         return { name: r.file_path.split('/').pop(), issued_at: r.issued_at, bytes: new Uint8Array(await d.data.arrayBuffer()) };
       },
+      // 2.10.0: "new" markers – changes by others (last 90 days) and what I have opened
+      async changes(pid) { const since = new Date(Date.now() - 90 * 864e5).toISOString(); const r = await sb.from('item_changes').select('kind, ref, actor, at').eq('project_id', pid).gt('at', since).limit(5000); return r.error ? [] : r.data; },
+      async seen(pid) { const r = await sb.from('item_seen').select('kind, ref, seen_at').eq('project_id', pid).limit(10000); return r.error ? [] : r.data; },
+      async markSeen(pid, rows) { if (!rows.length) return; const now = new Date().toISOString(); await sb.from('item_seen').upsert(rows.map(([kind, ref]) => ({ project_id: pid, kind, ref: String(ref), seen_at: now })), { onConflict: 'user_id,project_id,kind,ref' }); },
       async feed(pid) { return chk(await sb.from('activity_feed').select('*').eq('project_id', pid).order('updated_at', { ascending: false }).limit(80)); },
       async pushKey() { const r = await sb.rpc('push_public_key'); if (r.error) throw r.error; return r.data; },
       async savePushSub(sub) { const j = sub.toJSON(); chk(await sb.from('push_subscriptions').upsert({ endpoint: j.endpoint, keys: j.keys }, { onConflict: 'endpoint' })); },

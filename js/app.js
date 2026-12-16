@@ -199,7 +199,7 @@
   let bellBusy = false;
   async function refreshBell() {
     if (!S.project || !S.me || bellBusy) return; bellBusy = true;
-    try { S.unread = await api.feedUnread(S.project.id, S.me.feed_seen_at || S.me.created_at || '2026-01-01', S.me.id); paintBell(); }
+    try { S.unread = await api.feedUnread(S.project.id, S.me.feed_seen_at || S.me.created_at || '2026-01-01', S.me.id); paintBell(); loadNew(true).catch(() => {}); }
     catch (e) { console.warn('feed', e); } finally { bellBusy = false; }
   }
   // phone alerts already shown by the system: close them when the app is opened (Android counts them on the app icon)
@@ -207,6 +207,32 @@
   setInterval(() => { if (document.visibilityState === 'visible') refreshBell(); }, 60000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { refreshBell(); clearShownAlerts(); } });
   clearShownAlerts();
+
+  // ---- 2.10.0: "new" red dots – per person, on all devices. A record is new when someone else changed it after I last opened it.
+  const NW = { ch: new Map(), seen: new Map(), at: 0, pid: null };
+  const nkey = (k, r) => k + '|' + r, tms = x => x ? Date.parse(x) || 0 : 0;
+  async function loadNew(force) {
+    if (!S.project || !S.me) return; if (!force && NW.pid === S.project.id && Date.now() - NW.at < 20000) return;
+    const pid = S.project.id, [c, s] = await Promise.all([api.changes(pid).catch(() => []), api.seen(pid).catch(() => [])]);
+    if (S.project?.id !== pid) return;
+    NW.ch = new Map(c.map(x => [nkey(x.kind, x.ref), { k: x.kind, r: x.ref, by: x.actor, at: tms(x.at) }])); NW.seen = new Map(s.map(x => [nkey(x.kind, x.ref), tms(x.seen_at)])); NW.at = Date.now(); NW.pid = pid;
+  }
+  const isNew = (k, r) => { const c = NW.ch.get(nkey(k, r)); if (!c || !S.me || c.by === S.me.id) return false; return Math.max(NW.seen.get(nkey(k, r)) || 0, NW.seen.get(nkey(k, '*')) || 0) < c.at; };
+  const newCount = kinds => { let n = 0; NW.ch.forEach(c => { if (kinds.includes(c.k) && isNew(c.k, c.r)) n++; }); return n; };
+  const ndot = on => on ? `<i class="ndot" title="${t('New')}"></i>` : '';
+  function markSeen(rows) {
+    rows = rows.filter(([k, r]) => r === '*' ? newCount([k]) : isNew(k, r)); if (!rows.length || !S.project) return;
+    const now = Date.now(); rows.forEach(([k, r]) => NW.seen.set(nkey(k, r), now)); api.markSeen(S.project.id, rows).catch(e => console.warn('seen', e));
+  }
+  // which "new" kinds each Home tile and page stands for; pages in AUTO count as seen once opened
+  const NEWK = { '#/procurement': ['lpo', 'dn', 'item', 'sup'], '#/engineering': ['sub', 'log'], '#/photos': ['photo'], '#/gallery': ['photo'], '#/daily': ['daily'], '#/issues': ['issue'], '#/makereports': ['hse'],
+    '#/payments': ['fin'], '#/reports': ['report'], '#/authorities': ['reg'], '#/review': ['prog'] };
+  const AUTO = ['#/photos', '#/gallery', '#/daily', '#/makereports', '#/payments', '#/reports', '#/authorities', '#/review'];
+  // opened from a notification or the Activity list: bring the first new thing into view
+  function goToNew() { const x = $('main .ndot'); if (!x) return; const row = x.closest('.item, .pib, details, .tile') || x; row.scrollIntoView({ block: 'center', behavior: 'smooth' }); row.classList.add('flash'); setTimeout(() => row.classList.remove('flash'), 2600); }
+  const newBar = (kinds, onlyKey) => { const n = newCount(kinds); return n ? `<div class="newbar"><span>${ndot(true)} ${t('{n} new since you last looked', { n })}</span>${onlyKey ? `<button class="chip ${S[onlyKey] ? 'on' : ''}" id="nonly">${t('Show only new')}</button>` : ''}<button class="chip" id="nall">${t('Mark all as seen')}</button></div>` : ''; };
+  function bindNewBar(kinds, onlyKey, again) { if ($('#nall')) $('#nall').onclick = () => { markSeen(kinds.map(k => [k, '*'])); if (onlyKey) S[onlyKey] = false; again(); };
+    if ($('#nonly')) $('#nonly').onclick = () => { S[onlyKey] = !S[onlyKey]; again(); }; }
 
   async function renderActivity() {
     shell('Activity', `<div class="card muted">${t('Loading…')}</div>`);
@@ -225,7 +251,7 @@
         <div class="main"><div class="nm">${feedText(x)}</div><div class="meta">${timeAgo(x.updated_at)}</div></div>${x.link ? `<span class="chev">${I.chev}</span>` : ''}</div>`).join('')}</div>`).join('')
       + `<p class="small muted" style="margin-top:12px">${t('Shows the latest 80 updates in this project. Your own updates are not counted on the bell.')}</p>`
       : `<div class="card">${t('No activity yet.')}</div>`;
-    $$('[data-go]').forEach(el => el.onclick = () => { location.hash = el.dataset.go; });
+    $$('[data-go]').forEach(el => el.onclick = () => { S.goNew = true; location.hash = el.dataset.go === '#/delivery' ? '#/procurement' : el.dataset.go; });
     if (!(await currentSub().catch(() => null))) $('main').insertAdjacentHTML('afterbegin', `<div class="card" style="display:flex;gap:10px;align-items:center;margin-bottom:12px"><div style="flex:1" class="small">${t('Get these updates as alerts on this phone, even when the app is closed.')}</div><button class="btn" style="flex:none" onclick="location.hash='#/settings'">${t('Turn on')}</button></div>`);
   }
   function projectSwitcher() {
@@ -351,7 +377,8 @@
     if (can('site_progress') || can('review') || can('view_progress')) T(mine('site_progress') ? 'task' : 'site', '#/issues', I.info, 'Key issues', cnt(rv0 ? live.issuesWaiting : 0, '{n} waiting for your approval') || cnt(live.issuesOpen, '{n} open', 'info') || ns(mine('site_progress') ? 'Raise issues for the report' : can('review') ? 'Issues and risks' : 'Raised by the site'));
     if (isAdmin()) { T('task', '#/admin/import', I.upload, 'Programme (P6)', ns('Import XER')); T('task', '#/admin/users', I.users, 'Users & permissions', ns('Give access')); }
     const GROUPS = [['task', 'Your tasks'], ['site', 'Site'], ['eng', 'Engineering & commercial'], ['rep', 'Reports']];
-    const tileHtml = x => `<button class="tile" onclick="location.hash='${x.h}'"><div class="ic">${x.ic}</div><div class="t">${t(x.tt)}</div>${x.sub}</button>`;
+    const tileHtml = x => { const n = NEWK[x.h] ? newCount(NEWK[x.h]) : 0;
+      return `<button class="tile" onclick="location.hash='${x.h}'">${n ? `<b class="tdot" title="${t('{n} new', { n })}">${n > 99 ? '99+' : n}</b>` : ''}<div class="ic">${x.ic}</div><div class="t">${t(x.tt)}</div>${x.sub}</button>`; };
     const groupsHtml = GROUPS.map(([g, l]) => { const list = tiles.filter(x => x.g === g); return list.length ? `<div class="hgroup"><h2>${t(l)}</h2><div class="tiles">${list.map(tileHtml).join('')}</div></div>` : ''; }).join('');
     shell(null, `
       <div class="hello"><div class="date">${dateTxt}</div><h1>${t(greet)}، ${esc(displayName(S.me))}</h1>
@@ -674,7 +701,7 @@
     const list = await api.issues(pid);
     const mine = x => x.entered_by === S.me.id;
     const grp = st => list.filter(x => x.status === st);
-    const item = x => `<div class="item" data-i="${x.id}"><div class="main"><div class="nm" style="font-weight:400">${esc(x.text)}</div>
+    const item = x => `<div class="item" data-i="${x.id}"><div class="main"><div class="nm" style="font-weight:400">${ndot(isNew('issue', x.id))}${esc(x.text)}</div>
       <div class="meta">${x.status === 'proposed' ? `<span class="badge">${t('Waiting for the planner')}</span> ` : x.status === 'active' ? `<span class="badge ok">${t('On the report')}</span> ` : `<span class="badge">${t('Closed')}</span> `}${fmt(String(x.entered_at).slice(0, 10))}</div></div></div>`;
     const sec = (title, arr) => arr.length ? `<div class="section-h"><h2>${t(title)}</h2></div><div class="list">${arr.map(item).join('')}</div>` : '';
     shell('Key issues', `
@@ -685,7 +712,7 @@
       <div id="riskbox"></div>`, { back: true });
     renderRiskBox();
     if ($('#nadd')) $('#nadd').onclick = async () => { const v = $('#ni').value.trim(); if (!v) return; $('#nadd').disabled = true; try { await api.addIssue(pid, v, rv ? 'active' : null); toast(t('Saved')); quiet(renderIssues); } catch (e) { toast(e.message, true); $('#nadd').disabled = false; } };
-    $$('[data-i]').forEach(el => el.onclick = () => {
+    $$('[data-i]').forEach(el => el.onclick = () => { markSeen([['issue', el.dataset.i]]); el.querySelector('.ndot')?.remove();
       const x = list.find(i => String(i.id) === el.dataset.i), canEdit = rv || (mine(x) && x.status === 'proposed'), canClose = (rv || site) && x.status !== 'closed';
       sheet(`<h2>${t('Key issue')}</h2><div class="field"><textarea class="input" id="et" rows="3" maxlength="160" ${canEdit ? '' : 'readonly'}>${esc(x.text)}</textarea></div>
         ${canEdit ? `<button class="btn block" id="es">${t('Save')}</button>` : ''}
@@ -1664,6 +1691,7 @@
   const badge = st => { const [c, l] = sBadge(st); return `<span class="sb ${c}">${t(l)}</span>`; };
 
   // ------------------------------------------------------------ ENGINEERING (Roma uploads the submittal log; everyone with access sees the status)
+  const subK = i => `${i.log_name}|${i.ref || i.description}`;   // 2.10.0 marker key of a submittal (stable across log uploads)
   async function renderEngineering(keep) {
     if (!can('submittal_upload') && !can('view_status') && !can('po_dates') && !can('delivery_notes')) return renderHome();
     S.memo = S.memo || {};
@@ -1703,8 +1731,9 @@
     const stMatch = (i, k) => k === 'attention' ? (od(i) || ['C', 'D', 'UR'].includes(i.status)) : k === 'overdue' ? od(i) : k === 'late' ? !!wc(i)?.late : k === 'AB' ? ['A', 'B', 'NR'].includes(i.status) : i.status === k;
     const kpiSel = arr(E.st).some(k => kpiKeys.includes(k));
     const engEv = (i, k, w) => k === 'sub' ? revIn(i, w, r => inWin(r.submitted, w)) : k === 'appr' ? revIn(i, w, r => inWin(r.returned, w) && ['A', 'B'].includes(r.code)) : k === 'cd' ? revIn(i, w, r => inWin(r.returned, w) && ['C', 'D'].includes(r.code)) : false;
-    const filt = all.filter(i => (!kpiSel || i.kind !== 'inspection') && anyOf(E.log, l => i.log_name === l) && anyOf(E.dc, d => i.disc === d) && anyOf(E.st, k => stMatch(i, k)) && evPass(E, (k, w) => engEv(i, k, w))
+    const filt0 = all.filter(i => (!kpiSel || i.kind !== 'inspection') && anyOf(E.log, l => i.log_name === l) && anyOf(E.dc, d => i.disc === d) && anyOf(E.st, k => stMatch(i, k)) && evPass(E, (k, w) => engEv(i, k, w))
       && (!E.q || (i.description + ' ' + (i.ref || '')).toLowerCase().includes(E.q.toLowerCase())));
+    const filt = S.enew ? all.filter(i => isNew('sub', subK(i))) : filt0;
     const logs = [...new Set(all.map(i => i.log_name))];
     const ETIP = { all: 'eng_total', AB: 'eng_ab', UR: 'eng_ur', C: 'eng_c', D: 'eng_d', overdue: 'eng_overdue' };
     const lateU = all.filter(subLate).filter((i, k, A) => A.findIndex(x => x.log_name + '|' + (x.ref || '#' + x.sn) === i.log_name + '|' + (i.ref || '#' + i.sn)) === k), flE = { yes: 0, no: 0, unk: 0 };
@@ -1725,9 +1754,10 @@
         <div class="chips" style="margin-bottom:6px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Log:')}</span><button class="chip ${isOn(E.log, '') ? 'on' : ''}" data-l="">${t('All logs')}</button>${logs.map(l => `<button class="chip ${isOn(E.log, l) ? 'on' : ''}" data-l="${esc(l)}">${esc(t(short(l)))}<span class="n">${all.filter(i => i.log_name === l).length}</span></button>`).join('')}</div>
         ${discRow(E.dc, all.map(i => i.disc), 'edc')}
         ${whenRow(E, [['sub', 'Submitted'], ['appr', 'Approved'], ['cd', 'Returned C / D']], 'e')}`, filt.length)}
+        ${newBar(['sub', 'log'], 'enew')}
         <input class="input" id="eq" placeholder="${t('Search description or reference')}" value="${esc(E.q)}" style="margin-bottom:10px">
         ${kpiSel && filt.length ? (() => { const u = new Set(filt.map(i => i.log_name + '|' + (i.ref || '#' + i.sn))).size; return u !== filt.length ? `<p class="small muted" style="margin:0 2px 8px">${t('{s} submittals · {r} log rows – rows with the same reference are one submittal (e.g. several drawings in one submission).', { s: u, r: filt.length })}</p>` : ''; })() : ''}
-        <div class="list">${filt.length ? filt.slice(0, 200).map(i => `<div class="item" data-i="${i.id}" style="cursor:pointer"><div class="main"><div class="nm">${esc(i.description)}</div>
+        <div class="list">${filt.length ? filt.slice(0, 200).map(i => `<div class="item" data-i="${i.id}" style="cursor:pointer"><div class="main"><div class="nm">${ndot(isNew('sub', subK(i)))}${esc(i.description)}</div>
           <div class="meta">${esc(t(short(i.log_name)))}${i.ref ? ' · <span dir="ltr">' + esc(i.ref) + '</span>' : ''}${i.extra?.planned_approval ? ' · ' + t('baseline approval {d}', { d: fmt(i.extra.planned_approval) }) : ''}</div>
           ${(w => w ? `<div class="small" style="${w.late ? 'color:var(--late);font-weight:700' : 'color:var(--muted)'}">${t('With consultant {n} working days', { n: w.days })} · ${w.late ? t('{n} working days late (due {d})', { n: w.late, d: fmt(w.due) }) : w.due ? t('due {d}', { d: fmt(w.due) }) : ''}${remOf(i) ? ' · ' + t('reminded {d}', { d: fmt(remOf(i).slice(0, 10)) }) : ''}</div>` : '')(wc(i))}</div>
           <div style="text-align:end">${badge(i.status)}${od(i) ? (g => `<div class="small" style="color:${g.c};font-weight:700">${g.txt}</div>`)(lateTag(i)) : ''}</div></div>`).join('') : `<div class="empty">${t('Nothing in this filter.')}</div>`}</div>
@@ -1741,7 +1771,9 @@
     $$('[data-edc]').forEach(b => b.onclick = () => { E.dc = msel(E.dc, b.dataset.edc); soft(renderEngineering); });
     if ($('#remall')) $('#remall').onclick = () => remindConsultant(lateW, wc);
     if ($('#eq')) $('#eq').oninput = e => { E.q = e.target.value; clearTimeout(E.tq); E.tq = setTimeout(() => { soft(renderEngineering).then(() => { const q = $('#eq'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }); }, 350); };
-    $$('[data-i]').forEach(el => el.onclick = () => { const i = all.find(x => String(x.id) === el.dataset.i), x = i.extra || {};
+    bindNewBar(['sub', 'log'], 'enew', () => soft(renderEngineering));
+    if (up && isNew('log', up.id)) markSeen([['log', up.id]]);   // the new log itself counts as seen once the page is open; its changed submittals keep their dots
+    $$('[data-i]').forEach(el => el.onclick = () => { const i = all.find(x => String(x.id) === el.dataset.i), x = i.extra || {}; markSeen([['sub', subK(i)]]); el.querySelector('.ndot')?.remove();
       sheet(`<h2 style="margin:0 0 4px">${esc(i.description)}</h2><div class="small muted">${esc(t(short(i.log_name)))} · #${i.sn}${i.ref ? ' · <span dir="ltr">' + esc(i.ref) + '</span>' : ''}</div>
         <div style="margin:10px 0">${badge(i.status)} ${od(i) ? (g => `<span class="sb ${g.c === 'var(--warn)' ? 'warn' : 'bad'}">${g.txt}</span>`)(lateTag(i)) : ''}</div>
         ${(w => w ? `<div class="card flat" style="margin-bottom:10px"><div class="kv"><span>${t('With the consultant since')}</span><b>${fmt(w.since)} · ${t('{n} working days', { n: w.days })}</b>
@@ -1843,6 +1875,7 @@
   const PST = { sub: ['rev', 'Subcontracted – order pending'], appr: ['ns', 'Approved – LPO later'], delivered: ['ok', 'Delivered'], po: ['rev', 'Ordered'], dlate: ['bad', 'Delivery late'], polate: ['bad', 'LPO overdue'], podue: ['warn', 'Due for LPO'], await: ['ns', 'Awaiting approval'] };
   function procSheet(r, D, back) {
     const dn = D.dns.filter(d => d.procurement_item_id === r.id);
+    markSeen([['item', r.id], ...(r.lpos || []).map(l => ['lpo', l.id]), ...dn.map(d => ['dn', d.id])]);
     sheet(`${back ? `<button class="backlink" id="pback">‹ ${t('Back to {n}', { n: esc(back.name) })}</button>` : ''}<h2 style="margin:0 0 4px">${esc(r.material)}</h2><div class="small muted">${esc(r.discipline || '')} · ${esc(t(r.lead_class || ''))} · #${r.sn}</div>
       <div style="margin:10px 0"><span class="sb ${pst(r)[0]}">${t(pst(r)[1])}</span> ${r.approved ? `<span class="sb ok">${t('Material approved')}${r.apprDate ? ` <span class="ac">${fmt(r.apprDate)}</span>` : ''}</span>` : ''}</div>
       <div class="facts"><div><span>${t('LPO due by')}</span><b class="pl">${fmt(r.L.po_latest)}</b></div><div><span>${t('Latest delivery')}</span><b class="pl">${fmt(r.L.delivery_latest)}</b></div><div><span>${t('Required on site')}</span><b class="pl">${fmt(r.L.required_on_site)}</b></div></div>
@@ -1881,7 +1914,7 @@
 
   const supKey = x => String(x || '').toLowerCase().replace(/\b(l\.?l\.?c|sole|co|est|fze|fzc|trading)\b/g, '').replace(/[^a-z0-9\u0600-\u06ff]/g, '');
   const itemRow = (r, inGroup) => { const gk = typeof inGroup === 'string' ? inGroup : null, gl = gk && S.memo?.proc ? (r.lpos || []).filter(l => grpKey(l, S.memo.proc) === gk) : [], po = gl[0]?.po_date || r.po;
-    return `<div class="item" data-r="${r.id}" style="cursor:pointer"><div class="main"><div class="nm">${esc(r.material)}</div>
+    return `<div class="item" data-r="${r.id}" style="cursor:pointer"><div class="main"><div class="nm">${ndot(procNew(r, S.memo?.proc))}${esc(r.material)}</div>
       <div class="meta">${inGroup ? '' : esc(t(r.disc || r.discipline || '')) + (r.longLead ? ' · <b>' + t('Long lead') + '</b>' : '') + ' · '}${po ? `<span class="ac">${t('LPO {d}', { d: fmt(po) })}</span>` : r.L.po_latest ? `<span class="pl">${t('LPO due by {d}', { d: fmt(r.L.po_latest) })}</span>` : ''}${r.del ? ' · <span class="ac">' + t('delivered {d}', { d: fmt(r.del) }) + '</span>' : r.po ? ' · <span class="pl">' + t('delivery by {d}', { d: fmt(r.sub_expected || r.L.delivery_latest) }) + '</span>' : ''}${!inGroup && r.sc ? ' · ' + t('Subcontract') + ': ' + esc(r.sc.supplier || '') : ''}</div>
       ${r.stale ? `<div class="small" style="color:var(--warn);font-weight:700">${t('No update from the subcontractor for {n} days', { n: r.stale })}</div>` : ''}${S.memo?.proc ? qtyLine(r, S.memo.proc, gk) : ''}</div>
       <div style="text-align:end"><span class="sb ${pst(r)[0]}">${t(pst(r)[1])}</span>${r.mism.length ? `<div class="small" style="color:var(--warn);font-weight:700">${t('Differs from log')}</div>` : ''}</div></div>`; };
@@ -1900,7 +1933,7 @@
   }
   const dnGroupsCount = D => { const keys = new Set(D.lpos.map(l => grpKey(l, D))); D.dns.forEach(d => { const r = D.rows.find(x => x.id === d.procurement_item_id), l = r && (r.sc || r.lpos?.[0]);
     keys.add(l ? grpKey(l, D) : D.lpos.some(x => supKey(x.supplier) === supKey(d.supplier)) ? 's' + supKey(d.supplier) : 'd' + (supKey(d.supplier) || 'none')); }); return keys.size; };
-  const dnRow = (d, R, first) => `<div class="item" data-dn="${d.id}" style="cursor:pointer"><div class="main"><div class="nm"><span dir="ltr">${/^\s*DN/i.test(d.dn_number || '') ? esc(d.dn_number) : 'DN ' + esc(d.dn_number || '–')}</span> <span class="badge">${t(d.record_only ? 'Record only' : 'Delivery note')}</span>${first ? ` <span class="badge ok">${t('first')}</span>` : ''}</div>
+  const dnRow = (d, R, first) => `<div class="item" data-dn="${d.id}" style="cursor:pointer"><div class="main"><div class="nm">${ndot(isNew('dn', d.id))}<span dir="ltr">${/^\s*DN/i.test(d.dn_number || '') ? esc(d.dn_number) : 'DN ' + esc(d.dn_number || '–')}</span> <span class="badge">${t(d.record_only ? 'Record only' : 'Delivery note')}</span>${first ? ` <span class="badge ok">${t('first')}</span>` : ''}</div>
       <div class="meta">${t('Received {d}', { d: fmt(d.received_date) })}${d.record_only ? '' : ' · ' + esc(R.find(r => r.id === d.procurement_item_id)?.material || '–')}${d.order_ref ? ' · <span dir="ltr">' + esc(d.order_ref) + '</span>' : ''}${d.qty != null ? ' · ' + fq(d.qty, d.unit) : ''}</div></div><span class="chev">›</span></div>`;
   // ---- sorting (2.8.6): most urgent first, by the date that matters for the item's stage
   const PRANK = { polate: 0, dlate: 1, podue: 2, sub: 3, po: 4, appr: 5, await: 6, delivered: 7 };
@@ -1921,6 +1954,8 @@
       const lab = k === 'sub' ? 'Under subcontract / supplier – order pending' : k === 'po' ? 'Ordered – awaiting delivery' : PST[k][1];
       return sec(t(lab), rows, ['polate', 'dlate'].includes(k) ? 'bad' : k === 'podue' ? 'warn' : k === 'delivered' ? 'ok' : ''); }).join('');
   }
+  const procNew = (r, D) => isNew('item', r.id) || (r.lpos || []).some(l => isNew('lpo', l.id)) || (D?.dns || []).some(d => d.procurement_item_id === r.id && isNew('dn', d.id)) || (r.sc && isNew('lpo', r.sc.id));
+  const PK = ['lpo', 'dn', 'item', 'sup'];
   const grpScore = g => g.items.filter(r => ['polate', 'dlate'].includes(r.state)).length * 100 + g.items.filter(r => r.stale).length * 10 + g.items.filter(r => !r.po && !r.del).length;
   // Suppliers & subcontracts: one collapsible card per supplier / subcontractor
   function lpoGroups(D, R, P) {
@@ -1933,11 +1968,11 @@
     const gs = P.gs || 'att';
     groups.sort(gs === 'az' ? (a, b) => a.name.localeCompare(b.name) : gs === 'last' ? (a, b) => (a.last < b.last ? 1 : a.last > b.last ? -1 : 0) : (a, b) => (grpScore(b) - grpScore(a)) || !!b.sc - !!a.sc || (a.last < b.last ? 1 : -1));
     const sortRow = `<div class="chips" style="margin:0 0 10px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Sort:')}</span>${[['att', 'Needs attention first'], ['last', 'Latest activity'], ['az', 'A–Z']].map(([k, l]) => `<button class="chip ${gs === k ? 'on' : ''}" data-gs="${k}">${t(l)}</button>`).join('')}</div>`;
-    const docRow = (l, first) => `<div class="item" data-lpo="${l.id}" style="cursor:pointer"><div class="main"><div class="nm"><span dir="ltr">${esc(l.po_number)}</span> <span class="badge">${t(DOCT[l.doc_type || 'lpo'])}</span>${first ? ` <span class="badge">${t('first')}</span>` : ''}</div>
+    const docRow = (l, first) => `<div class="item" data-lpo="${l.id}" style="cursor:pointer"><div class="main"><div class="nm">${ndot(isNew('lpo', l.id))}<span dir="ltr">${esc(l.po_number)}</span> <span class="badge">${t(DOCT[l.doc_type || 'lpo'])}</span>${first ? ` <span class="badge">${t('first')}</span>` : ''}</div>
       <div class="meta">${fmt(l.po_date)}${isSC(l) ? '' : ' · ' + ((l.item_ids || []).map(id => R.find(r => r.id === id)?.material).filter(Boolean).map(esc).join(', ') || '–')}</div></div><span class="chev">›</span></div>`;
     return sortRow + groups.map(g => { const open = P.open?.[g.k] ?? false, pend = g.items.filter(r => !r.po && !r.del).length, stale = g.items.filter(r => r.stale).length;
       return `<details class="card" data-g="${g.k}" ${open ? 'open' : ''} style="padding:0;margin-bottom:10px;overflow:hidden">
-        <summary style="padding:12px 14px;cursor:pointer;list-style:none;display:flex;gap:10px;align-items:center"><div style="flex:1;min-width:0"><div style="font-weight:700">${esc(g.name)}${g.sc ? ` <span class="badge">${t(DOCT[g.sc.doc_type])}</span>` : ''}</div>
+        <summary style="padding:12px 14px;cursor:pointer;list-style:none;display:flex;gap:10px;align-items:center"><div style="flex:1;min-width:0"><div style="font-weight:700">${ndot(g.rows.some(l => isNew('lpo', l.id)) || g.dn.some(d => isNew('dn', d.id)) || g.items.some(r => procNew(r, D)) || isNew('sup', supKey(g.name)))}${esc(g.name)}${g.sc ? ` <span class="badge">${t(DOCT[g.sc.doc_type])}</span>` : ''}</div>
           <div class="small muted">${t('{n} LPO(s)', { n: g.lp.length })} · ${t('{n} DN(s)', { n: g.dn.length })} · ${t('{n} item(s)', { n: g.items.length })}${g.lp[0] ? ' · ' + t('first LPO {d}', { d: fmt(g.lp[0].po_date) }) : g.sc ? ' · ' + t(isSup(g.sc) ? 'agreement {d}' : 'awarded {d}', { d: fmt(g.sc.po_date) }) : ''}${pend && g.sc ? ' · <b>' + t('{n} not ordered yet', { n: pend }) + '</b>' : ''}${stale ? ' · <b style="color:var(--warn)">' + t('{n} without update 14+ days', { n: stale }) + '</b>' : ''}</div></div><span class="chev" style="transition:transform .2s">⌄</span></summary>
         <div style="padding:0 6px 8px">
           ${g.sc ? `<div class="small muted" style="margin:4px 8px">${t(isSup(g.sc) ? 'Supply agreement' : 'Subcontract')}</div><div class="list">${docRow(g.sc)}</div>` : ''}
@@ -1994,17 +2029,18 @@
     const q = qtyOf(r, D, key), others = key ? itemParties(r, D).filter(p => p.k !== key) : [], ids = [r.po_activity_id, r.fab_activity_id, r.del_activity_id].filter(Boolean);
     const sub = r.subs?.[0];
     const st = [r.material, '#' + r.sn, r.disc, r.discipline, sub?.ref, ...ids, ...q.ol.map(x => x.l.po_number), ...q.dl.map(d => 'DN ' + (d.dn_number || '')), t(pst(r)[1])].filter(Boolean).join(' ').toLowerCase();
-    return `<div class="pib" data-s="${esc(st)}"><div class="pib-h" data-r="${r.id}"><div style="flex:1;min-width:0"><div class="nm">${esc(r.material)}</div>
+    return `<div class="pib" data-s="${esc(st)}"><div class="pib-h" data-r="${r.id}"><div style="flex:1;min-width:0"><div class="nm">${ndot(isNew('item', r.id) || q.ol.some(x => isNew('lpo', x.l.id)) || q.dl.some(d => isNew('dn', d.id)))}${esc(r.material)}</div>
         <div class="meta">#${r.sn} · ${esc(t(r.disc || r.discipline || ''))}${sub?.ref ? ` · <span dir="ltr">${esc(sub.ref)}</span> ${badge(sub.status)}` : ''}${r.apprDate ? ' · <span class="ac">' + t('approved {d}', { d: fmt(r.apprDate) }) + '</span>' : ''}${!r.po && r.L.po_latest ? ' · <span class="pl">' + t('LPO due by {d}', { d: fmt(r.L.po_latest) }) + '</span>' : ''}${ids.length ? `<br><span dir="ltr" class="ids">${esc(ids.join(' · '))}</span>` : ''}</div></div>
         <span class="sb ${pst(r)[0]}">${t(pst(r)[1])}</span></div>
       ${others.length ? `<div class="small muted" style="margin:2px 0 4px">${t('Also ordered from {n} – quantities here are this supplier’s only', { n: others.map(p => esc(p.name)).join(', ') })}</div>` : ''}
       <div class="pib-q"><span>${t('BOQ')} <b class="pl">${q.boq != null ? fq(q.boq, q.bu) : '–'}</b></span><span>${t('Ordered')} <b class="ac">${fq(q.ord, q.ou)}</b></span><span>${t('Delivered')} <b class="ac">${fq(q.del, q.du)}</b></span></div>
-      <div class="pib-d">${q.ol.length ? q.ol.map(({ l, q: x }) => `<button class="dchip" data-view="lpos|${esc(l.file_path)}|LPO ${esc(l.po_number)}"><b>LPO</b> <span dir="ltr">${esc(l.po_number)}</span> · ${fmt(l.po_date)}${x?.q != null ? ' · ' + fq(x.q, x.u) : ''}</button>`).join('')
+      <div class="pib-d">${q.ol.length ? q.ol.map(({ l, q: x }) => `<button class="dchip" data-nk="lpo|${l.id}" data-view="lpos|${esc(l.file_path)}|LPO ${esc(l.po_number)}">${ndot(isNew('lpo', l.id))}<b>LPO</b> <span dir="ltr">${esc(l.po_number)}</span> · ${fmt(l.po_date)}${x?.q != null ? ' · ' + fq(x.q, x.u) : ''}</button>`).join('')
         : r.po_source === 'subcontractor' ? `<span class="dchip off"><b>${t('Order')}</b> ${fmt(r.po_date)}${r.po_number ? ' · <span dir="ltr">' + esc(r.po_number) + '</span>' : ''} · ${t('reported')}</span>` : `<span class="dchip off">${t('No LPO yet')}</span>`}
-        ${q.dl.length ? q.dl.sort((a, b) => a.received_date < b.received_date ? -1 : 1).map(d => `<button class="dchip dn" data-view="delivery-notes|${esc(d.file_path)}|DN ${esc(d.dn_number || '')}"><b>DN</b> <span dir="ltr">${esc(d.dn_number || '–')}</span> · ${fmt(d.received_date)}${d.qty != null ? ' · ' + fq(d.qty, d.unit) : ''}</button>`).join('')
+        ${q.dl.length ? q.dl.sort((a, b) => a.received_date < b.received_date ? -1 : 1).map(d => `<button class="dchip dn" data-nk="dn|${d.id}" data-view="delivery-notes|${esc(d.file_path)}|DN ${esc(d.dn_number || '')}">${ndot(isNew('dn', d.id))}<b>DN</b> <span dir="ltr">${esc(d.dn_number || '–')}</span> · ${fmt(d.received_date)}${d.qty != null ? ' · ' + fq(d.qty, d.unit) : ''}</button>`).join('')
         : r.sub_delivery ? `<span class="dchip off dn"><b>${t('Delivered')}</b> ${fmt(r.sub_delivery)} · ${t('reported')}</span>` : `<span class="dchip off dn">${t('No delivery note yet')}</span>`}</div></div>`;
   }
-  const bindViews = el => $$('[data-view]', el).forEach(b => b.onclick = e => { e.stopPropagation(); const [bk, p, ti] = b.dataset.view.split('|'); openFile(bk, p, p.split('/').pop(), ti); });
+  const bindViews = el => $$('[data-view]', el).forEach(b => b.onclick = e => { e.stopPropagation(); const [bk, p, ti] = b.dataset.view.split('|');
+    if (b.dataset.nk) { const [k, r] = b.dataset.nk.split('|'); markSeen([[k, r]]); b.querySelector('.ndot')?.remove(); } openFile(bk, p, p.split('/').pop(), ti); });
   // enter / correct quantities of an item: one line per LPO and per delivery note
   function qtySheet(r, D) {
     const q = qtyOf(r, D), u0 = q.ou || q.du || r.boq_unit || '';
@@ -2059,8 +2095,8 @@
   const partyStats = (items, D) => { const n = items.length, ord = items.filter(r => r.po || r.del).length, dl = items.filter(r => r.del).length, st = items.filter(r => r.stale).length;
     return `<div class="facts" style="margin-top:10px"><div><span>${t('Items')}</span><b>${n}</b></div><div><span>${t('Ordered')}</span><b>${ord} / ${n}</b></div><div><span>${t('Delivered')}</span><b>${dl} / ${n}</b></div></div>${st ? `<div class="warnline">${t('{n} without update 14+ days', { n: st })}</div>` : ''}`; };
   const docList = (title, rows) => rows.length ? `<div class="section-h" style="margin-top:14px"><h2 style="font-size:14px">${t(title)}</h2><span class="muted small">${rows.length}</span></div><div class="list">${rows.join('')}</div>` : '';
-  const lpoDocRow = (x, D) => `<div class="item" data-view="lpos|${esc(x.file_path)}|${esc(DOCT[x.doc_type || 'lpo'] + ' ' + x.po_number)}" style="cursor:pointer"><div class="main"><div class="nm"><span dir="ltr">${esc(x.po_number)}</span> <span class="badge">${t(DOCT[x.doc_type || 'lpo'])}</span></div><div class="meta">${fmt(x.po_date)}${isSC(x) ? '' : ' · ' + ((x.item_ids || []).map(id => D.rows.find(r => r.id === id)?.material).filter(Boolean).map(esc).join(', ') || '–')}</div></div>${!isSC(x) && canEditLpo() ? `<button class="linkbtn" data-elpo="${x.id}" style="margin-inline-end:8px">${t('Edit')}</button>` : ''}<span class="chev">${t('View')}</span></div>`;
-  const dnDocRow = (d, D) => `<div class="item" data-view="delivery-notes|${esc(d.file_path)}|DN ${esc(d.dn_number || '')}" style="cursor:pointer"><div class="main"><div class="nm"><span dir="ltr">DN ${esc(d.dn_number || '–')}</span>${d.record_only ? ` <span class="badge">${t('Record only')}</span>` : ''}</div><div class="meta">${t('Received {d}', { d: fmt(d.received_date) })} · ${esc(D.rows.find(r => r.id === d.procurement_item_id)?.material || '–')}${d.qty != null ? ' · ' + fq(d.qty, d.unit) : ''}</div></div><span class="chev">${t('View')}</span></div>`;
+  const lpoDocRow = (x, D) => `<div class="item" data-nk="lpo|${x.id}" data-view="lpos|${esc(x.file_path)}|${esc(DOCT[x.doc_type || 'lpo'] + ' ' + x.po_number)}" style="cursor:pointer"><div class="main"><div class="nm">${ndot(isNew('lpo', x.id))}<span dir="ltr">${esc(x.po_number)}</span> <span class="badge">${t(DOCT[x.doc_type || 'lpo'])}</span></div><div class="meta">${fmt(x.po_date)}${isSC(x) ? '' : ' · ' + ((x.item_ids || []).map(id => D.rows.find(r => r.id === id)?.material).filter(Boolean).map(esc).join(', ') || '–')}</div></div>${!isSC(x) && canEditLpo() ? `<button class="linkbtn" data-elpo="${x.id}" style="margin-inline-end:8px">${t('Edit')}</button>` : ''}<span class="chev">${t('View')}</span></div>`;
+  const dnDocRow = (d, D) => `<div class="item" data-nk="dn|${d.id}" data-view="delivery-notes|${esc(d.file_path)}|DN ${esc(d.dn_number || '')}" style="cursor:pointer"><div class="main"><div class="nm">${ndot(isNew('dn', d.id))}<span dir="ltr">DN ${esc(d.dn_number || '–')}</span>${d.record_only ? ` <span class="badge">${t('Record only')}</span>` : ''}</div><div class="meta">${t('Received {d}', { d: fmt(d.received_date) })} · ${esc(D.rows.find(r => r.id === d.procurement_item_id)?.material || '–')}${d.qty != null ? ' · ' + fq(d.qty, d.unit) : ''}</div></div><span class="chev">${t('View')}</span></div>`;
   // search inside a card, and coming back to the same place after opening an item (2.9.1)
   const cardSearch = n => n > 3 ? `<input class="input sm" id="cq" type="search" placeholder="${t('Search item, LPO, DN or P6 ID')}" style="margin:4px 0 8px"><div class="small muted hidden" id="cqn" style="margin:-4px 2px 8px"></div>` : '';
   function bindCard(el, close, D, name, reopen, st = {}) {
@@ -2076,6 +2112,7 @@
       close(); procSheet(D.rows.find(r => String(r.id) === x.dataset.r), D, { name, go: () => reopen(here) }); });
   }
   function scCard(l, D, st) {
+    markSeen([['lpo', l.id]]);
     const d = l.details || {}, items = D.rows.filter(r => r.sc?.id === l.id).sort(byUrgency), lp = D.lpos.filter(x => x.parent_id === l.id).sort((a, b) => a.po_date < b.po_date ? -1 : 1), ed = can('po_dates'), sp = isSup(l);
     const dns = D.dns.filter(x => items.some(r => r.id === x.procurement_item_id) || (!x.procurement_item_id && x.supplier && supKey(x.supplier) === supKey(l.supplier)));
     const amt = d.value != null ? `AED ${Number(d.value).toLocaleString('en-US')}${d.pricing ? ' · ' + t(d.pricing) : ''}${d.breakdown ? '<br><span class="small muted">' + esc(d.breakdown) + '</span>' : ''}` : d.breakdown ? esc(d.breakdown) + (d.pricing ? ' · ' + t(d.pricing) : '') : d.pricing ? t(d.pricing) : '';
@@ -2108,6 +2145,7 @@
   }
   // a supplier with LPOs only (no supply agreement): details kept in proc_suppliers
   function supCard(g, D, st) {
+    markSeen([['sup', supKey(g.name)]]);
     const sk = supKey(g.name), rec = (D.sups || []).find(x => x.skey === sk), d = rec?.details || {};
     const items = g.items.slice().sort(byUrgency), first = g.lp[0], last = g.lp[g.lp.length - 1];
     sheet(`<h2 style="margin:0 0 4px">${esc(g.name)}</h2><div class="small muted">${t('Supplier')}</div>
@@ -2313,8 +2351,9 @@ Document Controller – MABANI`;
     const attention = r => ['polate', 'dlate', 'podue'].includes(r.state) || r.mism.length || r.stale;
     const fMatch = (r, k) => k === 'attention' ? attention(r) : k === 'mism' ? r.mism.length : k === 'stale' ? r.stale : k === 'po' ? ['po', 'dlate'].includes(r.state) : r.state === k;
     const procEv = (r, k, w) => k === 'lpo' ? (r.lpos || []).some(l => inWin(l.po_date, w)) || inWin(r.po, w) : k === 'del' ? D.dns.some(d => d.procurement_item_id === r.id && inWin(d.received_date, w)) || inWin(r.del, w) : k === 'appr' ? inWin(r.apprDate, w) : false;
-    const list = R.filter(r => anyOf(P.f, k => fMatch(r, k)) && anyOf(P.lead, k => k === 'long' ? r.longLead : !r.longLead) && anyOf(P.dc, d => r.disc === d) && evPass(P, (k, w) => procEv(r, k, w))
+    const list0 = R.filter(r => anyOf(P.f, k => fMatch(r, k)) && anyOf(P.lead, k => k === 'long' ? r.longLead : !r.longLead) && anyOf(P.dc, d => r.disc === d) && evPass(P, (k, w) => procEv(r, k, w))
       && (!P.q || (r.material + ' ' + (r.discipline || '') + ' ' + (r.L.supplier || '')).toLowerCase().includes(P.q.toLowerCase())));
+    const list = S.pnew ? R.filter(r => procNew(r, D)) : list0;   // "Show only new" overrides the other filters
     const kpi = (k, label, v, cls = '') => `<button class="ek ${cls} ${isOn(P.f, k) ? 'on' : ''}" data-f="${k}"><b>${v}</b><span>${t(label)}</span></button>`;
     const V = P.v || 'items', nDocs = dnGroupsCount(D);
     shell('Procurement', `
@@ -2331,7 +2370,8 @@ Document Controller – MABANI`;
           <span>${t('Subcontracts / supplier agreements uploaded')}</span><b>${D.lpos.filter(l => isSC(l)).length}</b>
           <span>${t('Delivery notes uploaded')}</span><b>${D.dns.length}</b></div>
 </div>`; })()}
-      <div class="seg2" style="display:flex;gap:6px;margin:4px 0 12px"><button class="chip ${V === 'items' ? 'on' : ''}" data-v="items" style="flex:1">${t('Items')} <span class="n">${R.length}</span></button><button class="chip ${V === 'docs' ? 'on' : ''}" data-v="docs" style="flex:1">${t('Suppliers & subcontracts')} <span class="n">${nDocs}</span></button></div>
+      ${newBar(PK, 'pnew')}
+      <div class="seg2" style="display:flex;gap:6px;margin:4px 0 12px"><button class="chip ${V === 'items' ? 'on' : ''}" data-v="items" style="flex:1">${ndot(R.some(r => procNew(r, D)))}${t('Items')} <span class="n">${R.length}</span></button><button class="chip ${V === 'docs' ? 'on' : ''}" data-v="docs" style="flex:1">${ndot(D.lpos.some(l => isNew('lpo', l.id)) || D.dns.some(d => isNew('dn', d.id)) || NW.ch.size && newCount(['sup']) > 0)}${t('Suppliers & subcontracts')} <span class="n">${nDocs}</span></button></div>
       ${V === 'items' ? `
       <div class="ekpi">${kpi('all', 'Items', R.length)}${kpi('podue', 'Due for LPO', c('podue'), 'warn')}${kpi('polate', 'LPO overdue', c('polate'), 'bad')}${kpi('po', 'Ordered – not delivered', c('po') + c('dlate'), 'rev')}${kpi('dlate', 'Delivery late', c('dlate'), 'bad')}${kpi('delivered', 'Delivered', c('delivered'), 'ok')}</div>
       <div style="margin-top:10px">${fPanel(`      <div class="chips" style="margin:10px 0 6px"><button class="chip ${isOn(P.f, 'all') ? 'on' : ''}" data-f="all">${t('All')}</button><button class="chip ${isOn(P.f, 'attention') ? 'on' : ''}" data-f="attention">${t('Needs attention')}</button><button class="chip ${isOn(P.f, 'await') ? 'on' : ''}" data-f="await">${t('Awaiting approval')}</button>${R.some(r => r.sc) ? `<button class="chip ${isOn(P.f, 'sub') ? 'on' : ''}" data-f="sub">${t('Under subcontract / supplier – order pending')}<span class="n">${c('sub')}</span></button>` : ''}${R.some(r => r.stale) ? `<button class="chip ${isOn(P.f, 'stale') ? 'on' : ''}" data-f="stale">${t('No subcontractor update 14+ days')}<span class="n">${R.filter(r => r.stale).length}</span></button>` : ''}<button class="chip ${isOn(P.f, 'mism') ? 'on' : ''}" data-f="mism">${t('Differs from log')}<span class="n">${R.filter(r => r.mism.length).length}</span></button>
@@ -2343,6 +2383,7 @@ Document Controller – MABANI`;
       <div class="list">${list.length ? sortedItems(list, P.sort || 'urg') : `<div class="empty">${t('Nothing in this filter.')}</div>`}</div>`
       : (D.lpos.length || D.dns.length ? lpoGroups(D, R, P) : `<div class="empty">${t('No LPOs or delivery notes yet.')}</div>`)}`, { back: true });
     $$('[data-v]').forEach(b => b.onclick = () => { P.v = b.dataset.v; soft(renderProcurement); });
+    bindNewBar(PK, 'pnew', () => soft(renderProcurement));
     $$('details[data-g]').forEach(d => d.ontoggle = () => { P.open = P.open || {}; P.open[d.dataset.g] = d.open; });
     const lpoRows = D.lpos.map(l => ({ id: l.id, archived: l.archived, date: l.po_date, bucket: 'lpos', path: l.file_path, name: `${l.po_date} LPO ${safeName(l.po_number)}${l.supplier ? ' - ' + safeName(l.supplier) : ''} (${l.id}).${(l.file_path.split('.').pop() || 'pdf').toLowerCase()}` }));
     const nm0 = {}; R.forEach(r => nm0[r.id] = r.material);
@@ -2362,7 +2403,7 @@ Document Controller – MABANI`;
     $$('[data-r]').forEach(el => el.onclick = () => procSheet(R.find(r => String(r.id) === el.dataset.r), D));
     $$('[data-org]').forEach(b => b.onclick = () => scOrganise(D.lpos.find(x => String(x.id) === b.dataset.org), D));
     $$('[data-card]').forEach(b => b.onclick = () => { const g = (D.groups || []).find(x => x.k === b.dataset.card); if (!g) return; g.sc ? scCard(g.sc, D) : supCard(g, D); });
-    $$('[data-lpo]').forEach(el => el.onclick = () => { const l = D.lpos.find(x => String(x.id) === el.dataset.lpo); if (isSC(l)) return scCard(l, D);
+    $$('[data-lpo]').forEach(el => el.onclick = () => { const l = D.lpos.find(x => String(x.id) === el.dataset.lpo); markSeen([['lpo', l.id]]); el.querySelector('.ndot')?.remove(); if (isSC(l)) return scCard(l, D);
       fileSheet({ title: l.po_number, sub: `${l.supplier || ''} · ${fmt(l.po_date)} · ${(l.item_ids || []).map(id => R.find(r => r.id === id)?.material).filter(Boolean).join(', ')}`, bucket: 'lpos', path: l.file_path, by: l.entered_by, shared: true,
         what: t(isSC(l) ? 'this subcontract' : 'this LPO'), note: t(isSC(l) ? 'The items go back to the main list. Their own LPOs stay.' : 'The items keep their first LPO date from the remaining LPOs.'),
         extra: isSC(l) && can('po_dates') ? { label: t('Organise items and LPOs'), run: () => scOrganise(l, D) } : !isSC(l) && canEditLpo() ? { label: t('Edit items and quantities'), run: () => lpoEdit(l, D) } : null,
@@ -2547,6 +2588,7 @@ Document Controller – MABANI`;
   const setV = (el, sel, v) => { const x = $(sel, el); if (x && v != null && v !== '') { x.value = v; x.dispatchEvent(new Event('input', { bubbles: true })); x.dispatchEvent(new Event('change', { bubbles: true })); } };
 
   function dnSheet(d, D) {
+    markSeen([['dn', d.id]]);
     const byId = {}; D.rows.forEach(r => byId[r.id] = r);
     fileSheet({ title: d.record_only ? t('Record only') : byId[d.procurement_item_id]?.material || t('Delivery note'), sub: `${fmt(d.received_date).replace(/[⁦⁩]/g, '')} · DN ${d.dn_number || '–'}${d.supplier ? ' · ' + d.supplier : ''}`,
       bucket: 'delivery-notes', path: d.file_path, by: d.entered_by, shared: true, what: t('this delivery note'), note: d.procurement_item_id ? t('The item keeps its first delivery date from the remaining delivery notes.') : '',
@@ -3657,7 +3699,12 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
     if (S.me.must_change_password) return renderForcePassword();
     if (!S.project && !isAdmin()) { shell(null, `<div class="card">${t('Your account is ready. The administrator will give you access to a project.')}</div>`); return; }
     const h = location.hash.split('?')[0] || '#/overview';
-    try { await (routes[h] || renderHome)(); } catch (err) { if ((location.hash.split('?')[0] || '#/overview') !== h) return; console.error(err); toast(err.message, true); }
+    if (/[?&]n=1/.test(location.search)) { S.goNew = true; history.replaceState(null, '', location.pathname + location.hash); }   // opened from a phone notification
+    await loadNew().catch(() => {});
+    try { await (routes[h] || renderHome)();
+      if (S.goNew && (location.hash.split('?')[0] || '#/overview') === h) { S.goNew = false; setTimeout(goToNew, 300); }
+      if (AUTO.includes(h)) setTimeout(() => { if ((location.hash.split('?')[0]) === h) markSeen(NEWK[h].map(k => [k, '*'])); }, 1500);
+    } catch (err) { if ((location.hash.split('?')[0] || '#/overview') !== h) return; console.error(err); toast(err.message, true); }
   }
   async function boot() {
     try {
