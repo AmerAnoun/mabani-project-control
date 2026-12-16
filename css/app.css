@@ -115,6 +115,12 @@ textarea.input { min-height: 78px; resize: vertical; }
 .sheet-bg { position: fixed; inset: 0; background: rgba(35,48,58,.45); z-index: 50; display: flex; align-items: flex-end; justify-content: center; }
 .sheet { background: var(--cream); width: 100%; max-width: 760px; max-height: 92vh; overflow-y: auto; border-radius: 18px 18px 0 0; padding: 8px 16px calc(16px + var(--safe-b)); }
 .sheet .grab { position: sticky; top: -8px; z-index: 2; height: 26px; margin: -8px -16px 6px; background: var(--cream); cursor: grab; touch-action: none; }
+.sheet .grab .sh-x { position: absolute; top: 2px; inset-inline-end: 0; width: 44px; height: 44px; border: 0; background: transparent; font-size: 28px; line-height: 1; color: var(--slate); cursor: pointer; }
+.sheet.nudge { animation: nudge .35s ease; } @keyframes nudge { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
+.ask { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; background: rgba(10,12,13,.35); padding: 16px; }
+.ask-c { background: var(--white); border-radius: 14px; padding: 18px; width: 100%; max-width: 360px; box-shadow: 0 10px 30px rgba(0,0,0,.25); } .ask-c b { font-size: 17px; } .ask-c p { margin: 6px 0 14px; }
+.drb { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; background: var(--plan-l); border: 1px solid var(--plan); border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; }
+.drb-b { display: flex; gap: 6px; } .drb .btn.sm { padding: 8px 14px; min-height: 40px; }
 .sheet .grab::after { content: ''; display: block; width: 44px; height: 5px; border-radius: 3px; background: #c9cfd2; margin: 11px auto 0; }
 .sheet .facts { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin: 10px 0 14px; }
 .sheet .facts div { background: var(--white); border-radius: 10px; padding: 8px 10px; }
