@@ -556,3 +556,11 @@ body.dvopen { overflow: hidden; }
 .btn > svg, .btn.block > svg, label.btn > svg { width: 20px; height: 20px; flex: none; }
 
 .bysup > div { display: flex; gap: 10px; justify-content: space-between; align-items: flex-start; padding: 8px 10px; background: var(--white); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 6px; } .bysup .bq { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 13px; text-align: end; } .bysup em.rd { font-style: normal; color: var(--warn); font-size: 12px; display: block; }
+
+/* 2.10.0 – "new" markers */
+.ndot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #E0342B; margin-inline-end: 6px; vertical-align: middle; position: relative; top: -1px; box-shadow: 0 0 0 2px rgba(224,52,43,.18); flex: none; }
+.tile { position: relative; }
+.tile .tdot { position: absolute; top: 8px; inset-inline-end: 8px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: #E0342B; color: #fff; font-size: 12px; font-weight: 700; line-height: 22px; text-align: center; }
+.newbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; background: #FDECEB; border: 1px solid #F3B6B1; border-radius: 10px; padding: 8px 10px; margin: 0 0 10px; font-size: 14px; }
+.newbar > span { flex: 1; min-width: 160px; font-weight: 600; }
+.flash { animation: nflash 2.4s ease; } @keyframes nflash { 0%, 60% { box-shadow: 0 0 0 3px #E0342B; } 100% { box-shadow: none; } }
