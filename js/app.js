@@ -1946,8 +1946,8 @@
           ${gap !== null && gap !== 7 ? `<div class="warnline">${t('Cut-off is {n} days after last week’s report (normally 7).', { n: gap })}</div>` : ''}` : ''}
       </div>
       ${prev ? `<div class="card"><div class="ov-h">2 · ${t('Manpower (from Daily)')}</div>
-        ${MP.missing.length ? `<div class="warnline">${t('Enter manpower for these days in Daily first (save a day with zeros if the site was closed):')}<br><b dir="ltr">${MP.missing.map(d => fmt(d)).join(' · ')}</b></div><button class="btn ghost block" style="margin-top:10px" onclick="location.hash='#/daily'">${t('Go to Daily')}</button>`
-        : `<div class="kvrow"><span>${t('Mabani / Subcontractor')}</span><b dir="ltr">${t('avg {a}/day', { a: MP.m.labour })} / ${t('avg {a}/day', { a: MP.sb.labour })} · ${MP.siteDays} ${t('days')}</b></div>
+        ${MP.missing.length ? `<div class="warnline">${t('Not entered in Daily yet (needed before issuing):')}<br><b dir="ltr">${MP.missing.map(d => fmt(d)).join(' · ')}</b></div>` : ''}
+        ${`<div class="kvrow"><span>${t('Mabani / Subcontractor')}</span><b dir="ltr">${t('avg {a}/day', { a: MP.m.labour })} / ${t('avg {a}/day', { a: MP.sb.labour })} · ${MP.siteDays} ${t('days')}</b></div>
            ${MP.trades.filter(x => x.days).map(x => `<div class="kvrow"><span>${esc(x.label)}</span><b dir="ltr">${t('avg {a}/day', { a: x.labour })} · ${x.days} ${t('days')} · ${x.manDays} ${t('man-days')}</b></div>`).join('')}
            <p class="small muted" style="margin-bottom:0">${t('The report lists all {n} trades of Daily (zero where nobody worked) plus the staff row from last week. To change a figure, correct the day in Daily.', { n: MP.trades.length })}</p>`}
       </div>
@@ -1978,8 +1978,9 @@
         ${H.pick.map((id, i) => { const p = all.find(x => x.id === id), d = H.txt[id] || {};
           return `<div class="hse-row"><b>${t('Photo')} ${i + 1}</b><input class="input sm" data-d="${id}" placeholder="${t('Description')}" value="${esc(d.d ?? p.caption ?? '')}"><input class="input sm" data-l="${id}" placeholder="${t('Location')}" value="${esc(d.l ?? areaName(p.area))}"></div>`; }).join('')}
       </div>
-      <button class="btn block" id="hgo" ${prev && MP && !MP.missing.length ? '' : 'disabled'}>${prev ? t('Issue {n}', { n: esc(nextNo) }) : t('Issue')}</button>
-      <div class="two" style="margin-top:8px"><button class="btn ghost" id="hdl" ${prev && MP && !MP.missing.length ? '' : 'disabled'}>${t('Preview PDF (not issued)')}</button><button class="btn ghost" id="hdx" ${prev && MP && !MP.missing.length ? '' : 'disabled'}>${t('Excel (not issued)')}</button></div>
+      ${prev && MP && (MP.missing.length || today() < H.cutoff) ? `<div class="warnline" style="margin-bottom:8px">${today() < H.cutoff ? t('Issuing opens on the cut-off day ({d}). Until then you can preview the PDF and the Excel as they stand.', { d: fmt(H.cutoff) }) : t('Issuing opens once Daily is entered for every working day of the week.')}</div>` : ''}
+      <button class="btn block" id="hgo" ${prev && MP && !MP.missing.length && today() >= H.cutoff ? '' : 'disabled'}>${prev ? t('Issue {n}', { n: esc(nextNo) }) : t('Issue')}</button>
+      <div class="two" style="margin-top:8px"><button class="btn ghost" id="hdl" ${prev && MP ? '' : 'disabled'}>${t('Preview PDF (not issued)')}</button><button class="btn ghost" id="hdx" ${prev && MP ? '' : 'disabled'}>${t('Excel (not issued)')}</button></div>
       <p class="small muted" id="hst">${t('Issuing saves the report as PDF (the official copy) with its Excel kept for download if needed, and makes it the base for next week.')}</p>`, { back: true });
     if ($('#hf')) $('#hf').onchange = async e => {
       const f = e.target.files[0]; if (!f) return;
@@ -1997,9 +1998,10 @@
       if (i >= 0) H.pick.splice(i, 1); else if (H.pick.length < 6) H.pick.push(id); else return toast(t('6 photos maximum.'), true); quiet(renderSafety); });
     $$('[data-d]').forEach(el => el.oninput = () => { (H.txt[el.dataset.d] = H.txt[el.dataset.d] || {}).d = el.value; });
     $$('[data-l]').forEach(el => el.oninput = () => { (H.txt[el.dataset.l] = H.txt[el.dataset.l] || {}).l = el.value; });
-    const make = async () => {
+    const make = async (issue) => {
       if (!H.cutoff) throw new Error(t('Enter the cut-off date.'));
-      if (!MP || MP.missing.length) throw new Error(t('Enter this week’s manpower in Daily first.'));
+      if (!MP || (issue && MP.missing.length)) throw new Error(t('Enter this week’s manpower in Daily first.'));
+      if (issue && today() < H.cutoff) throw new Error(t('Issuing opens on the cut-off day ({d}). Until then you can preview the PDF and the Excel as they stand.', { d: fmt(H.cutoff) }));
       if (H.cutoff <= H.prev.cutoff) throw new Error(t('The cut-off date must be after last week’s ({d}).', { d: fmt(H.prev.cutoff) }));
       const photos = [];
       for (const id of H.pick) { const p = all.find(x => x.id === id), d = H.txt[id] || {};
@@ -2017,7 +2019,7 @@
     $('#hgo').onclick = async () => {
       if (!H.pick.length && !confirm(t('No safety photos are selected – the Site Photos sheet will be empty. Issue anyway?'))) return;
       const b = $('#hgo'); b.disabled = true; $('#hst').textContent = t('Preparing…');
-      try { const r = await make(); $('#hst').textContent = t('Making the PDF…');
+      try { const r = await make(true); $('#hst').textContent = t('Making the PDF…');
         const pdf = await hsePdf(r), pdfPath = await api.putHsePdf(S.project.id, pdf, r.base);
         await api.issueHse(S.project.id, new File([r.blob], r.fileName, { type: r.blob.type }), { report_no: r.report_no, week: r.week, cutoff: H.cutoff, file_name: r.fileName, summary: { ...r.stats, pdf_path: pdfPath, pdf_name: r.base + '.pdf' } });
         toast(t('{n} issued', { n: r.report_no }));

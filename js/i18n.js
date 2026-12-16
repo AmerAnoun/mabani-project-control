@@ -1292,6 +1292,10 @@
     '{d} is a {w} on the baseline calendar ({c}). Daily reports are issued for working days only.': '{d} هو {w} حسب تقويم البرنامج الأساسي ({c}). تصدر التقارير اليومية لأيام العمل فقط.',
     'public holiday': 'عطلة رسمية',
     'Friday': 'الجمعة',
+    // 2.12.4
+    'Not entered in Daily yet (needed before issuing):': 'لم تُدخل في اليومية بعد (مطلوبة قبل الإصدار):',
+    'Issuing opens on the cut-off day ({d}). Until then you can preview the PDF and the Excel as they stand.': 'يُتاح الإصدار في يوم الإغلاق ({d}). حتى ذلك الحين يمكنك معاينة ملف PDF وإكسل كما هما.',
+    'Issuing opens once Daily is entered for every working day of the week.': 'يُتاح الإصدار بعد إدخال اليومية لكل أيام العمل في الأسبوع.',
   };
   let lang = 'en';
   function t(s, v) { let out = (lang === 'ar' && AR[s]) || s; if (v) for (const k in v) out = out.split('{' + k + '}').join(v[k]); return out; }
