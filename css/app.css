@@ -564,3 +564,7 @@ body.dvopen { overflow: hidden; }
 .newbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; background: #FDECEB; border: 1px solid #F3B6B1; border-radius: 10px; padding: 8px 10px; margin: 0 0 10px; font-size: 14px; }
 .newbar > span { flex: 1; min-width: 160px; font-weight: 600; }
 .flash { animation: nflash 2.4s ease; } @keyframes nflash { 0%, 60% { box-shadow: 0 0 0 3px #E0342B; } 100% { box-shadow: none; } }
+
+/* 2.10.2 – "New" label inside cards */
+.nnew { display: inline-block; background: #E0342B; color: #fff; font-size: 11px; font-weight: 700; line-height: 1; padding: 3px 6px; border-radius: 6px; margin-inline-end: 6px; vertical-align: 1px; }
+.item:has(.nnew), .pib:has(> .pib-h .nnew), .dchip:has(.nnew) { background: #FFF4F3; border-color: #F3B6B1; }
