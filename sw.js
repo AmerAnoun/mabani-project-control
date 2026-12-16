@@ -1,5 +1,5 @@
 /* Offline shell: the app opens without signal (and within 2.5 s on a weak signal); data needs a connection. */
-const CACHE = 'pc-shell-v2.9.10';
+const CACHE = 'pc-shell-v2.10.0';
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/config.js', 'js/vendor/supabase.js', 'js/i18n.js', 'js/xer.js', 'js/dashlog.js', 'js/finance.js', 'js/api.js', 'js/app.js', 'js/xlsxmedia.js', 'js/hsereport.js', 'js/sublog.js', 'js/rules.js', 'js/dashcalc.js', 'js/dashxlsx.js', 'js/dashpage.js', 'js/registers.js', 'js/deckfill.js', 'js/deckreports.js', 'js/backup.js', 'js/scan.js',
   'fonts/Cairo.ttf', 'img/logo-light.svg', 'img/logo-dark.svg', 'img/chevrons.svg', 'img/icon-192.png', 'img/icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
@@ -26,7 +26,7 @@ self.addEventListener('push', e => {
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  const target = new URL('./' + (e.notification.data && e.notification.data.url || '#/activity'), self.registration.scope).href;
+  const target = new URL('./?n=1' + (e.notification.data && e.notification.data.url || '#/activity'), self.registration.scope).href;   // ?n=1: open the page at the first new thing (2.10.0)
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(cs => {
     const c = cs.find(x => x.url.startsWith(self.registration.scope));
     if (c) { c.navigate(target).catch(() => {}); return c.focus(); }
