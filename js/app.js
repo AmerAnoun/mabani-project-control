@@ -367,6 +367,7 @@
     if (can('daily') || isAdmin()) T(mine('daily') ? 'task' : 'site', '#/makereports', I.rep, mine('daily') ? 'Create reports' : 'HSE reports', ns('Weekly HSE report'));
     else if (can('view_reports')) T('site', '#/makereports', I.rep, 'HSE reports', ns('Issued weekly HSE reports'));
     if (can('submittal_upload') || can('view_status')) T(mine('submittal_upload') ? 'task' : 'eng', '#/engineering', I.doc, 'Engineering', cnt(live.engOverdue, '{n} not submitted by the baseline date') || ns(mine('submittal_upload') ? 'Upload the updated log' : 'Submittals and approvals'));
+    T('eng', '#/boq', I.doc, 'BOQ', ns('Bills, quantities, rates – linked to procurement'));
     if (can('submittal_upload') || can('view_status')) T('eng', '#/qaqc', I.check, 'QA/QC', cnt(live.qaOpen, '{n} NCR / SOR open') || ns('WIR, MIR, NCR and SOR'));
     if (can('po_dates') || can('delivery_notes') || can('view_status')) T(mine('po_dates') || mine('delivery_notes') ? 'task' : 'eng', '#/procurement', I.cart, 'Procurement', ns(mine('po_dates') || mine('delivery_notes') ? 'LPOs and delivery notes' : 'LPOs and deliveries'));
     if (can('payments') || isAdmin() || can('view_commercial')) T(mine('payments') ? 'task' : 'eng', '#/payments', I.money, 'Payments', ns(mine('payments') ? 'Upload finance file' : 'Finance updates'));
@@ -1840,7 +1841,8 @@
   // ------------------------------------------------------------ PROCUREMENT (Gerly: LPOs; status for site, management and planner)
   async function procData() {
     const pid = S.project.id;
-    const [items, up, subs, lpos, dns, sups] = await Promise.all([api.procItems(pid), api.subLatest(pid).catch(() => null), api.subItems(pid).catch(() => []), api.lpos(pid).catch(() => []), api.dns(pid).catch(() => []), api.suppliers(pid).catch(() => [])]);
+    const [items, up, subs, lpos, dns, sups, boq, bl] = await Promise.all([api.procItems(pid), api.subLatest(pid).catch(() => null), api.subItems(pid).catch(() => []), api.lpos(pid).catch(() => []), api.dns(pid).catch(() => []), api.suppliers(pid).catch(() => []), api.boq(pid).catch(() => []), api.boqLinks(pid).catch(() => [])]);
+    const bById = new Map(boq.map(b => [b.id, b])), bByItem = {}; bl.forEach(x => { const b = bById.get(x.boq_id); if (b) (bByItem[x.item_id] = bByItem[x.item_id] || []).push(b); });
     const poIds = items.map(i => i.po_activity_id).filter(Boolean);
     const apps = poIds.length ? await api.poApprovals(pid, poIds).catch(() => []) : [];
     const pk = r => [r.po_activity_id, r.fab_activity_id, r.del_activity_id].map(x => x || '').join('|');
@@ -1869,8 +1871,14 @@
       if (firstDn[i.id] && L.actual_delivery && firstDn[i.id] !== L.actual_delivery) mism.push(t('First delivery: app {a}, log {b}', { a: fmt(firstDn[i.id]), b: fmt(L.actual_delivery) }));
       return { ...i, L, approved, apprDate, appIds, po, poSrc, del, delSrc, state, mism, longLead: /long/i.test(i.lead_class || '') || ll.has(SubLog.norm(i.material)), sc, stale: staleDays >= 14 ? staleDays : 0, lpos: lpos.filter(l => !isSC(l) && ((l.item_ids || []).includes(i.id) || l.id === i.lpo_id)).sort((a, b) => a.po_date < b.po_date ? -1 : 1), lpo: lpos.find(l => l.id === i.lpo_id), subs: appIds.flatMap(a => subByApp[a] || []), matSec: matSec[nmK(i.material)] || null };
     });
-    return { rows, lpos, dns, up, sups };
+    rows.forEach(r => { r.boqL = (bByItem[r.id] || []).sort((a, b) => a.sort - b.sort); if (r.boq_qty == null) Object.assign(r, boqSum(r.boqL)); });
+    return { rows, lpos, dns, up, sups, boq, bl };
   }
+  // 2.11.0: an item's BOQ quantity = the sum of its linked BOQ lines when they share one measured unit (lump sums / mixed units give none)
+  const unitK = u => (u || '').toLowerCase().replace(/²/g, '2').replace(/³/g, '3').replace(/[.\s]/g, '');
+  function boqSum(L) { if (!L?.length) return {}; const us = [...new Set(L.map(b => unitK(b.unit)))];
+    if (us.length !== 1 || ['ls', 'item', 'na', ''].includes(us[0]) || L.some(b => b.qty == null)) return {};
+    return { boq_qty: L.reduce((a, b) => a + +b.qty, 0), boq_unit: L[0].unit }; }
   const DOCT = { lpo: 'LPO', subcontract: 'Subcontract', supplier: 'Supplier' };   // "Supplier" (2.8.5) = supply agreement covering several items, works like a subcontract
   const dtOf = x => typeof x === 'string' ? x : x?.doc_type;
   const isSC = x => ['subcontract', 'supplier'].includes(dtOf(x)), isSup = x => dtOf(x) === 'supplier';
@@ -1889,7 +1897,7 @@
         <span>${t('P6 activities')}</span><b dir="ltr" style="font-size:12px">${esc([r.po_activity_id, r.fab_activity_id, r.del_activity_id].filter(Boolean).join(' · ') || '–')}</b>
         ${r.subs.length ? `<span>${t('Material submittal')}</span><b>${r.subs.map(s => `${esc(s.ref || s.description)} ${badge(s.status)}`).join('<br>')}</b>` : ''}</div>
       ${r.mism.length ? `<div class="warnline">${t('Differs from the submittal log:')}<br>${r.mism.join('<br>')}</div>` : ''}
-      <div class="cardsec">${t('Quantities')}</div>${qtyBlock(r, D)}${bySupplier(r, D)}
+      <div class="cardsec">${t('Quantities')}</div>${qtyBlock(r, D)}${bySupplier(r, D)}${boqSec(r, D)}
       ${(r.lpos.length || dn.length) && (can('po_dates') || can('delivery_notes')) ? `<button class="btn ghost block" id="pqty" style="margin-top:8px">${t('Enter quantities')}</button>` : ''}
       ${r.sc ? `<div class="card flat" style="margin-top:10px"><div class="small muted">${t(isSup(r.sc) ? 'Supplier' : 'Subcontract')}</div><b>${esc(r.sc.supplier || '')}</b> · <span dir="ltr">${esc(r.sc.po_number)}</span> · ${t(isSup(r.sc) ? 'agreement {d}' : 'awarded {d}', { d: fmt(r.sc.po_date) })}
         <p class="small muted" style="margin:6px 0 0">${t(isSup(r.sc) ? 'Covered by the supply agreement. Record the supplier’s status update (order and delivery dates), or upload his LPO / order if he gives one.' : 'The subcontractor orders this item. Record his status update (order and delivery dates), or upload his LPO if he gives one.')}</p>
@@ -2010,7 +2018,7 @@
     const oq = ol.filter(x => x.q?.q != null), dq = dl.filter(d => d.qty != null);
     const ou = [...new Set(oq.map(x => x.q.u).filter(Boolean))], du = [...new Set(dq.map(d => d.unit).filter(Boolean))];
     return { ol, dl, ord: sum(oq.map(x => +x.q.q)), ou: ou.join(' / '), ordAll: oq.length === ol.length, del: sum(dq.map(d => +d.qty)), du: du.join(' / '), delAll: dq.length === dl.length,
-      boq: r.boq_qty ?? null, bu: r.boq_unit || '', mixed: ou.length > 1 || du.length > 1 };
+      boq: r.boq_qty ?? null, bu: r.boq_unit || '', boqN: (r.boqL || []).length, mixed: ou.length > 1 || du.length > 1 };
   }
   const qtyLine = (r, D, key) => { const q = qtyOf(r, D, key); if (q.ord == null && q.del == null && q.boq == null) return '';
     return `<div class="small qline">${q.boq != null ? `${t('BOQ')} <b class="pl">${fq(q.boq, q.bu)}</b> · ` : ''}${t('Ordered')} <b class="ac">${fq(q.ord, q.ou)}</b> · ${t('Delivered')} <b class="ac">${fq(q.del, q.du)}</b></div>`; };
@@ -2018,11 +2026,93 @@
   function qtyBlock(r, D) {
     const q = qtyOf(r, D), same = (a, b) => !a || !b || a === b;
     const bal = (a, b, ua, ub) => a != null && b != null && same(ua, ub) ? fq(a - b, ua || ub) : '–';
-    return `<div class="qgrid"><div><span>${t('BOQ quantity')}</span><b class="pl">${q.boq != null ? fq(q.boq, q.bu) : `<i class="muted">${t('Awaiting BOQ')}</i>`}</b></div>
+    return `<div class="qgrid"><div><span>${t('BOQ quantity')}</span><b class="pl">${q.boq != null ? fq(q.boq, q.bu) : `<i class="muted">${t(q.boqN ? 'See the BOQ lines' : 'Not linked to the BOQ')}</i>`}</b></div>
       <div><span>${t('Ordered')}</span><b class="ac">${fq(q.ord, q.ou)}</b>${q.ol.length && !q.ordAll ? `<em>${t('{a} of {n} LPOs have a quantity', { a: q.ol.filter(x => x.q?.q != null).length, n: q.ol.length })}</em>` : ''}</div>
       <div><span>${t('Delivered')}</span><b class="ac">${fq(q.del, q.du)}</b>${q.dl.length && !q.delAll ? `<em>${t('{a} of {n} DNs have a quantity', { a: q.dl.filter(d => d.qty != null).length, n: q.dl.length })}</em>` : ''}</div>
       <div><span>${t('Left to order')}</span><b>${bal(q.boq, q.ord, q.bu, q.ou)}</b></div><div><span>${t('Left to deliver')}</span><b>${bal(q.ord, q.del, q.ou, q.du)}</b></div></div>
       ${q.mixed ? `<div class="warnline">${t('Different units are used for this item – totals may not add up. Check the units.')}</div>` : ''}`;
+  }
+  // ---- 2.11.0: BOQ ----
+  const boqRow = (b, extra = '') => `<div class="bqr"><div class="bqh"><b dir="ltr">${esc(b.ref || '')}</b><span>${esc(b.descr || b.section || '')}</span></div><div class="bqm"><span>${t('Bill {n}', { n: b.bill })}${b.section ? ' · ' + esc(b.section) : ''}</span><span class="pl">${b.qty != null ? fq(+b.qty, b.unit) : esc(b.unit || '')}</span>${b.rate != null ? `<span>${t('Rate')} ${Number(b.rate).toLocaleString('en-US')}</span>` : ''}<b>${aed(b.amount)}</b></div>${extra}</div>`;
+  function boqSec(r, D) {
+    if (!D.boq?.length) return '';
+    const L = r.boqL || [], tot = L.reduce((a, b) => a + (+b.amount || 0), 0);
+    return `<div class="cardsec">${t('BOQ')}${L.length ? ` <span class="muted small">${L.length} ${t('line(s)')} · ${aed(tot)}</span>` : ''}</div>
+      ${L.length ? L.map(b => boqRow(b)).join('') : `<p class="small muted" style="margin:0 0 6px">${t('Not linked to any BOQ line yet.')}</p>`}
+      ${canEditLpo() ? `<button class="btn ghost block" data-bql="${r.id}" style="margin-top:6px">${t(L.length ? 'Change BOQ links' : 'Link BOQ lines')}</button>` : ''}`;
+  }
+  document.addEventListener('click', e => { const b = e.target.closest('[data-bql]'); if (!b) return; const D = S.memo?.proc || S.boqD, r = D?.rows.find(x => String(x.id) === b.dataset.bql); if (!r) return;
+    b.closest('.sheet-bg')?.remove(); boqPick(r, D); });
+  function boqPick(r, D) {
+    const pick = new Set((r.boqL || []).map(b => b.id)), F = { q: '', bill: 0 };
+    const other = {}; (D.bl || []).forEach(x => { if (x.item_id !== r.id) (other[x.boq_id] = other[x.boq_id] || []).push(D.rows.find(y => y.id === x.item_id)?.material); });
+    const bills = [...new Map(D.boq.map(b => [b.bill, b.bill_name])).entries()];
+    sheet(`<h2 style="margin:0 0 4px">${t('BOQ lines for {n}', { n: esc(r.material) })}</h2><div class="small muted">${t('Tick the BOQ lines this item covers. Its BOQ quantity is their total when they share one unit.')}</div>
+      <input class="input" id="bpq" data-nodraft placeholder="${t('Search BOQ description or ref')}" style="margin:10px 0 6px">
+      <div class="chips" id="bpb" style="flex-wrap:wrap"><button class="chip on" data-b="0">${t('All bills')}</button>${bills.map(([n, nm]) => `<button class="chip" data-b="${n}">${n} ${esc(nm)}</button>`).join('')}</div>
+      <div class="small" id="bpc" style="margin:6px 0"></div><div id="bpl" class="bql"></div>
+      <button class="btn block" id="bpgo" style="margin-top:10px">${t('Save')}</button>`, (el, close) => { el.guard = true;
+      const draw = () => { const q = F.q.toLowerCase(), L = D.boq.filter(b => (!F.bill || b.bill === F.bill) && (!q || `${b.ref} ${b.descr} ${b.section} ${b.bill_name}`.toLowerCase().includes(q)));
+        L.sort((a, b) => (pick.has(b.id) - pick.has(a.id)) || a.sort - b.sort);
+        $('#bpc', el).textContent = t('{n} ticked', { n: pick.size }) + ' · ' + t('{n} shown', { n: L.length });
+        $('#bpl', el).innerHTML = L.slice(0, 250).map(b => `<label class="bqpick"><input type="checkbox" value="${b.id}" ${pick.has(b.id) ? 'checked' : ''}>${boqRow(b, other[b.id] ? `<div class="small muted">${t('Also linked to: {n}', { n: esc(other[b.id].filter(Boolean).join(', ')) })}</div>` : '')}</label>`).join('') || `<div class="empty">${t('No BOQ line matches.')}</div>`;
+        $$('#bpl input', el).forEach(c => c.onchange = () => { c.checked ? pick.add(+c.value) : pick.delete(+c.value); $('#bpc', el).textContent = t('{n} ticked', { n: pick.size }) + ' · ' + t('{n} shown', { n: L.length }); el.touch(); }); };
+      draw();
+      $('#bpq', el).oninput = e => { F.q = e.target.value; draw(); };
+      $$('#bpb [data-b]', el).forEach(c => c.onclick = () => { F.bill = +c.dataset.b; $$('#bpb [data-b]', el).forEach(x => x.classList.toggle('on', x === c)); draw(); });
+      $('#bpgo', el).onclick = async () => { const b = $('#bpgo', el); b.disabled = true;
+        try { await api.setBoqLinks(S.project.id, r.id, [...pick]); toast(t('BOQ links saved')); close(); S.memo.proc = null; S.boqD = null;
+          const h = location.hash.split('?')[0]; if (routes[h]) quiet(routes[h]); } catch (err) { toast(err.message, true); b.disabled = false; } };
+    });
+  }
+  function boqLineSheet(b, D) {
+    const linked = new Set((D.bl || []).filter(x => x.boq_id === b.id).map(x => x.item_id)), ed = canEditLpo();
+    const items = D.rows.slice().sort((a, c) => (linked.has(c.id) - linked.has(a.id)) || a.sn - c.sn);
+    sheet(`<h2 style="margin:0 0 4px" dir="ltr">${esc(b.ref || '')}</h2><div class="small muted">${t('Bill {n}', { n: b.bill })} – ${esc(b.bill_name)}${b.section ? ' · ' + esc(b.section) : ''}</div>
+      <p style="margin:10px 0">${esc(b.descr || '')}</p>
+      <div class="kv">${kvi('Quantity', b.qty != null ? `<span class="pl">${fq(+b.qty, b.unit)}</span>` : esc(b.unit || '–'))}${kvi('Rate', b.rate != null ? Number(b.rate).toLocaleString('en-US') : '–')}${kvi('Amount', aed(b.amount))}</div>
+      <div class="cardsec">${t('Procurement items')}</div>
+      ${ed ? `<input class="input sm" id="blq" data-nodraft placeholder="${t('Search material')}" style="margin-bottom:6px"><div class="lpo-items" id="bli">${items.map(r => `<label class="lpi" data-m="${esc(r.material.toLowerCase())}"><input type="checkbox" value="${r.id}" ${linked.has(r.id) ? 'checked' : ''}><span>${esc(r.material)}<em>#${r.sn} · ${esc(r.discipline || '')}</em></span></label>`).join('')}</div>
+        <button class="btn block" id="blgo" style="margin-top:10px">${t('Save')}</button>`
+      : (linked.size ? `<div class="list">${items.filter(r => linked.has(r.id)).map(r => `<div class="item" data-r="${r.id}" style="cursor:pointer"><div class="main"><div class="nm">${esc(r.material)}</div><div class="meta">#${r.sn}</div></div><span class="chev">›</span></div>`).join('')}</div>` : `<p class="small muted">${t('Not linked to any procurement item.')}</p>`)}`, (el, close) => {
+      if (!ed) { $$('[data-r]', el).forEach(x => x.onclick = () => { close(); procSheet(D.rows.find(r => String(r.id) === x.dataset.r), D); }); return; }
+      el.guard = true;
+      $('#blq', el).oninput = e => { const q = e.target.value.toLowerCase(); $$('#bli .lpi', el).forEach(x => x.classList.toggle('hidden', !!q && !x.dataset.m.includes(q))); };
+      $('#blgo', el).onclick = async () => { const ids = $$('#bli input:checked', el).map(x => +x.value), bt = $('#blgo', el); bt.disabled = true;
+        try { await api.setBoqLineItems(S.project.id, b.id, ids); toast(t('BOQ links saved')); close(); S.memo.proc = null; S.boqD = null; quiet(renderBoq); } catch (err) { toast(err.message, true); bt.disabled = false; } };
+    });
+  }
+  async function renderBoq() {
+    shell(t('BOQ'), `<div class="empty">${t('Loading…')}</div>`, { back: '#/home' });
+    const D = S.boqD = await procData(); S.memo.proc = D;
+    const B = S.boqF = S.boqF || { q: '', bills: [], ln: 'all' };
+    if (!D.boq.length) return shell(t('BOQ'), `<div class="card"><p>${t('The BOQ has not been loaded for this project yet.')}</p></div>`, { back: '#/home' });
+    const lk = new Map(); (D.bl || []).forEach(x => { const r = D.rows.find(y => y.id === x.item_id); if (r) (lk.get(x.boq_id) || lk.set(x.boq_id, []).get(x.boq_id)).push(r); });
+    const bills = [...new Map(D.boq.map(b => [b.bill, b.bill_name])).entries()];
+    const sumOf = L => L.reduce((a, b) => a + (+b.amount || 0), 0), total = sumOf(D.boq);
+    const q = B.q.toLowerCase();
+    const list = D.boq.filter(b => (!B.bills.length || B.bills.includes(b.bill)) && (B.ln === 'all' || (B.ln === 'yes') === lk.has(b.id))
+      && (!q || `${b.ref} ${b.descr} ${b.section} ${b.bill_name} ${(lk.get(b.id) || []).map(r => r.material).join(' ')}`.toLowerCase().includes(q)));
+    const linkedN = D.boq.filter(b => lk.has(b.id)).length, itemsN = D.rows.filter(r => r.boqL?.length).length;
+    const chip = (attr, v, on, label) => `<button class="chip ${on ? 'on' : ''}" ${attr}="${v}">${label}</button>`;
+    let cur = 0;
+    shell(t('BOQ'), `
+      <div class="card"><div class="kv">${kvi('BOQ total (lines)', `<b>${aed(total)}</b>`)}${kvi('Lines', String(D.boq.length))}${kvi('Linked to procurement', t('{a} lines · {b} items', { a: linkedN, b: itemsN }))}</div></div>
+      <details class="card flat" style="margin:10px 0"><summary style="cursor:pointer;font-weight:700">${t('Bills summary')}</summary>
+        <table class="tbl" style="margin-top:8px"><tr><th>${t('Bill')}</th><th>${t('Name')}</th><th style="text-align:end">${t('Amount')}</th><th style="text-align:end">${t('Lines')}</th></tr>
+        ${bills.map(([n, nm]) => { const L = D.boq.filter(b => b.bill === n); return `<tr data-bill="${n}" style="cursor:pointer"><td>${n}</td><td>${esc(nm)}</td><td style="text-align:end" dir="ltr">${Number(sumOf(L)).toLocaleString('en-US')}</td><td style="text-align:end">${L.length}</td></tr>`; }).join('')}</table></details>
+      <input class="input" id="bq" placeholder="${t('Search description, ref, section or material')}" value="${esc(B.q)}" style="margin-bottom:8px">
+      ${fPanel(`<div class="chips" style="flex-wrap:wrap;margin-bottom:6px">${chip('data-bb', 0, !B.bills.length, t('All bills'))}${bills.map(([n, nm]) => chip('data-bb', n, B.bills.includes(n), `${n} ${esc(nm)}`)).join('')}</div>
+        <div class="chips" style="margin-bottom:6px">${chip('data-ln', 'all', B.ln === 'all', t('All lines'))}${chip('data-ln', 'yes', B.ln === 'yes', t('Linked to an item'))}${chip('data-ln', 'no', B.ln === 'no', t('Not linked'))}</div>`, list.length)}
+      <div class="small muted" style="margin:8px 2px">${t('{n} lines', { n: list.length })} · ${aed(sumOf(list))}</div>
+      <div class="list">${list.length ? list.map(b => { const head = b.bill !== cur ? (cur = b.bill, `<div class="section-h" style="padding:10px 12px 4px"><h2 style="font-size:13px">${t('Bill {n}', { n: b.bill })} – ${esc(b.bill_name)}</h2></div>`) : '';
+        const its = lk.get(b.id) || [];
+        return head + `<div class="item" data-bq="${b.id}" style="cursor:pointer;display:block">${boqRow(b, `<div class="small" style="margin-top:4px">${its.length ? its.map(r => `<span class="badge ok">${esc(r.material)}</span>`).join(' ') : `<span class="muted">${t('Not linked')}</span>`}</div>`)}</div>`; }).join('') : `<div class="empty">${t('No BOQ line matches.')}</div>`}</div>`, { back: '#/home' });
+    $('#bq').oninput = e => { B.q = e.target.value; clearTimeout(S.bqT); S.bqT = setTimeout(() => quiet(renderBoq).then(() => { const x = $('#bq'); x.focus(); x.setSelectionRange(x.value.length, x.value.length); }), 300); };
+    $$('[data-bb]').forEach(c => c.onclick = () => { const n = +c.dataset.bb; B.bills = !n ? [] : B.bills.includes(n) ? B.bills.filter(x => x !== n) : [...B.bills, n]; quiet(renderBoq); });
+    $$('[data-bill]').forEach(c => c.onclick = () => { B.bills = [+c.dataset.bill]; quiet(renderBoq); });
+    $$('[data-ln]').forEach(c => c.onclick = () => { B.ln = c.dataset.ln; quiet(renderBoq); });
+    $$('[data-bq]').forEach(x => x.onclick = () => boqLineSheet(D.boq.find(b => String(b.id) === x.dataset.bq), D));
   }
   // item sheet: one line per supplier when an item is ordered from more than one
   function bySupplier(r, D) {
@@ -3699,7 +3789,7 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
   }
 
   // ------------------------------------------------------------ ROUTER / BOOT
-  const routes = { '#/home': renderHome, '#/progress': renderProgress, '#/daily': renderDaily, '#/photos': renderPhotos, '#/account': renderAccount,
+  const routes = { '#/boq': renderBoq, '#/home': renderHome, '#/progress': renderProgress, '#/daily': renderDaily, '#/photos': renderPhotos, '#/account': renderAccount,
     '#/settings': renderSettings, '#/overview': renderOverview, '#/reports': renderReports, '#/compare': renderCompare, '#/engineering': renderEngineering, '#/qaqc': renderQAQC, '#/procurement': renderProcurement, '#/delivery': renderDelivery, '#/project': renderProject, '#/payments': renderPayments, '#/gallery': renderGallery, '#/reportphotos': renderReportPhotos, '#/safety': renderSafety, '#/makereports': renderMakeReports, '#/review': renderReview, '#/activity': renderActivity, '#/issues': renderIssues, '#/issue': renderIssue, '#/registers': renderIssues, '#/authorities': renderAuthorities, '#/admin/import': renderImport, '#/admin/users': renderUsers };
   async function route() {
     $$('.sheet-bg').forEach(x => x.remove());

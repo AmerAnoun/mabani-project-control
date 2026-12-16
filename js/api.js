@@ -266,6 +266,11 @@
         const d = await sb.storage.from('reports').download(r.file_path); if (d.error) throw new Error(d.error.message);
         return { name: r.file_path.split('/').pop(), issued_at: r.issued_at, bytes: new Uint8Array(await d.data.arrayBuffer()) };
       },
+      // 2.11.0: BOQ lines and their links to procurement items
+      async boq(pid) { const out = []; for (let f = 0; ; f += 1000) { const r = await sb.from('boq_items').select('*').eq('project_id', pid).order('sort').range(f, f + 999); if (r.error) return out; out.push(...r.data); if (r.data.length < 1000) return out; } },
+      async boqLinks(pid) { const r = await sb.from('boq_links').select('item_id, boq_id').eq('project_id', pid).limit(5000); return r.error ? [] : r.data; },
+      async setBoqLinks(pid, itemId, boqIds) { chk(await sb.from('boq_links').delete().eq('project_id', pid).eq('item_id', itemId)); if (boqIds.length) chk(await sb.from('boq_links').insert(boqIds.map(b => ({ project_id: pid, item_id: itemId, boq_id: b })))); },
+      async setBoqLineItems(pid, boqId, itemIds) { chk(await sb.from('boq_links').delete().eq('project_id', pid).eq('boq_id', boqId)); if (itemIds.length) chk(await sb.from('boq_links').insert(itemIds.map(i => ({ project_id: pid, item_id: i, boq_id: boqId })))); },
       // 2.10.0: "new" markers – changes by others (last 90 days) and what I have opened
       async changes(pid) { const since = new Date(Date.now() - 90 * 864e5).toISOString(); const r = await sb.from('item_changes').select('kind, ref, actor, at').eq('project_id', pid).gt('at', since).limit(5000); return r.error ? [] : r.data; },
       async seen(pid) { const r = await sb.from('item_seen').select('kind, ref, seen_at').eq('project_id', pid).limit(10000); return r.error ? [] : r.data; },
