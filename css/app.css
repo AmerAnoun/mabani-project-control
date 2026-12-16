@@ -576,3 +576,13 @@ body.dvopen { overflow: hidden; }
 .cardsec + .bqr, .bqr + .bqr { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 8px; }
 .bqpick { display: flex; gap: 10px; align-items: flex-start; padding: 8px 6px; border-bottom: 1px solid var(--line); } .bqpick input { margin-top: 4px; flex: none; } .bqpick .bqr { flex: 1; }
 .bql { max-height: 52vh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--white); }
+/* 2.12.0 – Daily site report, HSE log, signatures */
+.ckl { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; } .ckl:last-child { border-bottom: 0; }
+.ckl i { flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 12px; font-weight: 700; background: #f6e3c4; color: #8a5a00; }
+.ckl.ok i { background: #dcefe2; color: #1f7a3d; } .ckl span { flex: 1; min-width: 0; } .ckl a { flex: none; font-size: 12.5px; font-weight: 600; }
+.sigbox { position: relative; border: 1.5px dashed var(--slate, #3C4D57); border-radius: 10px; background: #fff; touch-action: none; }
+.sigbox canvas { width: 100%; height: auto; aspect-ratio: 3 / 1; display: block; touch-action: none; }
+.sigbox span { position: absolute; inset: 0; display: grid; place-items: center; color: #9aa3a6; pointer-events: none; font-size: 14px; }
+.hse-ed { display: flex; gap: 6px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid var(--line); } .hse-ef { flex: 1; min-width: 0; display: grid; gap: 6px; }
+.hse-g4 { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 6px; } .hse-ed .dv-x { flex: none; color: var(--late); background: none; border: 0; font-size: 20px; line-height: 1; padding: 4px 6px; cursor: pointer; }
+details.hsed > summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 0; } details.hsed > summary::after { content: '›'; transform: rotate(90deg); color: var(--muted, #6b7378); } details.hsed[open] > summary::after { transform: rotate(-90deg); } details.hsed > summary::-webkit-details-marker { display: none; } details.hsed[open] > summary { margin-bottom: 8px; }
