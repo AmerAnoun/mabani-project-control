@@ -554,3 +554,5 @@ body.dvopen { overflow: hidden; }
 @media (hover: hover) and (pointer: fine) { .fbox-h, .fbox .fgo, .fbg { display: none !important; } }
 /* 2.9.5 – icons inside full-width buttons stay icon-sized everywhere (the truck on "Add delivery note" in supplier cards was filling the button) */
 .btn > svg, .btn.block > svg, label.btn > svg { width: 20px; height: 20px; flex: none; }
+
+.bysup > div { display: flex; gap: 10px; justify-content: space-between; align-items: flex-start; padding: 8px 10px; background: var(--white); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 6px; } .bysup .bq { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 13px; text-align: end; } .bysup em.rd { font-style: normal; color: var(--warn); font-size: 12px; display: block; }
