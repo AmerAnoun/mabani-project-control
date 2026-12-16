@@ -207,7 +207,7 @@
         await this.delRow('submittal_uploads', up.id); await this.rmFiles('logs', [up.file_path]);
       },
       async delFinance(f) { await this.delRow('finance_updates', f.id); await this.rmFiles('finance', [f.file_path]); },
-      async delHse(r) { await this.delRow('hse_reports', r.id); await this.rmFiles('reports', [r.file_path]); },
+      async delHse(r) { await this.delRow('hse_reports', r.id); await this.rmFiles('reports', [r.file_path, r.summary?.pdf_path]); },
       async lastActive() { const r = await sb.rpc('admin_last_active'); return r.error ? [] : r.data; },
       async dns(pid) { return chk(await sb.from('delivery_notes').select('*').eq('project_id', pid).order('received_date', { ascending: false }).order('id', { ascending: false })); },
       async updateDn(id, f) { return chk(await sb.from('delivery_notes').update(f).eq('id', id).select().single()); },
@@ -290,6 +290,7 @@
         return chk(await sb.from('hse_reports').upsert({ project_id: pid, file_path: path, issued_at: new Date().toISOString(), ...meta }, { onConflict: 'project_id,cutoff' }).select().single());
       },
       // 2.12.0: Daily Site Report and HSE log
+      async putHsePdf(pid, blob, name) { const path = `${pid}/hse/${String(name).replace(/[^\w.-]+/g, '_')}-${Date.now()}.pdf`; chk(await sb.storage.from('reports').upload(path, blob, { contentType: 'application/pdf' })); return path; },
       async dailyWork(pid, day) { return chk(await sb.from('daily_work').select('*').eq('project_id', pid).eq('day', day).order('id')); },
       async saveWork(pid, row) { const { id, ...f } = row; return id ? chk(await sb.from('daily_work').update(f).eq('id', id).select().single()) : chk(await sb.from('daily_work').insert({ project_id: pid, ...f }).select().single()); },
       async delWork(id) { await this.delRow('daily_work', id); },

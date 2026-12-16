@@ -1275,6 +1275,16 @@
     'Key hazards': 'المخاطر الرئيسية',
     'Control measures': 'إجراءات التحكم',
     'Plan item': 'بند الخطة',
+    // 2.12.1
+    'The report lists all {n} trades of Daily (zero where nobody worked) plus the staff row from last week. To change a figure, correct the day in Daily.': 'يعرض التقرير جميع المهن ({n}) الموجودة في اليومية (صفر عند عدم وجود عمالة) مع سطر الموظفين من الأسبوع الماضي. لتغيير رقم صحّح اليوم في اليومية.',
+    'Same list as Daily › Equipment (new items added there appear here). Qty = average per day used this week, from Daily.': 'نفس قائمة اليومية › المعدات (ما يُضاف هناك يظهر هنا). العدد = متوسط الأيام المستخدمة هذا الأسبوع من اليومية.',
+    '3rd-party cert. valid · operator licensed · daily checklist done': 'شهادة طرف ثالث سارية · المشغل مرخص · قائمة الفحص اليومية منجزة',
+    'Preview PDF (not issued)': 'معاينة PDF (دون إصدار)',
+    'Excel (not issued)': 'إكسل (دون إصدار)',
+    'Issuing saves the report as PDF (the official copy) with its Excel kept for download if needed, and makes it the base for next week.': 'الإصدار يحفظ التقرير بصيغة PDF (النسخة الرسمية) مع ملف إكسل متاح للتنزيل عند الحاجة، ويجعله أساس الأسبوع القادم.',
+    'Download the Excel': 'تنزيل ملف إكسل',
+    'Upload the copy signed by the consultant': 'ارفع النسخة الموقعة من الاستشاري',
+    'One tap: the app makes the PDF with your signature. Print it for the consultant to sign, then upload the signed copy here.': 'بضغطة واحدة: ينشئ التطبيق ملف PDF بتوقيعك. اطبعه ليوقّعه الاستشاري ثم ارفع النسخة الموقعة هنا.',
   };
   let lang = 'en';
   function t(s, v) { let out = (lang === 'ar' && AR[s]) || s; if (v) for (const k in v) out = out.split('{' + k + '}').join(v[k]); return out; }

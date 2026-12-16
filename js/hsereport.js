@@ -75,10 +75,67 @@
 
   // the data rows of sections 5–8 and the approvals header, found by their titles (one blank row is kept before the next section)
   function secRows(w) {
-    const head = {}; for (let r = 40; r <= 120; r++) { const a = String(w.get('A' + r)?.value || ''); const m = /^\s*([5-9])\.\s/.exec(a); if (m && !head[m[1]]) head[m[1]] = r; }
+    const head = {}; for (let r = 30; r <= 400; r++) { const a = String(w.get('A' + r)?.value || ''); const m = /^\s*([5-9])\.\s/.exec(a); if (m && !head[m[1]]) head[m[1]] = r; }
     if (!head[5] || !head[6] || !head[7] || !head[8] || !head[9]) throw new Error('The Weekly Report sheet sections 5–9 are not in the usual format.');
     return { equip: [head[5] + 2, head[6] - 2], signs: [head[6] + 2, head[7] - 2], risks: [head[7] + 2, head[8] - 2], plan: [head[8] + 1, head[9] - 2], appr: head[9] + 1 };
   }
+  // where the Weekly Report tables are (found by their labels, so rows can be added or removed)
+  const STAT_LABELS = ['Man-Hours Worked', 'Safe Man-Hours', 'Fatalities', 'Lost Time Injuries', 'Restricted Work Cases', 'Medical Treatment Cases', 'First Aid Cases', 'Near Misses',
+    'Property / Equipment Damage', 'Environmental Incidents', 'Unsafe Acts', 'Observations Closed', 'Toolbox Talks', 'Inductions', 'Inspections Carried Out', 'Warning Letters', 'Emergency Drills'];
+  function layout(w) {
+    const A = r => String(w.get('A' + r)?.value || '').trim(), L = { s: [] };
+    for (let r = 1; r <= 400; r++) { const a = A(r);
+      if (!L.mpHead && /^company\s*\/\s*category/i.test(a)) L.mpHead = r;
+      else if (L.mpHead && !L.mpTotal && /^total$/i.test(a)) L.mpTotal = r;
+      else if (/^Man-Hours Worked/i.test(a) && !L.s0) L.s0 = r;
+      else if (/^LTI Frequency Rate/i.test(a)) L.rate = r; }
+    if (!L.mpHead || !L.mpTotal || !L.s0 || !L.rate) throw new Error('The Weekly Report sheet is not in the usual format (manpower table / statistics not found).');
+    STAT_LABELS.forEach((lb, i) => { if (!A(L.s0 + i).toLowerCase().startsWith(lb.toLowerCase())) throw new Error(`Statistics row "${lb}" not found where expected.`); });
+    L.st = i => L.s0 + i;   // i = 0 man-hours … 16 drills
+    L.mp = [L.mpHead + 1, L.mpTotal - 1];
+    return L;
+  }
+  // shift every row from "at" by delta (delta < 0 deletes rows at … at-delta-1) in the Weekly Report sheet, its merges, validations and comment
+  function shiftRows(R, w, at, delta) {
+    const sr = (ref) => ref.replace(/(\$?[A-Z]{1,3}\$?)(\d+)/g, (m, c, n) => +n >= at ? c + (+n + delta) : m);
+    if (delta < 0) {
+      const lo = at, hi = at - delta - 1;
+      w.xml = w.xml.replace(/<row r="(\d+)"[^>]*?(?:\/>|>[\s\S]*?<\/row>)/g, (m, n) => +n >= lo && +n <= hi ? '' : m);
+      w.xml = w.xml.replace(/<mergeCell ref="[A-Z]+(\d+):[A-Z]+(\d+)"\/>/g, (m, a, b) => +a >= lo && +b <= hi ? '' : m);
+      at = hi + 1;
+    }
+    w.xml = w.xml.replace(/<row r="(\d+)"/g, (m, n) => +n >= at ? `<row r="${+n + delta}"` : m)
+      .replace(/<c r="([A-Z]+)(\d+)"/g, (m, c, n) => +n >= at ? `<c r="${c}${+n + delta}"` : m)
+      .replace(/<f>([^<]*)<\/f>/g, (m, f) => '<f>' + f.split(/('[^']+'![^,)]+|[A-Za-z_]+![^,)]+)/).map((part, i) => i % 2 ? part : sr(part)).join('') + '</f>')
+      .replace(/(<mergeCell ref=")([^"]+)"/g, (m, a, r) => a + sr(r) + '"')
+      .replace(/(sqref=")([^"]+)"/g, (m, a, r) => a + sr(r) + '"')
+      .replace(/(<dimension ref=")([^"]+)"/, (m, a, r) => a + sr(r) + '"');
+    const mc = (w.xml.match(/<mergeCell /g) || []).length; w.xml = w.xml.replace(/<mergeCells count="\d+"/, `<mergeCells count="${mc}"`);
+    // the sheet's comment (if any) moves with its cell
+    const rels = R.txt(R.sheets['Weekly Report'].replace(/([^/]+)$/, '_rels/$1.rels')) || '';
+    for (const m of rels.matchAll(/Target="\.\.\/([^"]+)"/g)) { const path = 'xl/' + m[1], x = R.txt(path); if (!x) continue;
+      if (/comments/.test(path)) R.files[path] = new TextEncoder().encode(x.replace(/ref="([A-Z]+)(\d+)"/g, (q, c, n) => +n >= at ? `ref="${c}${+n + delta}"` : q));
+      if (/vmlDrawing/.test(path)) R.files[path] = new TextEncoder().encode(x.replace(/<x:Row>(\d+)<\/x:Row>/g, (q, n) => +n + 1 >= at ? `<x:Row>${+n + delta}</x:Row>` : q)
+        .replace(/<x:Anchor>([^<]*)<\/x:Anchor>/g, (q, a) => { const v = a.split(',').map(s => +s); [2, 6].forEach(i => { if (v[i] + 1 >= at) v[i] += delta; }); return `<x:Anchor>${v.join(', ')}</x:Anchor>`; })); }
+  }
+  // make a table have exactly "want" data rows (min 1); new rows copy the first row's look (height, styles, merges)
+  function resize(R, w, first, last, want) {
+    want = Math.max(1, want); const cur = last - first + 1;
+    if (want === cur) return;
+    if (want < cur) return shiftRows(R, w, first + want, want - cur);
+    const rowX = (new RegExp(`<row r="${first}"[^>]*?(?:/>|>[\\s\\S]*?</row>)`).exec(w.xml) || [''])[0];
+    const merges = [...w.xml.matchAll(new RegExp(`<mergeCell ref="([A-Z]+)${first}:([A-Z]+)${first}"/>`, 'g'))].map(m => [m[1], m[2]]);
+    shiftRows(R, w, last + 1, want - cur);
+    let add = '', mAdd = '';
+    for (let r = last + 1; r < first + want; r++) {
+      add += rowX.replace(/<row r="\d+"/, `<row r="${r}"`).replace(/<c r="([A-Z]+)\d+"([^>]*?)(?:\/>|>[\s\S]*?<\/c>)/g, (m, c, attrs) => `<c r="${c}${r}"${attrs.replace(/\s*t="[^"]*"/, '')}/>`);
+      merges.forEach(([a, b]) => { mAdd += `<mergeCell ref="${a}${r}:${b}${r}"/>`; });
+    }
+    const lastRow = new RegExp(`(<row r="${last}"[^>]*?(?:/>|>[\\s\\S]*?</row>))`).exec(w.xml);
+    w.xml = w.xml.slice(0, lastRow.index + lastRow[0].length) + add + w.xml.slice(lastRow.index + lastRow[0].length);
+    if (mAdd) { w.xml = w.xml.replace('</mergeCells>', mAdd + '</mergeCells>'); const mc = (w.xml.match(/<mergeCell /g) || []).length; w.xml = w.xml.replace(/<mergeCells count="\d+"/, `<mergeCells count="${mc}"`); }
+  }
+
   // drop-down lists of the template – the app offers exactly these values
   const LISTS = {
     incident: ['Fatality', 'LTI', 'Restricted Work Case', 'Medical Treatment Case', 'First Aid Case', 'Near Miss', 'Property Damage', 'Environmental', 'Fire'],
@@ -98,7 +155,9 @@
     const photos = R.sh['Site Photos'];
     const layoutOK = ['A4', 'F4', 'A23', 'F23', 'A42', 'F42'].every((c, i) => String(photos.get(c)?.value || '').toUpperCase().replace(/\s+/g, ' ').trim() === 'PHOTO ' + (i + 1));
     const num = r => { const v = g(r); return typeof v === 'number' ? v : null; };
-    const stats = { manhours_week: num('B20'), manhours_to_date: num('D20'), safe_manhours_to_date: num('D21'), lti_to_date: num('D23'), near_miss_to_date: num('D27'), observations_to_date: num('D30'), toolbox_talks_to_date: num('D32') };
+    const Ly = layout(w), S0 = i => Ly.st(i);
+    const stats = { manhours_week: num('B' + S0(0)), manhours_to_date: num('D' + S0(0)), safe_manhours_to_date: num('D' + S0(1)), lti_to_date: num('D' + S0(3)), near_miss_to_date: num('D' + S0(7)), observations_to_date: num('D' + S0(10)), toolbox_talks_to_date: num('D' + S0(12)) };
+    let staff = null; for (let r = Ly.mp[0]; r <= Ly.mp[1]; r++) if (/staff|supervision/i.test(String(g('A' + r) || ''))) { staff = { label: String(g('A' + r)), staff: num('B' + r) || 0, hours: num('E' + r) || 8 }; break; }
     const sec = secRows(w), txt = r => { const v = g(r); return v == null ? '' : String(v); };
     const rows = k => { const out = []; for (let r = sec[k][0]; r <= sec[k][1]; r++) out.push(r); return out; };
     const sections = {
@@ -110,7 +169,7 @@
     for (let r = 4; r <= 33; r++) { const e = ob.get('E' + r)?.value; if (!e) continue; const v = c => ob.get(c + r)?.value, dt = x => typeof x === 'number' ? fromSerial(x) : (x ? String(x) : '');
       obs.push({ ref: String(v('A') || ''), day: dt(v('B')), location: String(v('C') || ''), category: String(v('D') || ''), text: String(e), risk: String(v('F') || ''), responsible: String(v('G') || ''), action: String(v('H') || ''), target: dt(v('I')), closed_on: dt(v('J')), status: String(v('K') || '') }); }
     return { report_no: g('F4'), week: g('F5'), cutoff: fromSerial(cut), prepared_by: g('B8'), open_obs, obs, layoutOK, stats, calculated: stats.manhours_to_date !== null,
-      sections, names: { prepared: txt('B8'), approved: txt('B' + (sec.appr + 2)), consultant: txt('B' + (sec.appr + 3)) } };
+      sections, staff, names: { prepared: txt('B8'), approved: txt('B' + (sec.appr + 2)), consultant: txt('B' + (sec.appr + 3)) } };
   }
 
   const nextNo = s => String(s || '').replace(/(\d+)(?!.*\d)/, d => String(+d + 1).padStart(d.length, '0'));
@@ -121,24 +180,30 @@
     const R = await open(buf), prev = await read(buf);
     if (!prev.layoutOK) throw new Error('The Site Photos sheet layout has changed (PHOTO 1…6 labels not found).');
     const w = R.sh['Weekly Report'];
+    // shared formulas become plain cells (their formulas are written again below), so rows can move safely
+    w.xml = w.xml.replace(/<f t="shared"[^>]*\/>/g, '').replace(/<f t="shared"[^>]*>([^<]*)<\/f>/g, '<f>$1</f>');
     const no = nextNo(prev.report_no), week = (+prev.week || 0) + 1;
     w.set('F4', no); w.set('F5', week); w.set('F7', toSerial(cutoff));
     // previous cumulative = last week's project-to-date (cached values)
-    for (let r = 20; r <= 36; r++) {
+    const L0 = layout(w);
+    for (let r = L0.st(0); r <= L0.st(16); r++) {
       const d = w.get('D' + r); if (!d) continue;
       if (typeof d.value !== 'number') throw new Error('Open last week\'s report in Excel, save it, then try again (totals in column D are not calculated).');
       w.set('C' + r, d.value);
       const b = w.get('B' + r); if (b && !b.formula) w.set('B' + r, 0);   // this-week counts typed by hand → 0
     }
-    // manpower table (rows 12–15) from the app's daily manpower
-    if (manpower) {
+    // manpower table: one row per category given (2.12.1: staff row + every trade of the app's Daily list), the table grows or shrinks to fit
+    if (manpower?.rows) {
+      let L = layout(w); resize(R, w, L.mp[0], L.mp[1], manpower.rows.length); L = layout(w);
+      manpower.rows.forEach((m, i) => { const r = L.mp[0] + i;
+        w.set('A' + r, m.label); w.set('B' + r, m.staff || 0); w.set('C' + r, m.labour || 0); w.set('E' + r, m.hours || 8); w.set('F' + r, m.days || 0); w.set('H' + r, m.remarks || null);
+        w.set('G' + r, Math.round((m.manDays || 0) * (m.hours || 8))); });
+    } else if (manpower) {
       if (!/company/i.test(String(w.get('A11')?.value || '')) || !/total/i.test(String(w.get('A16')?.value || ''))) throw new Error('The manpower table in the Weekly Report sheet is not in the usual place (rows 12–15).');
-      // labour = average per day (whole number); man-hours = exact man-days × hours/day from the app, so report and app always match
       const put = (r, m) => { w.set('A' + r, m.label); w.set('C' + r, m.labour); w.set('F' + r, m.days); w.set('H' + r, m.remarks || null);
         const hrs = +(w.get('E' + r)?.value) || 8; w.set('G' + r, Math.round(m.manDays * hrs)); };
       put(12, manpower.mabani);
-      if (manpower.siteDays !== undefined) w.set('F13', manpower.siteDays);      // staff on site on the days the site worked
-      // one row per subcontractor trade (rows 14–15); a third trade onwards is combined in row 15
+      if (manpower.siteDays !== undefined) w.set('F13', manpower.siteDays);
       const subs = manpower.subs || [];
       [14, 15].forEach((r, i) => { const m = subs[i]; if (m) put(r, m); else ['A', 'B', 'C', 'F', 'G', 'H'].forEach(c => w.set(c + r, c === 'G' ? 0 : null)); });
     }
@@ -160,14 +225,17 @@
     it.xml = it.xml.replace(/"Toolbox Talk,Inspection,Induction,Training,Emergency Drill,Audit"/, '"' + LISTS.activity.join(',') + '"');
     // sections 5–8 and names, as reviewed in the app
     if (sections) {
+      // bottom section first, so the rows found for the upper ones stay valid
+      const want = { plan: (sections.plan || []).filter(Boolean), risks: sections.risks || [], signs: sections.signs || [], equip: sections.equipment || [] };
+      for (const k of ['plan', 'risks', 'signs', 'equip']) { const sc = secRows(w); resize(R, w, sc[k][0], sc[k][1], want[k].length); }
       const sec = secRows(w), fill = (k, list, put) => { for (let r = sec[k][0], i = 0; r <= sec[k][1]; r++, i++) put(r, list[i]); };
-      const eq = sections.equipment || [], cap = sec.equip[1] - sec.equip[0] + 1;
-      const eqs = eq.length > cap ? [...eq.slice(0, cap - 1), { name: 'Others: ' + eq.slice(cap - 1).map(x => `${x.name}${x.qty ? ' ×' + x.qty : ''}`).join(', '), qty: null, cert: 'N/A', remarks: '' }] : eq;
-      fill('equip', eqs, (r, x) => { w.set('A' + r, x?.name || null); w.set('B' + r, x && x.qty != null && x.qty !== '' ? +x.qty : null); w.set('C' + r, x?.cert || null); w.set('D' + r, x?.lic || null); w.set('E' + r, x?.check || null); w.set('F' + r, x?.remarks || null); });
-      fill('signs', sections.signs || [], (r, x) => { w.set('A' + r, x?.item || null); w.set('B' + r, x?.avail || null); w.set('C' + r, x?.cond || null); w.set('D' + r, x?.remarks || null); });
-      fill('risks', sections.risks || [], (r, x) => { w.set('A' + r, x?.act || null); w.set('B' + r, x?.loc || null); w.set('D' + r, x?.haz || null); w.set('F' + r, x?.ctrl || null); });
-      fill('plan', (sections.plan || []).filter(Boolean), (r, x) => w.set('A' + r, x ? `${r - sec.plan[0] + 1}. ${x}` : null));
-      w.xml = w.xml.replace(/sqref="B52:B61 C45:E48"/, `sqref="B${sec.signs[0]}:B${sec.signs[1]} C${sec.equip[0]}:E${sec.equip[1]}"`);
+      fill('equip', want.equip, (r, x) => { w.set('A' + r, x?.name || null); w.set('B' + r, x && x.qty != null && x.qty !== '' ? +x.qty : null); w.set('C' + r, x?.cert || null); w.set('D' + r, x?.lic || null); w.set('E' + r, x?.check || null); w.set('F' + r, x?.remarks || null); });
+      fill('signs', want.signs, (r, x) => { w.set('A' + r, x?.item || null); w.set('B' + r, x?.avail || null); w.set('C' + r, x?.cond || null); w.set('D' + r, x?.remarks || null); });
+      fill('risks', want.risks, (r, x) => { w.set('A' + r, x?.act || null); w.set('B' + r, x?.loc || null); w.set('D' + r, x?.haz || null); w.set('F' + r, x?.ctrl || null); });
+      fill('plan', want.plan, (r, x) => w.set('A' + r, x ? `${r - sec.plan[0] + 1}. ${x}` : null));
+      // drop-downs follow the tables
+      w.xml = w.xml.replace(/(<dataValidation\b[^>]*?sqref=")[^"]*("[^>]*>\s*<formula1>"Yes,No,N\/A")/, `$1B${sec.signs[0]}:B${sec.signs[1]} C${sec.equip[0]}:E${sec.equip[1]}$2`)
+        .replace(/(<dataValidation\b[^>]*?sqref=")[^"]*("[^>]*>\s*<formula1>"Good,Needs Repair,Replace")/, `$1C${sec.signs[0]}:C${sec.signs[1]}$2`);
     }
     if (names) { const sec = secRows(w); if (names.prepared) w.set('B8', names.prepared); if (names.approved) w.set('B' + (sec.appr + 2), names.approved); if (names.consultant) w.set('B' + (sec.appr + 3), names.consultant); }
     // site photos
@@ -197,17 +265,44 @@
     wb = /<calcPr\b/.test(wb) ? wb.replace(/<calcPr\b([^>]*?)\/?>/, (m, a) => `<calcPr${a.replace(/\s*fullCalcOnLoad="[^"]*"/, '')} fullCalcOnLoad="1"/>`) : wb.replace('</workbook>', '<calcPr fullCalcOnLoad="1"/></workbook>');
     R.files['xl/workbook.xml'] = enc(wb);
     const blob = await zip(R.files);
-    const v = r => +(w.get(r)?.value) || 0;
-    const stats = entries ? { manhours_week: v('B20'), manhours_to_date: v('D20'), safe_manhours_to_date: v('D21'), lti_to_date: v('D23'), near_miss_to_date: v('D27'), observations_to_date: v('D30'), toolbox_talks_to_date: v('D32') } : null;
-    return { blob, stats, report_no: no, week, name: `P241-Weekly HSE Report ${String(week).padStart(2, '0')}.xlsx`, prev };
+    const v = r => +(w.get(r)?.value) || 0, LS = layout(w).st;
+    const stats = entries ? { manhours_week: v('B' + LS(0)), manhours_to_date: v('D' + LS(0)), safe_manhours_to_date: v('D' + LS(1)), lti_to_date: v('D' + LS(3)), near_miss_to_date: v('D' + LS(7)), observations_to_date: v('D' + LS(10)), toolbox_talks_to_date: v('D' + LS(12)) } : null;
+    return { blob, stats, model: entries ? model(R, cutoff) : null, report_no: no, week, name: `P241-Weekly HSE Report ${String(week).padStart(2, '0')}.xlsx`, prev };
+  }
+
+  // everything on the sheets, as plain data, for the PDF made by the app (same content as the workbook)
+  function model(R, cutoff) {
+    const w = R.sh['Weekly Report'], L = layout(w), sec = secRows(w);
+    const val = (sh, ref) => sh.get(ref)?.value, s = (sh, ref) => { const x = val(sh, ref); return x == null ? '' : String(x); }, nm = (sh, ref) => +(val(sh, ref)) || 0;
+    const dt = x => typeof x === 'number' ? dmy(fromSerial(x)) : (x || '');
+    const rows = (a, b, f) => { const out = []; for (let r = a; r <= b; r++) out.push(f(r)); return out; };
+    const info = rows(4, 8, r => [[s(w, 'A' + r), s(w, 'B' + r)], [s(w, 'E' + r), r >= 6 ? dt(val(w, 'F' + r)) : s(w, 'F' + r)]]);
+    const log = (sh, cols, dateCols) => rows(4, 33, r => cols.map(c => dateCols.includes(c) ? dt(val(sh, c + r)) : s(sh, c + r))).filter(x => x.some(Boolean));
+    return {
+      title: s(w, 'A1'), info,
+      manpower: rows(L.mp[0], L.mp[1], r => ({ cat: s(w, 'A' + r), staff: nm(w, 'B' + r), labour: nm(w, 'C' + r), total: nm(w, 'D' + r), hours: nm(w, 'E' + r), days: nm(w, 'F' + r), mh: nm(w, 'G' + r), remarks: s(w, 'H' + r) })),
+      mpTotal: { staff: nm(w, 'B' + L.mpTotal), labour: nm(w, 'C' + L.mpTotal), total: nm(w, 'D' + L.mpTotal), mh: nm(w, 'G' + L.mpTotal) },
+      stats: rows(L.st(0), L.st(16), r => ({ label: s(w, 'A' + r), week: nm(w, 'B' + r), prev: nm(w, 'C' + r), todate: nm(w, 'D' + r), notes: s(w, 'E' + r) })),
+      rates: [L.rate, L.rate + 1].map(r => ({ label: s(w, 'A' + r), week: nm(w, 'B' + r), todate: nm(w, 'C' + r), formula: s(w, 'D' + r) })),
+      equipment: rows(sec.equip[0], sec.equip[1], r => ({ name: s(w, 'A' + r), qty: val(w, 'B' + r) ?? '', cert: s(w, 'C' + r), lic: s(w, 'D' + r), check: s(w, 'E' + r), remarks: s(w, 'F' + r) })).filter(x => x.name),
+      signs: rows(sec.signs[0], sec.signs[1], r => ({ item: s(w, 'A' + r), avail: s(w, 'B' + r), cond: s(w, 'C' + r), remarks: s(w, 'D' + r) })).filter(x => x.item),
+      risks: rows(sec.risks[0], sec.risks[1], r => ({ act: s(w, 'A' + r), loc: s(w, 'B' + r), haz: s(w, 'D' + r), ctrl: s(w, 'F' + r) })).filter(x => x.act),
+      plan: rows(sec.plan[0], sec.plan[1], r => s(w, 'A' + r)).filter(Boolean),
+      approvals: rows(sec.appr + 1, sec.appr + 3, r => ({ role: s(w, 'A' + r), name: s(w, 'B' + r), date: dt(val(w, 'F' + r)) })),
+      incidents: log(R.sh['Incident Log'], 'ABCDEFGHIJKL'.split(''), ['B']),
+      observations: log(R.sh['Observations'], 'ABCDEFGHIJK'.split(''), ['B', 'I', 'J']),
+      activities: log(R.sh['Inspections & TBT'], 'ABCDEFG'.split(''), ['A']),
+      heads: { incidents: 'ABCDEFGHIJKL'.split('').map(c => s(R.sh['Incident Log'], c + 3)), observations: 'ABCDEFGHIJK'.split('').map(c => s(R.sh['Observations'], c + 3)), activities: 'ABCDEFG'.split('').map(c => s(R.sh['Inspections & TBT'], c + 3)) },
+      photoTitle: s(R.sh['Site Photos'], 'A1'), cutoff };
   }
 
   // every formula of the Weekly Report with its result: this-week counts come from the three log sheets (so Excel and the app always agree)
   function finalise(w, it, cutoff, il, ob) {
     const n = r => { const x = w.get(r)?.value; return typeof x === 'number' ? x : 0; };
+    const L = layout(w), [m0, m1] = L.mp, T = L.mpTotal, st = L.st;
     w.setF('F6', 'F7-6', toSerial(cutoff) - 6); w.setF('F8', 'F7+2', toSerial(cutoff) + 2);
-    for (let r = 12; r <= 15; r++) { w.setF('D' + r, `B${r}+C${r}`, n('B' + r) + n('C' + r)); if (!w.get('G' + r) || typeof w.get('G' + r).value !== 'number') w.setF('G' + r, `C${r}*E${r}*F${r}`, n('C' + r) * n('E' + r) * n('F' + r)); }
-    ['B', 'C', 'D', 'G'].forEach(c => w.setF(c + 16, `SUM(${c}12:${c}15)`, [12, 13, 14, 15].reduce((a, r) => a + n(c + r), 0)));
+    for (let r = m0; r <= m1; r++) { w.setF('D' + r, `B${r}+C${r}`, n('B' + r) + n('C' + r)); if (!w.get('G' + r) || typeof w.get('G' + r).value !== 'number') w.setF('G' + r, `C${r}*E${r}*F${r}`, n('C' + r) * n('E' + r) * n('F' + r)); }
+    ['B', 'C', 'D', 'G'].forEach(c => { let s = 0; for (let r = m0; r <= m1; r++) s += n(c + r); w.setF(c + T, `SUM(${c}${m0}:${c}${m1})`, s); });
     // counts from the logs (cached values computed here from the same rows)
     const IL = "'Incident Log'!$E$4:$E$33", OB = 'Observations!$B$4:$B$33', OJ = 'Observations!$J$4:$J$33', IT = "'Inspections & TBT'!$B$4:$B$33", IE = "'Inspections & TBT'!$E$4:$E$33";
     const cnt = { inc: {}, act: {}, att: {} };
@@ -217,20 +312,21 @@
     const p0 = toSerial(cutoff) - 6, p1 = toSerial(cutoff); let obsN = 0, obsC = 0;
     for (let r = 4; r <= 33; r++) { const b = read(ob, 'B', r), j = read(ob, 'J', r); if (typeof b === 'number' && b >= p0 && b <= p1) obsN++; if (typeof j === 'number' && j >= p0 && j <= p1) obsC++; }
     const ci = k => `COUNTIF(${IL},"${k}")`;
-    const B = { 22: [ci('Fatality'), cnt.inc['Fatality'] || 0], 23: [ci('LTI'), cnt.inc['LTI'] || 0], 24: [ci('Restricted Work Case'), cnt.inc['Restricted Work Case'] || 0],
-      25: [ci('Medical Treatment Case'), cnt.inc['Medical Treatment Case'] || 0], 26: [ci('First Aid Case'), cnt.inc['First Aid Case'] || 0], 27: [ci('Near Miss'), cnt.inc['Near Miss'] || 0],
-      28: [`${ci('Property Damage')}+${ci('Fire')}`, (cnt.inc['Property Damage'] || 0) + (cnt.inc['Fire'] || 0)], 29: [ci('Environmental'), cnt.inc['Environmental'] || 0],
-      30: [`COUNTIFS(${OB},">="&$F$6,${OB},"<="&$F$7)`, obsN], 31: [`COUNTIFS(${OJ},">="&$F$6,${OJ},"<="&$F$7)`, obsC],
-      32: [`COUNTIF(${IT},"Toolbox Talk")`, cnt.act['Toolbox Talk'] || 0], 33: [`SUMIF(${IT},"Induction",${IE})`, cnt.att['Induction'] || 0],
-      34: [`COUNTIF(${IT},"Inspection")+COUNTIF(${IT},"Audit")`, (cnt.act['Inspection'] || 0) + (cnt.act['Audit'] || 0)], 35: [`COUNTIF(${IT},"Warning Letter / Violation")`, cnt.act['Warning Letter / Violation'] || 0],
-      36: [`COUNTIF(${IT},"Emergency Drill")`, cnt.act['Emergency Drill'] || 0] };
-    w.setF('B20', 'G16', n('G16'));
-    for (const r in B) w.setF('B' + r, B[r][0], B[r][1]);
-    w.setF('B21', 'IF(B23>0,0,B20)', n('B23') > 0 ? 0 : n('B20'));
-    for (let r = 20; r <= 36; r++) w.setF('D' + r, `B${r}+C${r}`, n('B' + r) + n('C' + r));
-    const rate = (k, mh) => mh ? k * 200000 / mh : 0, rec = c => n(c + 22) + n(c + 23) + n(c + 24) + n(c + 25);
-    w.setF('B40', 'IF(B20=0,0,(B23)*200000/B20)', rate(n('B23'), n('B20'))); w.setF('C40', 'IF(D20=0,0,(D23)*200000/D20)', rate(n('D23'), n('D20')));
-    w.setF('B41', 'IF(B20=0,0,(B22+B23+B24+B25)*200000/B20)', rate(rec('B'), n('B20'))); w.setF('C41', 'IF(D20=0,0,(D22+D23+D24+D25)*200000/D20)', rate(rec('D'), n('D20')));
+    const B = { 2: [ci('Fatality'), cnt.inc['Fatality'] || 0], 3: [ci('LTI'), cnt.inc['LTI'] || 0], 4: [ci('Restricted Work Case'), cnt.inc['Restricted Work Case'] || 0],
+      5: [ci('Medical Treatment Case'), cnt.inc['Medical Treatment Case'] || 0], 6: [ci('First Aid Case'), cnt.inc['First Aid Case'] || 0], 7: [ci('Near Miss'), cnt.inc['Near Miss'] || 0],
+      8: [`${ci('Property Damage')}+${ci('Fire')}`, (cnt.inc['Property Damage'] || 0) + (cnt.inc['Fire'] || 0)], 9: [ci('Environmental'), cnt.inc['Environmental'] || 0],
+      10: [`COUNTIFS(${OB},">="&$F$6,${OB},"<="&$F$7)`, obsN], 11: [`COUNTIFS(${OJ},">="&$F$6,${OJ},"<="&$F$7)`, obsC],
+      12: [`COUNTIF(${IT},"Toolbox Talk")`, cnt.act['Toolbox Talk'] || 0], 13: [`SUMIF(${IT},"Induction",${IE})`, cnt.att['Induction'] || 0],
+      14: [`COUNTIF(${IT},"Inspection")+COUNTIF(${IT},"Audit")`, (cnt.act['Inspection'] || 0) + (cnt.act['Audit'] || 0)], 15: [`COUNTIF(${IT},"Warning Letter / Violation")`, cnt.act['Warning Letter / Violation'] || 0],
+      16: [`COUNTIF(${IT},"Emergency Drill")`, cnt.act['Emergency Drill'] || 0] };
+    const s = st;
+    w.setF('B' + s(0), 'G' + T, n('G' + T));
+    for (const k in B) w.setF('B' + s(+k), B[k][0], B[k][1]);
+    w.setF('B' + s(1), `IF(B${s(3)}>0,0,B${s(0)})`, n('B' + s(3)) > 0 ? 0 : n('B' + s(0)));
+    for (let i = 0; i <= 16; i++) w.setF('D' + s(i), `B${s(i)}+C${s(i)}`, n('B' + s(i)) + n('C' + s(i)));
+    const R0 = L.rate, R1 = L.rate + 1, mh = c => n(c + s(0)), rec = c => n(c + s(2)) + n(c + s(3)) + n(c + s(4)) + n(c + s(5)), rate = (k, h) => h ? k * 200000 / h : 0;
+    w.setF('B' + R0, `IF(B${s(0)}=0,0,(B${s(3)})*200000/B${s(0)})`, rate(n('B' + s(3)), mh('B'))); w.setF('C' + R0, `IF(D${s(0)}=0,0,(D${s(3)})*200000/D${s(0)})`, rate(n('D' + s(3)), mh('D')));
+    w.setF('B' + R1, `IF(B${s(0)}=0,0,(B${s(2)}+B${s(3)}+B${s(4)}+B${s(5)})*200000/B${s(0)})`, rate(rec('B'), mh('B'))); w.setF('C' + R1, `IF(D${s(0)}=0,0,(D${s(2)}+D${s(3)}+D${s(4)}+D${s(5)})*200000/D${s(0)})`, rate(rec('D'), mh('D')));
     const sec = secRows(w), a = sec.appr;
     w.setF('B' + (a + 1), 'B8', String(w.get('B8')?.value || ''));
     for (let r = a + 1; r <= a + 3; r++) w.setF('F' + r, '$F$8', toSerial(cutoff) + 2);
@@ -356,6 +452,6 @@
     return new Blob([...parts, ...central, new Uint8Array(e.buffer)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   }
 
-  const api = { read, build, nextNo, addDays, LISTS };
+  const api = { read, build, nextNo, addDays, LISTS, dmy };
   if (typeof module !== 'undefined') module.exports = api; else root.HseReport = api;
 })(this);

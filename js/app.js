@@ -1505,7 +1505,8 @@
         <div class="meta">${t('Cut-off {d}', { d: fmt(r.cutoff) })}${r.summary?.manhours_to_date != null ? ' · ' + t('{n} man-hours to date', { n: Math.round(r.summary.manhours_to_date).toLocaleString('en-US') }) : ''}${r.summary?.lti_to_date != null ? ' · LTI ' + r.summary.lti_to_date : ''}</div></div><span class="chev">›</span></div>`).join('')
         : `<div class="empty">${t('No HSE report issued yet.')}</div>`}</div>`, { back: true });
     $$('main [data-hse]').forEach(b => b.onclick = () => { const r = list.find(x => String(x.id) === b.dataset.hse);
-      fileSheet({ title: r.report_no, sub: t('Cut-off {d}', { d: fmt(r.cutoff).replace(/[⁦⁩]/g, '') }), bucket: 'reports', path: r.file_path, name: r.file_name || r.report_no + '.xlsx', by: r.issued_by,
+      fileSheet({ title: r.report_no, sub: t('Cut-off {d}', { d: fmt(r.cutoff).replace(/[⁦⁩]/g, '') }), bucket: 'reports', path: r.summary?.pdf_path || r.file_path, name: r.summary?.pdf_name || r.file_name || r.report_no + '.xlsx', by: r.issued_by,
+        extra: r.summary?.pdf_path ? { label: t('Download the Excel'), run: () => openFile('reports', r.file_path, r.file_name || r.report_no + '.xlsx') } : null,
         what: t('this HSE report'), note: r === list[0] ? t('The previous report becomes the base for next week again. To correct it, delete it and issue the right file.') : '',
         remove: () => api.delHse(r), after: () => quiet(renderMakeReports) }); });
     if ($('#hif')) $('#hif').onchange = async e => {
@@ -1630,7 +1631,12 @@
 
   // ============================================================ 2.12.0 – DAILY SITE REPORT (DSR) ===================================
   const DSR = { day: null };
-  const dsrNo = (list, day) => { const same = list.find(r => r.day === day); if (same) return same.report_no; const n = list.filter(r => r.day < day).length + 1; return `${S.project.code}-DSR-${String(n).padStart(3, '0')}`; };
+  // 2.12.1: numbered by date – DSR-001 = the first day of the period (P241: 10-Oct-2026), so back-dated reports take their own number
+  const dsrStart = () => S.project.info?.dsr_start || '2026-10-10';
+  const dsrNo = (list, day) => { const same = list.find(r => r.day === day); if (same) return same.report_no; const n = Math.round((Date.parse(day) - Date.parse(dsrStart())) / 864e5) + 1; return `${S.project.code}-DSR-${String(Math.max(1, n)).padStart(3, '0')}`; };
+  const dsrFile = r => `${r.report_no} - ${DashFmt(r.day)}${r.status === 'signed' && r.consultant?.scan_path ? ' (signed)' : ''}.pdf`;
+  const consName = () => (S.project.info?.contacts || []).find(c => /consult/i.test(c.company || ''))?.name || '';
+  const phoneSign = () => S.project.info?.dsr_consultant_sign === 'phone';
   async function dsrModel(day) {
     const pid = S.project.id;
     S.res = S.res || await api.resources(pid);
@@ -1659,11 +1665,11 @@
     const wx = M.weather;
     const statusBadge = r => r.status === 'signed' ? `<span class="badge ok">${t('Signed by both')}</span>` : `<span class="badge warn">${t('Awaiting consultant')}</span>`;
     shell('Daily site report', `
-      <div class="two" style="margin-bottom:10px"><input class="input" type="date" id="dsd" value="${DSR.day}" max="${today()}"><div class="small muted" style="align-self:center"><b dir="ltr">${esc(no)}</b>${issued ? ' · ' + statusBadge(issued) : ''}</div></div>
+      <div class="two" style="margin-bottom:10px"><input class="input" type="date" id="dsd" value="${DSR.day}" min="${dsrStart()}" max="${today()}"><div class="small muted" style="align-self:center"><b dir="ltr">${esc(no)}</b>${issued ? ' · ' + statusBadge(issued) : ''}</div></div>
       ${issued ? `<div class="card flat"><div class="kvrow"><span>${t('Issued')}</span><b>${fmt(issued.day)} · ${esc(issued.contractor?.name || '')}</b></div>
         <div class="kvrow"><span>${t('Consultant')}</span><b>${issued.consultant?.name ? esc(issued.consultant.name) + ' · ' + fmt(String(issued.consultant.at).slice(0, 10)) : t('Not signed yet')}</b></div>
-        <div class="two" style="margin-top:10px"><button class="btn ghost" id="dso">${I.doc} ${t('Open PDF')}</button>${ed && issued.status !== 'signed' ? `<button class="btn" id="dsc">${t('Consultant signs')}</button>` : `<span></span>`}</div>
-        ${ed && issued.status !== 'signed' ? `<label class="drop" for="dsu" style="margin-top:10px">${I.upload}<div><b>${t('Or upload the copy signed on paper')}</b></div><div class="small muted">${t('PDF or photo of the signed report')}</div></label><input type="file" id="dsu" accept="application/pdf,image/*" class="hidden">` : ''}
+        <div class="two" style="margin-top:10px"><button class="btn ghost" id="dso">${I.doc} ${t('Open PDF')}</button>${ed && issued.status !== 'signed' && phoneSign() ? `<button class="btn" id="dsc">${t('Consultant signs')}</button>` : `<span></span>`}</div>
+        ${ed && issued.status !== 'signed' ? `<label class="drop" for="dsu" style="margin-top:10px">${I.upload}<div><b>${t(phoneSign() ? 'Or upload the copy signed on paper' : 'Upload the copy signed by the consultant')}</b></div><div class="small muted">${t('PDF or photo of the signed report')}</div></label><input type="file" id="dsu" accept="application/pdf,image/*" class="hidden">` : ''}
         ${issued.consultant?.scan_path ? `<button class="btn ghost block" id="dss" style="margin-top:8px">${t('Open the signed paper copy')}</button>` : ''}</div>` : ''}
       <div class="card"><div class="ov-h">${t('Ready to issue?')}</div>
         ${ok(!!wx, wx ? `${t('Weather')}: ${wx.tmax}° / ${wx.tmin}°C · ${t('wind {w} km/h', { w: wx.wind })}${wx.rain ? ' · ' + t('rain {r} mm', { r: wx.rain }) : ''}${wx.desc ? ' · ' + t(wx.desc) : ''}` : t('Weather not available – check the connection'))}
@@ -1683,7 +1689,7 @@
         <div class="field"><label>${t('Remarks / consultant instructions / delays')}</label><textarea class="input" id="dsrr" rows="3" ${ed ? '' : 'disabled'}>${esc(DSR.rem)}</textarea></div>
         <div class="field" style="margin-bottom:0"><label>${t('Plan for tomorrow')}</label><textarea class="input" id="dsrp" rows="2" ${ed ? '' : 'disabled'}>${esc(DSR.plan)}</textarea></div></div>
       ${ed ? `<button class="btn block" id="dsi" ${M.manpower.length || M.isFri ? '' : 'disabled'}>${issued ? t('Re-issue {n} (replaces the issued copy)', { n: esc(no) }) : t('Sign and issue {n}', { n: esc(no) })}</button>
-        <p class="small muted" id="dsst">${t('One tap: the app makes the PDF with your signature. The consultant then signs on this phone, or you upload the copy he signed.')}</p>` : ''}
+        <p class="small muted" id="dsst">${t('One tap: the app makes the PDF with your signature. Print it for the consultant to sign, then upload the signed copy here.')}</p>` : ''}
       <div class="section-h"><h2>${t('Issued daily reports')}</h2><span class="muted small">${list.length}</span></div>
       <div class="list">${list.length ? list.slice(0, 60).map(r => `<div class="item" data-ds="${r.day}" style="cursor:pointer"><div class="main"><div class="nm"><span dir="ltr">${esc(r.report_no)}</span> · ${fmt(r.day)}</div><div class="meta">${statusBadge(r)}</div></div><span class="chev">›</span></div>`).join('') : `<div class="empty">${t('No daily report issued yet.')}</div>`}</div>`, { back: true });
     $('#dsd').onchange = e => { DSR.day = e.target.value; quiet(renderDsr); };
@@ -1706,8 +1712,8 @@
     });
     if ($('#dwa')) $('#dwa').onclick = () => workForm(null);
     $$('[data-w]').forEach(x => x.onclick = () => ed && workForm(M.work.find(w => String(w.id) === x.dataset.w)));
-    if ($('#dso')) $('#dso').onclick = () => openFile('reports', issued.file_path, `${issued.report_no} ${issued.day}.pdf`);
-    if ($('#dss')) $('#dss').onclick = () => openFile('reports', issued.consultant.scan_path, `${issued.report_no} signed.${issued.consultant.scan_path.split('.').pop()}`);
+    if ($('#dso')) $('#dso').onclick = () => openFile('reports', issued.file_path, dsrFile({ ...issued, status: 'issued' }));
+    if ($('#dss')) $('#dss').onclick = () => openFile('reports', issued.consultant.scan_path, `${issued.report_no} - ${DashFmt(issued.day)} (signed).${issued.consultant.scan_path.split('.').pop()}`);
     if ($('#dsi')) $('#dsi').onclick = async () => {
       const prevSig = (() => { try { return JSON.parse(localStorage.getItem('pmcs-sig:' + S.me.id) || 'null'); } catch { return null; } })();
       let sig = prevSig && confirm(t('Use your saved signature ({n})? Cancel to sign again.', { n: prevSig.name })) ? { ...prevSig, at: new Date().toISOString() } : null;
@@ -1727,7 +1733,7 @@
     };
     if ($('#dsc')) $('#dsc').onclick = async () => {
       const cons = (S.project.info?.contacts || []).find(c => /consult/i.test(c.company || ''));
-      const sig = await signPad(t('Consultant signature'), issued.consultant?.name || cons?.name || '', t('{c} – reviewed and agreed.', { c: S.project.info?.consultant || S.project.consultant || '' })); if (!sig) return;
+      const sig = await signPad(t('Consultant signature'), issued.consultant?.name || consName() || cons?.name || '', t('{c} – reviewed and agreed.', { c: S.project.info?.consultant || S.project.consultant || '' })); if (!sig) return;
       toast(t('Making the PDF…'));
       try { const consultant = { ...sig, title: 'Consultant' };
         const blob = await dsrPdf(issued.content, issued.contractor, consultant);
@@ -1736,7 +1742,7 @@
         toast(t('Signed by both parties')); quiet(renderDsr); } catch (err) { toast(err.message, true); }
     };
     if ($('#dsu')) $('#dsu').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-      const nm = prompt(t('Consultant’s name on the signed copy:'), (S.project.info?.contacts || []).find(c => /consult/i.test(c.company || ''))?.name || ''); if (nm === null) return;
+      const nm = prompt(t('Consultant’s name on the signed copy:'), consName()); if (nm === null) return;
       try { const path = await api.putDailyPdf(S.project.id, issued.day, f, 'paper');
         await api.updateDaily(issued.id, { consultant: { name: nm, at: new Date().toISOString(), scan_path: path, title: 'Consultant' }, status: 'signed' }); toast(t('Signed copy saved')); quiet(renderDsr); }
       catch (err) { toast(err.message, true); } };
@@ -1779,21 +1785,28 @@
       `<div class="b sg"><h3>Signatures</h3><table class="sig"><tr><th>For the Contractor</th><th>For the Consultant</th></tr><tr>
         <td>${contractor?.sig ? `<img src="${contractor.sig}">` : '<div class="sl"></div>'}<div>Name: <b>${e(contractor?.name || '')}</b></div><div>Date: ${contractor?.at ? e(DashFmt(String(contractor.at).slice(0, 10))) : ''}</div></td>
         <td>${consultant?.sig ? `<img src="${consultant.sig}">` : '<div class="sl"></div>'}<div>Name: <b>${e(consultant?.name || '')}</b></div><div>Date: ${consultant?.at ? e(DashFmt(String(consultant.at).slice(0, 10))) : ''}</div></td></tr></table></div>`];
-    const host = document.createElement('div'); host.style.cssText = 'position:fixed;left:-10000px;top:0;width:794px';
-    host.innerHTML = `<style>.dsr{width:794px;height:1123px;background:#fff;color:#1d2327;font:11px/1.35 Cairo,Arial,sans-serif;padding:34px 40px 30px;box-sizing:border-box;position:relative;overflow:hidden}
+    return pagedPdf(blocks, css0 => css0, { title: 'DAILY SITE REPORT', sub: `${e(c.project.code)} – ${e(c.project.name)} · ${e(c.no)} · ${e(DashFmt(d))}`, foot: `Issued from MABANI PMCS · Prepared by ${e(c.prepared)}`, logo });
+  }
+  // A4 pages: blocks never split (a block bigger than a page gets its own page); { page: true } starts a new page
+  const PDF_CSS = `.dsr{width:794px;height:1123px;background:#fff;color:#1d2327;font:11px/1.35 Cairo,Arial,sans-serif;padding:34px 40px 30px;box-sizing:border-box;position:relative;overflow:hidden}
       .dsr .hd{display:flex;align-items:center;justify-content:space-between;border-bottom:3px solid #90B6BD;padding-bottom:8px;margin-bottom:10px}.dsr .hd img{height:38px}.dsr .hd h1{font-size:17px;margin:0;color:#3C4D57;text-align:right}.dsr .hd small{display:block;font-size:10px;color:#868A8B;font-weight:400}
       .dsr .bd{height:960px;overflow:hidden}.dsr .ft{position:absolute;left:40px;right:40px;bottom:22px;display:flex;justify-content:space-between;font-size:9px;color:#868A8B;border-top:1px solid #E1EDEF;padding-top:4px}
       .dsr h3{font-size:12px;color:#fff;background:#3C4D57;margin:10px 0 4px;padding:3px 8px}.dsr table{width:100%;border-collapse:collapse}.dsr th,.dsr td{border:1px solid #c9d3d6;padding:3px 6px;text-align:left;vertical-align:top}
       .dsr th{background:#E1EDEF;font-weight:700}.dsr td.n{text-align:right}.dsr tr.t td{font-weight:700;background:#FAF8F0}.dsr table.kv{table-layout:fixed}.dsr table.kv th{width:16%}.dsr table.kv td{width:34%}.dsr .note{font-size:9.5px;color:#868A8B;margin-top:3px}.dsr p{margin:4px 0}.dsr ul{margin:4px 0 4px 18px;padding:0}
       .dsr .ph{display:flex;gap:10px;margin-bottom:6px}.dsr figure{margin:0;flex:1;border:1px solid #c9d3d6;padding:4px}.dsr figure img,.dsr .noimg{width:100%;height:250px;object-fit:cover;display:block;background:#eee}.dsr figcaption{font-size:9.5px;margin-top:3px}
-      .dsr table.sig td{height:110px;width:50%}.dsr table.sig img{height:60px;display:block;margin-bottom:4px}.dsr .sl{height:60px}</style>`;
+      .dsr table.sig td{height:110px;width:50%}.dsr table.sig img{height:60px;display:block;margin-bottom:4px}.dsr .sl{height:60px}`;
+  async function pagedPdf(blocks, _css, o) {
+    await loadScriptOnce(LIBS.h2c[0], () => window.html2canvas, LIBS.h2c[1]); await loadScriptOnce(LIBS.pdf[0], () => window.jspdf, LIBS.pdf[1]);
+    const host = document.createElement('div'); host.style.cssText = 'position:fixed;left:-10000px;top:0;width:794px';
+    host.innerHTML = `<style>${PDF_CSS}${o.css || ''}</style>`;
     document.body.appendChild(host);
     const pages = []; let body;
     const newPage = () => { const pg = document.createElement('div'); pg.className = 'dsr';
-      pg.innerHTML = `<div class="hd">${logo ? `<img src="${logo}">` : '<b>MABANI</b>'}<h1>DAILY SITE REPORT<small>${e(c.project.code)} – ${e(c.project.name)} · ${e(c.no)} · ${e(DashFmt(d))}</small></h1></div><div class="bd"></div><div class="ft"><span>Issued from MABANI PMCS · Prepared by ${e(c.prepared)}</span><span class="pn"></span></div>`;
+      pg.innerHTML = `<div class="hd">${o.logo ? `<img src="${o.logo}">` : '<b>MABANI</b>'}<h1>${o.title}<small>${o.sub}</small></h1></div><div class="bd"></div><div class="ft"><span>${o.foot}</span><span class="pn"></span></div>`;
       host.appendChild(pg); pages.push(pg); body = pg.querySelector('.bd'); };
     newPage();
-    for (const html of blocks) { const tmp = document.createElement('div'); tmp.innerHTML = html; const b = tmp.firstElementChild; body.appendChild(b);
+    for (const blk of blocks) { if (blk && blk.page) { if (body.children.length) newPage(); continue; }
+      const tmp = document.createElement('div'); tmp.innerHTML = blk; const b = tmp.firstElementChild; body.appendChild(b);
       if (body.scrollHeight > body.clientHeight + 1 && body.children.length > 1) { body.removeChild(b); newPage(); body.appendChild(b); } }
     pages.forEach((pg, i) => { pg.querySelector('.pn').textContent = `Page ${i + 1} of ${pages.length}`; });
     try { await Promise.all([...host.querySelectorAll('img')].map(im => im.decode().catch(() => {})));
@@ -1802,6 +1815,34 @@
         if (i) doc.addPage(); doc.addImage(cv.toDataURL('image/jpeg', 0.88), 'JPEG', 0, 0, 210, 297); }
       return doc.output('blob');
     } finally { host.remove(); }
+  }
+  // weekly HSE report as PDF – same content as the workbook (model read back from it)
+  async function hsePdf(r) {
+    const m = r.model, e = s => esc(s ?? ''), n = v => v === '' || v == null ? '' : Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 });
+    const logo = await window.DashPage.rasterize('img/logo-dark.svg', 400).catch(() => '');
+    const tbl = (head, rows, w, cls = '') => `<table class="${cls}"><tr>${head.map((h, i) => `<th style="${w?.[i] ? 'width:' + w[i] : ''}">${e(h)}</th>`).join('')}</tr>${rows.join('')}</table>`;
+    const sec = (title, body) => `<div class="b"><h3>${e(title)}</h3>${body}</div>`;
+    const td = (v, num) => `<td${num ? ' class="n"' : ''}>${num ? n(v) : e(v)}</td>`;
+    const photos = []; for (const p of r.photos || []) { const bl = new Blob([p.bytes], { type: 'image/jpeg' }); photos.push({ ...p, src: await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(bl); }) }); }
+    // manpower split so a long table can run over two pages
+    const mpRows = m.manpower.map(x => `<tr>${td(x.cat)}${td(x.staff, 1)}${td(x.labour, 1)}${td(x.total, 1)}${td(x.hours, 1)}${td(x.days, 1)}${td(x.mh, 1)}${td(x.remarks)}</tr>`);
+    const mpHead = ['Company / Category', 'Staff', 'Labour', 'Total', 'Hours/Day', 'Days Worked', 'Labour Man-Hours (Week)', 'Remarks'], mpW = ['27%', '7%', '7%', '7%', '8%', '8%', '12%', '24%'];
+    const blocks = [
+      sec('1. Project information', `<table class="kv">${m.info.map(([a, b]) => `<tr><th>${e(a[0])}</th><td>${e(a[1])}</td><th>${e(b[0])}</th><td>${e(b[1])}</td></tr>`).join('')}</table>`),
+      sec('2. Manpower & man-hours', tbl(mpHead, [...mpRows, `<tr class="t"><td>TOTAL</td>${td(m.mpTotal.staff, 1)}${td(m.mpTotal.labour, 1)}${td(m.mpTotal.total, 1)}<td></td><td></td>${td(m.mpTotal.mh, 1)}<td></td></tr>`], mpW, 'sm')),
+      sec('3. HSE statistics', tbl(['Indicator', 'This Week', 'Previous Cumulative', 'Project To Date', 'Notes'], m.stats.map(x => `<tr>${td(x.label)}${td(x.week, 1)}${td(x.prev, 1)}${td(x.todate, 1)}${td(x.notes)}</tr>`), ['40%', '13%', '15%', '13%', '19%'], 'sm')),
+      sec('4. Performance rates (per 200,000 man-hours)', tbl(['Rate', 'This Week', 'Project To Date', 'Formula'], m.rates.map(x => `<tr>${td(x.label)}<td class="n">${x.week.toFixed(2)}</td><td class="n">${x.todate.toFixed(2)}</td>${td(x.formula)}</tr>`), ['36%', '14%', '14%', '36%'], 'sm')),
+      sec('5. Plant & equipment on site', tbl(['Equipment', 'Qty', '3rd-Party Cert. Valid', 'Operator Licensed', 'Daily Checklist Done', 'Remarks'], m.equipment.map(x => `<tr>${td(x.name)}${td(x.qty, 1)}${td(x.cert)}${td(x.lic)}${td(x.check)}${td(x.remarks)}</tr>`), ['26%', '7%', '12%', '12%', '12%', '31%'], 'sm')),
+      sec('6. Safety signs & safety equipment on site', tbl(['Item', 'Available', 'Condition', 'Remarks'], m.signs.map(x => `<tr>${td(x.item)}${td(x.avail)}${td(x.cond)}${td(x.remarks)}</tr>`), ['40%', '11%', '13%', '36%'], 'sm')),
+      sec('7. Main site activities & key risks this week', tbl(['Activity', 'Location', 'Key Hazards', 'Control Measures'], m.risks.map(x => `<tr>${td(x.act)}${td(x.loc)}${td(x.haz)}${td(x.ctrl)}</tr>`), ['22%', '14%', '30%', '34%'], 'sm')),
+      sec('8. HSE plan for next week', `<ol class="pl">${m.plan.map(x => `<li>${e(x.replace(/^\s*\d+[.)]\s*/, ''))}</li>`).join('')}</ol>`),
+      sec('9. Approvals', tbl(['Role', 'Name', 'Signature', 'Date'], m.approvals.map(x => `<tr class="sg">${td(x.role)}${td(x.name)}<td></td>${td(x.date)}</tr>`), ['30%', '28%', '24%', '18%'])),
+      { page: true }, sec('Incident / accident log', tbl(m.heads.incidents, m.incidents.map(rw => `<tr>${rw.map(v => td(v)).join('')}</tr>`), null, 'xs')),
+      sec('Safety observations – unsafe acts & conditions', m.observations.length ? tbl(m.heads.observations, m.observations.map(rw => `<tr>${rw.map(v => td(v)).join('')}</tr>`), null, 'xs') : '<p>No observations recorded.</p>'),
+      sec('Inspections, toolbox talks & training', m.activities.length ? tbl(m.heads.activities, m.activities.map(rw => `<tr>${rw.map(v => td(v)).join('')}</tr>`), null, 'xs') : '<p>None recorded.</p>'),
+      ...(photos.length ? [{ page: true }, `<div class="b"><h3>${e(m.photoTitle || 'Site photos')}</h3></div>`, ...Array.from({ length: Math.ceil(photos.length / 2) }, (_, i) => `<div class="b ph">${photos.slice(i * 2, i * 2 + 2).map((p, k) => `<figure><div class="pt">PHOTO ${i * 2 + k + 1}</div><img src="${p.src}"><figcaption><b>Description:</b> ${e(p.description)}<br><b>Location:</b> ${e(p.location)}<br><b>Date:</b> ${e(HseReport.dmy(p.date))}</figcaption></figure>`).join('')}</div>`)] : [])];
+    return pagedPdf(blocks, null, { logo, title: 'WEEKLY HSE REPORT', sub: `${e(S.project.code)} – ${e(S.project.name)} · ${e(r.report_no)} · Week ${r.week} · Cut-off ${e(HseReport.dmy(m.cutoff))}`, foot: 'Issued from MABANI PMCS · Same content as the Excel workbook kept with the report',
+      css: '.dsr table.sm{font-size:10px}.dsr table.xs{font-size:8.5px}.dsr table.xs th,.dsr table.xs td{padding:2px 3px}.dsr tr.sg td{height:34px}.dsr ol.pl{margin:4px 0 4px 20px;padding:0}.dsr ol.pl li{margin:2px 0}.dsr .pt{font-weight:700;font-size:10px;margin-bottom:3px}.dsr figure img{height:230px}' });
   }
   const DashFmt = iso => { const [y, m, dd] = String(iso).slice(0, 10).split('-'); return `${dd}-${MON[+m - 1]}-${y}`; };
 
@@ -1844,6 +1885,12 @@
       MP = { missing, m, sb, siteDays, rows: rows.length,
         fill: { siteDays, subs, mabani: { label: 'Main Contractor – Labour (own crew)', labour: m.labour, days: m.days, manDays: m.manDays, remarks: m.days ? (m.lo === m.hi ? `${m.lo} on site` : `${m.lo}–${m.hi} on site`) : 'No own labour this week' },
                 sub: { label: 'Subcontractors' + (tl ? ' – ' + tl : ''), labour: sb.labour, days: sb.days, manDays: sb.manDays, remarks: sb.days ? `${sb.manDays} man-days` : 'No subcontractor labour this week' } } };
+      // 2.12.1: the HSE manpower table = the staff row + every trade of the app's Daily list (new trades appear automatically)
+      const tradeCodes = [...S.res.filter(r => r.kind === 'labour').map(r => r.code), ...new Set(rows.map(r => r.resource_code).filter(c => !S.res.some(x => x.code === c)))];
+      MP.trades = tradeCodes.map(c => { const by = {}, bm = {}, bs = {}; rows.forEach(r => { if (r.resource_code !== c) return; const t = (r.mabani || 0) + (r.subcontractor || 0); if (!t) return; by[r.day] = (by[r.day] || 0) + t; bm[r.day] = (bm[r.day] || 0) + (r.mabani || 0); bs[r.day] = (bs[r.day] || 0) + (r.subcontractor || 0); });
+        const d = Object.keys(by).length, md = Object.values(by).reduce((a, b) => a + b, 0), mm = Object.values(bm).reduce((a, b) => a + b, 0), ms = Object.values(bs).reduce((a, b) => a + b, 0);
+        return { code: c, label: tn(c), labour: d ? Math.round(md / d) : 0, days: d, manDays: md, hours: 8, remarks: d ? `Mabani ${Math.round(mm / d)} · Sub ${Math.round(ms / d)} (avg/day)` : '' }; });
+      MP.fill.rows = [{ label: prev.staff?.label || 'Main Contractor – Supervision / Staff', staff: prev.staff?.staff ?? 0, hours: prev.staff?.hours || 8, days: siteDays, manDays: 0, remarks: '' }, ...MP.trades];
     }
     // sections 5–8 and names: last week's, reviewed here; plant & equipment also takes this week's Daily › Equipment
     let EN = null;
@@ -1853,12 +1900,15 @@
         const eqd = await api.dailyEquipRange(S.project.id, from, H.cutoff).catch(() => []), by = {}, days = {};
         eqd.forEach(r => { if (+r.qty > 0) { by[r.resource_code] = (by[r.resource_code] || 0) + +r.qty; (days[r.resource_code] = days[r.resource_code] || new Set()).add(r.day); } });
         const nm = c => (S.res.find(x => x.code === c) || {}).name || String(c).replace(/^X:/, '');
-        P.equipment = P.equipment || [];
-        Object.keys(by).forEach(c => { const n = nm(c), q = Math.round(by[c] / days[c].size), low = n.toLowerCase();
-          const hit = P.equipment.find(x => x.name.toLowerCase().includes(low) || low.includes(x.name.toLowerCase()));
-          if (hit) hit.qty = q; else P.equipment.push({ name: n, qty: q, cert: '', lic: '', check: '', remarks: '' }); });
+        // 2.12.1: equipment rows = the app's equipment list + every "not in the list" item added in Daily up to the cut-off
+        const allEq = await api.dailyEquipRange(S.project.id, '2000-01-01', H.cutoff).catch(() => []);
+        const codes = [...S.res.filter(r => r.kind === 'equipment').map(r => r.code), ...new Set(allEq.map(r => r.resource_code).filter(c => c.startsWith('X:')))];
+        const old = P.equipment || [];
+        P.equipment = codes.map(c => { const n = nm(c), o = old.find(x => x.name.trim().toLowerCase() === n.toLowerCase()) || {};
+          return { name: n, qty: by[c] ? Math.round(by[c] / days[c].size) : 0, cert: o.cert || '', lic: o.lic || '', check: o.check || '', remarks: o.remarks || '' }; });
         P.plan = (P.plan || []).map(text => ({ text }));
-        H.sec = P; H.names = { ...(prev.names || {}) }; H.secFor = prev.report_no + H.cutoff;
+        const cons = (S.project.info?.contacts || []).find(c => /consult/i.test(c.company || ''))?.name;
+        H.sec = P; H.names = { ...(prev.names || {}), ...(cons ? { consultant: cons } : {}) }; H.secFor = prev.report_no + H.cutoff;
       }
       EN = await hseWeekEntries(H.cutoff);
     }
@@ -1882,9 +1932,9 @@
       </div>
       ${prev ? `<div class="card"><div class="ov-h">2 · ${t('Manpower (from Daily)')}</div>
         ${MP.missing.length ? `<div class="warnline">${t('Enter manpower for these days in Daily first (save a day with zeros if the site was closed):')}<br><b dir="ltr">${MP.missing.map(d => fmt(d)).join(' · ')}</b></div><button class="btn ghost block" style="margin-top:10px" onclick="location.hash='#/daily'">${t('Go to Daily')}</button>`
-        : `<div class="kvrow"><span>${t('Mabani labour')}</span><b dir="ltr">${t('avg {a}/day', { a: MP.m.labour })} · ${MP.m.days} ${t('days')} · ${MP.m.manDays} ${t('man-days')}</b></div>
-           ${(MP.fill.subs || []).map(x => `<div class="kvrow"><span>${esc(x.label)}</span><b dir="ltr">${t('avg {a}/day', { a: x.labour })} · ${x.days} ${t('days')} · ${x.manDays} ${t('man-days')}</b></div>`).join('')}
-           <p class="small muted" style="margin-bottom:0">${t('To change these figures, correct the day in Daily so the app and the report match. Staff row is kept from last week.')}</p>`}
+        : `<div class="kvrow"><span>${t('Mabani / Subcontractor')}</span><b dir="ltr">${t('avg {a}/day', { a: MP.m.labour })} / ${t('avg {a}/day', { a: MP.sb.labour })} · ${MP.siteDays} ${t('days')}</b></div>
+           ${MP.trades.filter(x => x.days).map(x => `<div class="kvrow"><span>${esc(x.label)}</span><b dir="ltr">${t('avg {a}/day', { a: x.labour })} · ${x.days} ${t('days')} · ${x.manDays} ${t('man-days')}</b></div>`).join('')}
+           <p class="small muted" style="margin-bottom:0">${t('The report lists all {n} trades of Daily (zero where nobody worked) plus the staff row from last week. To change a figure, correct the day in Daily.', { n: MP.trades.length })}</p>`}
       </div>
       <div class="card"><div class="ov-h">3 · ${t('HSE log this week')}</div>
         <div class="kv">${kvi('Incidents', String(EN.incidents.length))}${kvi('Observations', String(EN.observations.filter(o => o.day >= HseReport.addDays(H.cutoff, -6)).length))}${kvi('Toolbox talks', String(EN.activities.filter(a => a.type === 'Toolbox Talk').length))}${kvi('Inspections', String(EN.activities.filter(a => a.type === 'Inspection').length))}${kvi('Inducted', String(EN.activities.filter(a => a.type === 'Induction').reduce((s, a) => s + (+a.attendees || 0), 0)))}</div>
@@ -1893,14 +1943,15 @@
         ${!EN.activities.some(a => a.type === 'Toolbox Talk') ? `<div class="warnline">${t('No toolbox talk recorded this week.')}</div>` : ''}
         <button class="btn ghost block" style="margin-top:10px" onclick="location.hash='#/hselog'">${t('Open the HSE log')}</button></div>
       <details class="card hsed" ${H.open?.equipment ? 'open' : ''} data-op="equipment"><summary class="ov-h">4 · ${t('Plant & equipment on site')} <span class="muted small">${t('{n} rows', { n: (H.sec?.equipment || []).length })}</span></summary>
-        ${rows('equipment', (x, i) => `${txt('equipment', i, 'name', x.name, 'Equipment')}<div class="hse-g4">${txt('equipment', i, 'qty', x.qty, 'Qty')}${sel('equipment', i, 'cert', x.cert, YN)}${sel('equipment', i, 'lic', x.lic, YN)}${sel('equipment', i, 'check', x.check, YN)}</div>
-          <div class="small muted">${t('Qty · 3rd-party cert. valid · operator licensed · daily checklist done')}</div>${txt('equipment', i, 'remarks', x.remarks, 'Remarks', true)}`, 12)}</details>
+        <p class="small muted" style="margin-top:0">${t('Same list as Daily › Equipment (new items added there appear here). Qty = average per day used this week, from Daily.')}</p>
+        ${(H.sec?.equipment || []).map((x, i) => `<div class="hse-ed"><div class="hse-ef"><div class="kvrow" style="padding:0"><b>${esc(x.name)}</b><span dir="ltr">${t('Qty')} ${x.qty || 0}</span></div><div class="hse-g4" style="grid-template-columns:1fr 1fr 1fr">${sel('equipment', i, 'cert', x.cert, YN)}${sel('equipment', i, 'lic', x.lic, YN)}${sel('equipment', i, 'check', x.check, YN)}</div>
+          <div class="small muted">${t('3rd-party cert. valid · operator licensed · daily checklist done')}</div>${txt('equipment', i, 'remarks', x.remarks, 'Remarks', true)}</div></div>`).join('')}</details>
       <details class="card hsed" ${H.open?.signs ? 'open' : ''} data-op="signs"><summary class="ov-h">5 · ${t('Safety signs & safety equipment')} <span class="muted small">${t('{n} rows', { n: (H.sec?.signs || []).length })}</span></summary>
-        ${rows('signs', (x, i) => `${txt('signs', i, 'item', x.item, 'Item')}<div class="two">${sel('signs', i, 'avail', x.avail, YN)}${sel('signs', i, 'cond', x.cond, CO)}</div>${txt('signs', i, 'remarks', x.remarks, 'Remarks')}`, 10)}</details>
+        ${rows('signs', (x, i) => `${txt('signs', i, 'item', x.item, 'Item')}<div class="two">${sel('signs', i, 'avail', x.avail, YN)}${sel('signs', i, 'cond', x.cond, CO)}</div>${txt('signs', i, 'remarks', x.remarks, 'Remarks')}`, 30)}</details>
       <details class="card hsed" ${H.open?.risks ? 'open' : ''} data-op="risks"><summary class="ov-h">6 · ${t('Main site activities & key risks')} <span class="muted small">${t('{n} rows', { n: (H.sec?.risks || []).length })}</span></summary>
-        ${rows('risks', (x, i) => `${txt('risks', i, 'act', x.act, 'Activity')}${txt('risks', i, 'loc', x.loc, 'Location')}${txt('risks', i, 'haz', x.haz, 'Key hazards', true)}${txt('risks', i, 'ctrl', x.ctrl, 'Control measures', true)}`, 7)}</details>
+        ${rows('risks', (x, i) => `${txt('risks', i, 'act', x.act, 'Activity')}${txt('risks', i, 'loc', x.loc, 'Location')}${txt('risks', i, 'haz', x.haz, 'Key hazards', true)}${txt('risks', i, 'ctrl', x.ctrl, 'Control measures', true)}`, 30)}</details>
       <details class="card hsed" ${H.open?.plan ? 'open' : ''} data-op="plan"><summary class="ov-h">7 · ${t('HSE plan for next week')} <span class="muted small">${t('{n} rows', { n: (H.sec?.plan || []).length })}</span></summary>
-        ${rows('plan', (x, i) => txt('plan', i, 'text', x.text, 'Plan item', true), 8)}</details>
+        ${rows('plan', (x, i) => txt('plan', i, 'text', x.text, 'Plan item', true), 30)}</details>
       <div class="card"><div class="ov-h">8 · ${t('Names')}</div>
         <div class="field"><label>${t('Prepared by (HSE officer)')}</label><input class="input" data-nm="prepared" value="${esc(H.names?.prepared || '')}"></div>
         <div class="field"><label>${t('Approved by (Project Manager)')}</label><input class="input" data-nm="approved" value="${esc(H.names?.approved || '')}"></div>
@@ -1913,8 +1964,8 @@
           return `<div class="hse-row"><b>${t('Photo')} ${i + 1}</b><input class="input sm" data-d="${id}" placeholder="${t('Description')}" value="${esc(d.d ?? p.caption ?? '')}"><input class="input sm" data-l="${id}" placeholder="${t('Location')}" value="${esc(d.l ?? areaName(p.area))}"></div>`; }).join('')}
       </div>
       <button class="btn block" id="hgo" ${prev && MP && !MP.missing.length ? '' : 'disabled'}>${prev ? t('Issue {n}', { n: esc(nextNo) }) : t('Issue')}</button>
-      <button class="btn ghost block" id="hdl" style="margin-top:8px" ${prev && MP && !MP.missing.length ? '' : 'disabled'}>${t('Download the Excel only (not issued)')}</button>
-      <p class="small muted" id="hst">${t('Issuing saves the completed Excel report as the official copy (Create reports) and makes it the base for next week. Everyone can download it.')}</p>`, { back: true });
+      <div class="two" style="margin-top:8px"><button class="btn ghost" id="hdl" ${prev && MP && !MP.missing.length ? '' : 'disabled'}>${t('Preview PDF (not issued)')}</button><button class="btn ghost" id="hdx" ${prev && MP && !MP.missing.length ? '' : 'disabled'}>${t('Excel (not issued)')}</button></div>
+      <p class="small muted" id="hst">${t('Issuing saves the report as PDF (the official copy) with its Excel kept for download if needed, and makes it the base for next week.')}</p>`, { back: true });
     if ($('#hf')) $('#hf').onchange = async e => {
       const f = e.target.files[0]; if (!f) return;
       try { H.buf = await f.arrayBuffer(); H.prev = await HseReport.read(H.buf); H.fileName = f.name; H.fromIssued = false; H.cutoff = HseReport.addDays(H.prev.cutoff, 7); H.autoPicked = false; H.secFor = null;
@@ -1939,18 +1990,21 @@
       for (const id of H.pick) { const p = all.find(x => x.id === id), d = H.txt[id] || {};
         let blob; try { blob = await api.photoBlob(p.file_path); } catch { blob = await (await fetch(p.url)).blob(); }
         photos.push({ bytes: new Uint8Array(await (await shrink(blob, 1400)).arrayBuffer()), description: d.d ?? p.caption ?? '', location: d.l ?? areaName(p.area), date: p.taken_on }); }
-      const sections = { ...H.sec, equipment: (H.sec.equipment || []).filter(x => x.name), signs: (H.sec.signs || []).filter(x => x.item), risks: (H.sec.risks || []).filter(x => x.act), plan: (H.sec.plan || []).map(x => (x.text || '').trim()).filter(Boolean) };
+      const sections = { ...H.sec, equipment: (H.sec.equipment || []).filter(x => x.name).map(x => ({ ...x, cert: x.cert || (x.qty ? '' : 'N/A') })), signs: (H.sec.signs || []).filter(x => x.item), risks: (H.sec.risks || []).filter(x => x.act), plan: (H.sec.plan || []).map(x => (x.text || '').trim()).filter(Boolean) };
       const r = await HseReport.build(H.buf, { cutoff: H.cutoff, photos, manpower: MP.fill, entries: await hseWeekEntries(H.cutoff), sections, names: H.names });
-      r.fileName = r.name.replace(/^P241/, S.project.code); return r;
+      r.base = `${S.project.code}-Weekly HSE Report ${String(r.week).padStart(2, '0')} - CutOff ${HseReport.dmy(H.cutoff)}`; r.fileName = r.base + '.xlsx';
+      r.photos = photos; return r;
     };
     const save = async r => { const a = document.createElement('a'); a.href = URL.createObjectURL(r.blob); a.download = r.fileName; document.body.appendChild(a); a.click(); a.remove(); };
     $('#hdl').onclick = async () => { const b = $('#hdl'); b.disabled = true; $('#hst').textContent = t('Preparing…');
-      try { await save(await make()); $('#hst').textContent = t('Downloaded – not issued.'); } catch (err) { toast(err.message, true); $('#hst').textContent = ''; } b.disabled = false; };
+      try { const r = await make(); const pdf = await hsePdf(r); save({ blob: pdf, fileName: r.base + '.pdf' }); $('#hst').textContent = t('Downloaded – not issued.'); } catch (err) { toast(err.message, true); $('#hst').textContent = ''; } b.disabled = false; };
+    if ($('#hdx')) $('#hdx').onclick = async () => { const b = $('#hdx'); b.disabled = true; try { await save(await make()); } catch (err) { toast(err.message, true); } b.disabled = false; };
     $('#hgo').onclick = async () => {
       if (!H.pick.length && !confirm(t('No safety photos are selected – the Site Photos sheet will be empty. Issue anyway?'))) return;
       const b = $('#hgo'); b.disabled = true; $('#hst').textContent = t('Preparing…');
-      try { const r = await make();
-        await api.issueHse(S.project.id, new File([r.blob], r.fileName, { type: r.blob.type }), { report_no: r.report_no, week: r.week, cutoff: H.cutoff, file_name: r.fileName, summary: r.stats });
+      try { const r = await make(); $('#hst').textContent = t('Making the PDF…');
+        const pdf = await hsePdf(r), pdfPath = await api.putHsePdf(S.project.id, pdf, r.base);
+        await api.issueHse(S.project.id, new File([r.blob], r.fileName, { type: r.blob.type }), { report_no: r.report_no, week: r.week, cutoff: H.cutoff, file_name: r.fileName, summary: { ...r.stats, pdf_path: pdfPath, pdf_name: r.base + '.pdf' } });
         toast(t('{n} issued', { n: r.report_no }));
         S.hse = null; location.hash = '#/makereports';
       } catch (err) { toast(err.message, true); $('#hst').textContent = ''; b.disabled = false; }
