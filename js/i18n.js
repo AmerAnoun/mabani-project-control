@@ -1285,6 +1285,8 @@
     'Download the Excel': 'تنزيل ملف إكسل',
     'Upload the copy signed by the consultant': 'ارفع النسخة الموقعة من الاستشاري',
     'One tap: the app makes the PDF with your signature. Print it for the consultant to sign, then upload the signed copy here.': 'بضغطة واحدة: ينشئ التطبيق ملف PDF بتوقيعك. اطبعه ليوقّعه الاستشاري ثم ارفع النسخة الموقعة هنا.',
+    // 2.12.2
+    'Preview downloaded – not issued.': 'تم تنزيل المعاينة – لم يصدر.',
   };
   let lang = 'en';
   function t(s, v) { let out = (lang === 'ar' && AR[s]) || s; if (v) for (const k in v) out = out.split('{' + k + '}').join(v[k]); return out; }

@@ -1643,9 +1643,13 @@
     const [cur, work, dns, items, photos, hse, issues, wx] = await Promise.all([api.daily(pid, day), api.dailyWork(pid, day), api.dns(pid).catch(() => []), api.procItems(pid).catch(() => []),
       api.photosAll(pid).catch(() => []), api.hseEntries(pid, day, day).catch(() => []), api.issues(pid).catch(() => []), weatherFor(day)]);
     const nm = c => (S.res.find(x => x.code === c) || {}).name || String(c).replace(/^X:/, '');
-    const mp = cur.manpower.filter(r => (+r.mabani || 0) + (+r.subcontractor || 0) > 0).map(r => ({ trade: nm(r.resource_code), m: +r.mabani || 0, s: +r.subcontractor || 0 }));
-    const eq = (cur.equipment || []).filter(r => +r.qty > 0).map(r => ({ name: nm(r.resource_code), qty: +r.qty }));
-    const dl = dns.filter(d => d.received_date === day).map(d => ({ dn: d.dn_number || '', supplier: d.supplier || '', material: items.find(i => i.id === d.procurement_item_id)?.material || '', qty: d.qty, unit: d.unit || '', ref: d.order_ref || '' }));
+    // 2.12.2: same categories as the app (all Daily trades and equipment, zero where none) – new ones added in Daily appear from the day they are added
+    const allEq = await api.dailyEquipRange(pid, dsrStart(), day).catch(() => []);
+    const lc = [...S.res.filter(r => r.kind === 'labour').map(r => r.code), ...new Set(cur.manpower.map(r => r.resource_code).filter(c => !S.res.some(x => x.code === c)))];
+    const ec = [...S.res.filter(r => r.kind === 'equipment').map(r => r.code), ...new Set([...allEq, ...(cur.equipment || [])].map(r => r.resource_code).filter(c => String(c).startsWith('X:')))];
+    const mp = lc.map(c => { const r = cur.manpower.find(x => x.resource_code === c) || {}; return { trade: nm(c), m: +r.mabani || 0, s: +r.subcontractor || 0 }; });
+    const eq = ec.map(c => ({ name: nm(c), qty: +((cur.equipment || []).find(x => x.resource_code === c)?.qty) || 0 }));
+    const dl = dns.filter(d => d.received_date === day).map(d => ({ dn: d.dn_number || '', supplier: d.supplier || '', material: items.find(i => i.id === d.procurement_item_id)?.material || 'Item not set on the delivery note', qty: d.qty, unit: d.unit || '', ref: d.order_ref || '' }));
     const ph = photos.filter(p => p.taken_on === day);
     const iss = issues.filter(i => String(i.entered_at || '').slice(0, 10) === day || (i.status === 'active' && String(i.entered_at || '').slice(0, 10) <= day)).map(i => i.text);
     const isFri = new Date(day + 'T00:00:00').getDay() === 5;
@@ -1673,7 +1677,7 @@
         ${issued.consultant?.scan_path ? `<button class="btn ghost block" id="dss" style="margin-top:8px">${t('Open the signed paper copy')}</button>` : ''}</div>` : ''}
       <div class="card"><div class="ov-h">${t('Ready to issue?')}</div>
         ${ok(!!wx, wx ? `${t('Weather')}: ${wx.tmax}° / ${wx.tmin}°C · ${t('wind {w} km/h', { w: wx.wind })}${wx.rain ? ' · ' + t('rain {r} mm', { r: wx.rain }) : ''}${wx.desc ? ' · ' + t(wx.desc) : ''}` : t('Weather not available – check the connection'))}
-        ${ok(M.manpower.length || M.isFri, M.manpower.length ? t('Manpower: {n} (Mabani {m} · Sub {s})', { n: M.mTot + M.sTot, m: M.mTot, s: M.sTot }) + (M.equipment.length ? ' · ' + t('{n} equipment', { n: M.equipment.reduce((a, e) => a + e.qty, 0) }) : '') : M.isFri ? t('Friday – non-working day') : t('Manpower not entered'), '#/daily', 'Daily')}
+        ${ok(M.mTot + M.sTot || M.isFri, M.mTot + M.sTot ? t('Manpower: {n} (Mabani {m} · Sub {s})', { n: M.mTot + M.sTot, m: M.mTot, s: M.sTot }) + (M.equipment.some(e => e.qty) ? ' · ' + t('{n} equipment', { n: M.equipment.reduce((a, e) => a + e.qty, 0) }) : '') : M.isFri ? t('Friday – non-working day') : t('Manpower not entered'), '#/daily', 'Daily')}
         ${ok(M.work.length, M.work.length ? t('{n} work item(s) with quantities', { n: M.work.length }) : t('No work quantities yet – add them below'))}
         ${ok(true, M.deliveries.length ? t('{n} delivery note(s) received today', { n: M.deliveries.length }) : t('No delivery notes received today'), '#/delivery', 'Delivery notes')}
         ${ok(true, M.photos.length ? t('{n} photo(s) taken today', { n: M.photos.length }) : t('No photos today'), '#/photos', 'Photos')}
@@ -1688,7 +1692,7 @@
       <div class="card"><div class="ov-h">${t('Remarks, instructions and plan')}</div>
         <div class="field"><label>${t('Remarks / consultant instructions / delays')}</label><textarea class="input" id="dsrr" rows="3" ${ed ? '' : 'disabled'}>${esc(DSR.rem)}</textarea></div>
         <div class="field" style="margin-bottom:0"><label>${t('Plan for tomorrow')}</label><textarea class="input" id="dsrp" rows="2" ${ed ? '' : 'disabled'}>${esc(DSR.plan)}</textarea></div></div>
-      ${ed ? `<button class="btn block" id="dsi" ${M.manpower.length || M.isFri ? '' : 'disabled'}>${issued ? t('Re-issue {n} (replaces the issued copy)', { n: esc(no) }) : t('Sign and issue {n}', { n: esc(no) })}</button>
+      ${ed ? `<button class="btn ghost block" id="dsv" style="margin-bottom:8px">${t('Preview PDF (not issued)')}</button><button class="btn block" id="dsi" ${M.mTot + M.sTot || M.isFri ? '' : 'disabled'}>${issued ? t('Re-issue {n} (replaces the issued copy)', { n: esc(no) }) : t('Sign and issue {n}', { n: esc(no) })}</button>
         <p class="small muted" id="dsst">${t('One tap: the app makes the PDF with your signature. Print it for the consultant to sign, then upload the signed copy here.')}</p>` : ''}
       <div class="section-h"><h2>${t('Issued daily reports')}</h2><span class="muted small">${list.length}</span></div>
       <div class="list">${list.length ? list.slice(0, 60).map(r => `<div class="item" data-ds="${r.day}" style="cursor:pointer"><div class="main"><div class="nm"><span dir="ltr">${esc(r.report_no)}</span> · ${fmt(r.day)}</div><div class="meta">${statusBadge(r)}</div></div><span class="chev">›</span></div>`).join('') : `<div class="empty">${t('No daily report issued yet.')}</div>`}</div>`, { back: true });
@@ -1714,6 +1718,9 @@
     $$('[data-w]').forEach(x => x.onclick = () => ed && workForm(M.work.find(w => String(w.id) === x.dataset.w)));
     if ($('#dso')) $('#dso').onclick = () => openFile('reports', issued.file_path, dsrFile({ ...issued, status: 'issued' }));
     if ($('#dss')) $('#dss').onclick = () => openFile('reports', issued.consultant.scan_path, `${issued.report_no} - ${DashFmt(issued.day)} (signed).${issued.consultant.scan_path.split('.').pop()}`);
+    if ($('#dsv')) $('#dsv').onclick = async () => { const bt = $('#dsv'); bt.disabled = true; $('#dsst').textContent = t('Making the PDF…');
+      try { const blob = await dsrPdf(dsrContent(M, no), null, null), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${no} - ${DashFmt(DSR.day)} (preview).pdf`; document.body.appendChild(a); a.click(); a.remove(); $('#dsst').textContent = t('Preview downloaded – not issued.'); }
+      catch (err) { toast(err.message, true); $('#dsst').textContent = ''; } bt.disabled = false; };
     if ($('#dsi')) $('#dsi').onclick = async () => {
       const prevSig = (() => { try { return JSON.parse(localStorage.getItem('pmcs-sig:' + S.me.id) || 'null'); } catch { return null; } })();
       let sig = prevSig && confirm(t('Use your saved signature ({n})? Cancel to sign again.', { n: prevSig.name })) ? { ...prevSig, at: new Date().toISOString() } : null;
@@ -1773,10 +1780,10 @@
         <tr><th>Employer</th><td>${e(c.project.employer)}</td><th>Date</th><td>${e(DashFmt(d))} (${dow})</td></tr>
         <tr><th>Consultant</th><td>${e(c.project.consultant)}</td><th>Contract No.</th><td>${e(c.project.contract_no)}</td></tr>
         <tr><th>Contractor</th><td>${e(c.project.contractor)}</td><th>Site status</th><td>${c.isFri ? 'Non-working day (Friday)' : 'Working day'}</td></tr></table></div>`,
-      sec('1. Weather', wx ? `<table class="kv"><tr><th>Temperature</th><td>${wx.tmax}°C max / ${wx.tmin}°C min</td><th>Wind</th><td>${wx.wind} km/h</td></tr><tr><th>Conditions</th><td>${e(wx.desc || '')}</td><th>Rain</th><td>${wx.rain ? wx.rain + ' mm' : 'Nil'}</td></tr></table><div class="note">Source: Open-Meteo, ${e(wx.place)}</div>` : '<p>Not available.</p>'),
+      sec('1. Weather', wx ? `<table class="kv" style="width:100%"><colgroup><col style="width:16%"><col style="width:34%"><col style="width:16%"><col style="width:34%"></colgroup><tr><th>Temperature</th><td>${wx.tmax}°C max / ${wx.tmin}°C min</td><th>Wind</th><td>${wx.wind} km/h</td></tr><tr><th>Conditions</th><td>${e(wx.desc || '')}</td><th>Rain</th><td>${wx.rain ? wx.rain + ' mm' : 'Nil'}</td></tr></table><div class="note">Source: Open-Meteo, ${e(wx.place)}</div>` : '<p>Not available.</p>'),
       sec('2. Manpower', c.manpower.length ? tbl(['Trade', 'Mabani', 'Subcontractor', 'Total'], [...c.manpower.map(r => `<tr><td>${e(r.trade)}</td><td class="n">${r.m}</td><td class="n">${r.s}</td><td class="n">${r.m + r.s}</td></tr>`),
         `<tr class="t"><td>Total</td><td class="n">${c.mTot}</td><td class="n">${c.sTot}</td><td class="n">${c.mTot + c.sTot}</td></tr>`], ['52%', '16%', '16%', '16%']) + `<div class="note">Man-hours today: ${nf(c.hse.manhours)} (8 h/day)</div>` : '<p>No manpower on site.</p>'),
-      sec('3. Plant & equipment', c.equipment.length ? tbl(['Equipment', 'Qty'], c.equipment.map(r => `<tr><td>${e(r.name)}</td><td class="n">${r.qty}</td></tr>`), ['84%', '16%']) : '<p>No equipment recorded.</p>'),
+      sec('3. Plant & equipment', c.equipment.length ? tbl(['Equipment', 'Qty', 'Equipment', 'Qty'], Array.from({ length: Math.ceil(c.equipment.length / 2) }, (_, i) => { const a = c.equipment[i * 2], b = c.equipment[i * 2 + 1]; return `<tr><td>${e(a.name)}</td><td class="n">${a.qty}</td><td>${b ? e(b.name) : ''}</td><td class="n">${b ? b.qty : ''}</td></tr>`; }), ['38%', '12%', '38%', '12%']) : '<p>No equipment recorded.</p>'),
       sec('4. Work done today – quantities', c.work.length ? tbl(['#', 'Description', 'Location', 'Qty', 'Unit', 'Remarks'], c.work.map((w, i) => `<tr><td class="n">${i + 1}</td><td>${e(w.description)}</td><td>${e(w.location)}</td><td class="n">${nf(w.qty)}</td><td>${e(w.unit)}</td><td>${e(w.remarks)}</td></tr>`), ['5%', '38%', '18%', '10%', '8%', '21%']) : '<p>No quantities recorded.</p>'),
       sec('5. Materials delivered to site', c.deliveries.length ? tbl(['DN No.', 'Supplier', 'Material', 'Qty', 'Order ref.'], c.deliveries.map(x => `<tr><td>${e(x.dn)}</td><td>${e(x.supplier)}</td><td>${e(x.material)}</td><td class="n">${nf(x.qty)} ${e(x.unit)}</td><td>${e(x.ref)}</td></tr>`), ['14%', '30%', '26%', '14%', '16%']) : '<p>No deliveries today.</p>'),
       sec('6. Health, safety & environment', c.hse.entries.length ? tbl(['Type', 'Details', 'Location'], c.hse.entries.map(x => `<tr><td>${e(x.kind)}</td><td>${e(x.text)}</td><td>${e(x.loc)}</td></tr>`), ['24%', '56%', '20%']) : '<p>No accidents, incidents or near misses today (NIL).</p>'),
@@ -1792,7 +1799,7 @@
       .dsr .hd{display:flex;align-items:center;justify-content:space-between;border-bottom:3px solid #90B6BD;padding-bottom:8px;margin-bottom:10px}.dsr .hd img{height:38px}.dsr .hd h1{font-size:17px;margin:0;color:#3C4D57;text-align:right}.dsr .hd small{display:block;font-size:10px;color:#868A8B;font-weight:400}
       .dsr .bd{height:960px;overflow:hidden}.dsr .ft{position:absolute;left:40px;right:40px;bottom:22px;display:flex;justify-content:space-between;font-size:9px;color:#868A8B;border-top:1px solid #E1EDEF;padding-top:4px}
       .dsr h3{font-size:12px;color:#fff;background:#3C4D57;margin:10px 0 4px;padding:3px 8px}.dsr table{width:100%;border-collapse:collapse}.dsr th,.dsr td{border:1px solid #c9d3d6;padding:3px 6px;text-align:left;vertical-align:top}
-      .dsr th{background:#E1EDEF;font-weight:700}.dsr td.n{text-align:right}.dsr tr.t td{font-weight:700;background:#FAF8F0}.dsr table.kv{table-layout:fixed}.dsr table.kv th{width:16%}.dsr table.kv td{width:34%}.dsr .note{font-size:9.5px;color:#868A8B;margin-top:3px}.dsr p{margin:4px 0}.dsr ul{margin:4px 0 4px 18px;padding:0}
+      .dsr th{background:#E1EDEF;font-weight:700}.dsr td.n{text-align:right}.dsr tr.t td{font-weight:700;background:#FAF8F0}.dsr table.kv{table-layout:fixed;width:100%!important}.dsr .b{width:100%}.dsr table.kv th{width:16%}.dsr table.kv td{width:34%}.dsr .note{font-size:9.5px;color:#868A8B;margin-top:3px}.dsr p{margin:4px 0}.dsr ul{margin:4px 0 4px 18px;padding:0}
       .dsr .ph{display:flex;gap:10px;margin-bottom:6px}.dsr figure{margin:0;flex:1;border:1px solid #c9d3d6;padding:4px}.dsr figure img,.dsr .noimg{width:100%;height:250px;object-fit:cover;display:block;background:#eee}.dsr figcaption{font-size:9.5px;margin-top:3px}
       .dsr table.sig td{height:110px;width:50%}.dsr table.sig img{height:60px;display:block;margin-bottom:4px}.dsr .sl{height:60px}`;
   async function pagedPdf(blocks, _css, o) {
