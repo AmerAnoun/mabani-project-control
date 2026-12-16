@@ -2396,7 +2396,7 @@ Document Controller – MABANI`;
       <div class="dv-b"><div id="snmsg" class="scn-msg">${t('Preparing the scanner…')}</div><div id="snpages" class="scn-pages"></div></div>
       <div class="scn-bar"><label class="btn teal" for="sncam">${I.cam} ${t('Take photo')}</label><input type="file" id="sncam" accept="image/*" capture="environment" class="hidden">
         <label class="btn ghost light" for="snpick">${t('From gallery')}</label><input type="file" id="snpick" accept="image/*" multiple class="hidden">
-        <button class="btn" id="sndone" disabled>${t('Done')}</button></div>`;
+        <button class="btn" id="sndone" disabled>${I.check} ${t('Done')}</button></div>`;
     document.body.appendChild(ov); document.body.classList.add('dvopen');
     const pages = [], msg = $('#snmsg', ov), close = () => { ov.remove(); document.body.classList.remove('dvopen'); };
     $('#snx', ov).onclick = () => { if (!pages.length || confirm(t('Discard the scanned pages?'))) close(); };
@@ -2404,7 +2404,7 @@ Document Controller – MABANI`;
     const draw = () => { $('#snpages', ov).innerHTML = pages.map((p, k) => `<div class="scn-pg"><img src="${p.url}" alt=""><div class="scn-tools"><b>${t('Page {n}', { n: k + 1 })}</b>
         <button data-bw="${k}" class="chip ${p.bw ? 'on' : ''}">${t('B&W')}</button><button data-crop="${k}" class="chip ${p.useCrop ? 'on' : ''}" ${p.quad ? '' : 'disabled'}>${t(p.quad ? 'Cropped' : 'No edges found')}</button>
         <button data-rot="${k}" class="chip">↻</button><button data-del="${k}" class="chip" style="color:var(--late)">${t('Delete')}</button></div></div>`).join('');
-      $('#sndone', ov).disabled = !pages.length; $('#sndone', ov).textContent = pages.length ? t('Done – {n} page(s)', { n: pages.length }) : t('Done');
+      $('#sndone', ov).disabled = !pages.length; $('#sndone', ov).innerHTML = I.check + ' ' + esc(pages.length ? t('Done ({n})', { n: pages.length }) : t('Done'));
       $$('[data-bw]', ov).forEach(b => b.onclick = () => { const p = pages[+b.dataset.bw]; p.bw = !p.bw; render(p).then(draw); });
       $$('[data-crop]', ov).forEach(b => b.onclick = () => { const p = pages[+b.dataset.crop]; p.useCrop = !p.useCrop; render(p).then(draw); });
       $$('[data-rot]', ov).forEach(b => b.onclick = () => { const p = pages[+b.dataset.rot]; p.rot = (p.rot + 1) % 4; render(p).then(draw); });
