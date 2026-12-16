@@ -568,3 +568,11 @@ body.dvopen { overflow: hidden; }
 /* 2.10.2 – "New" label inside cards */
 .nnew { display: inline-block; background: #E0342B; color: #fff; font-size: 11px; font-weight: 700; line-height: 1; padding: 3px 6px; border-radius: 6px; margin-inline-end: 6px; vertical-align: 1px; }
 .item:has(.nnew), .pib:has(> .pib-h .nnew), .dchip:has(.nnew) { background: #FFF4F3; border-color: #F3B6B1; }
+
+/* 2.11.0 – BOQ */
+.bqr { min-width: 0; }
+.bqh { display: flex; gap: 8px; align-items: baseline; } .bqh b { flex: none; font-size: 13px; color: var(--slate); } .bqh span { min-width: 0; font-size: 14px; }
+.bqm { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; color: var(--muted, #6b7378); margin-top: 3px; } .bqm b { color: var(--ink, #1d2327); margin-inline-start: auto; }
+.cardsec + .bqr, .bqr + .bqr { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 8px; }
+.bqpick { display: flex; gap: 10px; align-items: flex-start; padding: 8px 6px; border-bottom: 1px solid var(--line); } .bqpick input { margin-top: 4px; flex: none; } .bqpick .bqr { flex: 1; }
+.bql { max-height: 52vh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--white); }
