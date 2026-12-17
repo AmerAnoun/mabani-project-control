@@ -94,8 +94,10 @@
         }
         return rows;
       },
-      async photos(pid) {
-        const rows = chk(await sb.from('photos').select('*').eq('project_id', pid).eq('archived', false).order('entered_at', { ascending: false }).limit(60));
+      // 2.16.8: newest by date taken (back-dated uploads no longer push recent photos out); 300 at a time, "Show older photos" loads the rest
+      async photos(pid, all) {
+        let q = sb.from('photos').select('*').eq('project_id', pid).eq('archived', false).order('taken_on', { ascending: false }).order('entered_at', { ascending: false });
+        const rows = chk(await (all ? q : q.limit(300)));
         return this.signPhotos(rows);
       },
       async photosAll(pid) {

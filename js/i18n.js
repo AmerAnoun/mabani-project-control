@@ -1404,6 +1404,7 @@
     'Shown in the daily report as “DN to follow”. Not counted in Procurement until the delivery note is uploaded.': 'يظهر في التقرير اليومي «مذكرة التسليم لاحقاً». لا يُحتسب في المشتريات حتى تُرفع مذكرة التسليم.',
     'Enter the material.': 'أدخل المادة.',
     'Download all awaiting the consultant ({n}) – to print or email': 'تنزيل كل التقارير بانتظار الاستشاري ({n}) – للطباعة أو البريد الإلكتروني',
+    'Show older photos': 'عرض الصور الأقدم',
     '{n} reports in {p} PDFs (each small enough to email)': '{n} تقرير في {p} ملفات PDF (كل ملف مناسب للإرسال بالبريد)',
     'Preparing {i} of {n}…': 'جارٍ تجهيز {i} من {n}…',
     '{n} reports in one PDF': '{n} تقرير في ملف PDF واحد',

@@ -3467,7 +3467,7 @@ Document Controller – MABANI`;
   async function renderGallery(keep) {
     if (!can('view_progress') && !can('photos') && !isAdmin()) return renderOverview();
     S.memo = S.memo || {};
-    if (!(keep === true && S.memo.photos)) { shell('Site photos', `<div class="empty">${t('Loading…')}</div>`, { back: true }); S.memo.photos = await api.photos(S.project.id); }
+    if (!(keep === true && S.memo.photos)) { shell('Site photos', `<div class="empty">${t('Loading…')}</div>`, { back: true }); S.memo.photos = await api.photos(S.project.id, S.memo.photosAll); }
     const photos = S.memo.photos;
     const areas = [...new Set(photos.map(p => p.area).filter(Boolean))];
     const G = S.gal = S.gal || { area: '', purpose: '' };
@@ -3480,7 +3480,9 @@ Document Controller – MABANI`;
       ${list.length ? Object.keys(byDay).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd)}</h2><span class="muted small">${byDay[dd].length}</span></div>
         ${PURPOSES.filter(([k]) => byDay[dd].some(p => purposeOf(p) === k)).map(([k, l]) => { const g = byDay[dd].filter(p => purposeOf(p) === k);
           return `<div class="galcat"><span class="pp-tag ${k}">${t(l)}</span> <span class="muted small">${g.length}</span></div><div class="gal">${g.map(p => `<button data-p="${p.id}"><img src="${esc(p.url)}" alt="" loading="lazy"></button>`).join('')}</div>`; }).join('')}`).join('')
-      : `<div class="empty">${t('No site photos yet.')}</div>`}`, { back: true });
+      : `<div class="empty">${t('No site photos yet.')}</div>`}
+      ${photos.length >= 300 && !S.memo.photosAll ? `<button class="btn ghost block" id="galmore" style="margin-top:10px">${t('Show older photos')}</button>` : ''}`, { back: true });
+    if ($('#galmore')) $('#galmore').onclick = () => { S.memo.photosAll = true; renderGallery(); };
     $$('[data-a]').forEach(b => b.onclick = () => { G.area = msel(G.area, b.dataset.a); soft(renderGallery); });
     $$('[data-u]').forEach(b => b.onclick = () => { G.purpose = msel(G.purpose, b.dataset.u); soft(renderGallery); });
     $$('[data-p]').forEach(b => b.onclick = () => photoSheet(photos.find(x => String(x.id) === b.dataset.p), () => soft(renderGallery), $$('[data-p]').map(x => photos.find(y => String(y.id) === x.dataset.p))));
@@ -4085,7 +4087,7 @@ Document Controller – MABANI`;
   async function renderPhotos(keep) {
     if (!can('photos')) return renderHome();
     S.memo = S.memo || {};
-    if (!(keep === true && S.memo.photos)) { shell('Site photos', `<div class="empty">${t('Loading…')}</div>`); S.memo.photos = await api.photos(S.project.id); }
+    if (!(keep === true && S.memo.photos)) { shell('Site photos', `<div class="empty">${t('Loading…')}</div>`); S.memo.photos = await api.photos(S.project.id, S.memo.photosAll); }
     const photos = S.memo.photos;
     const areas = Object.entries(photoAreas());
     const items = S.project.info?.closeout_items || ['Other'];
