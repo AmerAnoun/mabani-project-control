@@ -2098,6 +2098,55 @@
 
   // ------------------------------------------------------------ ENGINEERING (Roma uploads the submittal log; everyone with access sees the status)
   const subK = i => `${i.log_name}|${i.ref || i.description}`;   // 2.10.0 marker key of a submittal (stable across log uploads)
+  // ---- 2.15.0: what changed between two submittal logs (Roma checks it before and after upload; everyone sees it on Engineering)
+  function logDiff(O, N, OP, NP) {
+    const key = i => `${i.log_name}|${i.ref || ''}|${(i.description || '').trim().toLowerCase()}`;
+    const dk = i => `${i.log_name}|${(i.description || '').trim().toLowerCase()}`;
+    const om = new Map(); (O || []).forEach(i => om.set(key(i), i));
+    const used = new Set(), list = [];
+    const pair = new Map(); (N || []).forEach(n => { const o = om.get(key(n)); if (o && !used.has(o)) { used.add(o); pair.set(n, o); } });
+    (N || []).forEach(n => { if (pair.has(n)) return; const o = (O || []).find(x => !used.has(x) && dk(x) === dk(n)); if (o) { used.add(o); pair.set(n, o); } });   // same item, reference given or changed
+    (N || []).forEach(n => { const o = pair.get(n), b = { log: n.log_name, ref: n.ref || null, desc: n.description, sn: n.sn };
+      if (!o) return list.push({ ...b, t: 'added', st: n.status });
+      if (o.ref && n.ref && o.ref !== n.ref) b.refFrom = o.ref;   // a first reference is part of the submission; only a changed one is reported
+      const or = o.revisions || [], nr = n.revisions || []; let hit = false;
+      nr.forEach((r, x) => { const q = or[x] || {};
+        if (r.submitted && r.submitted !== q.submitted) { list.push({ ...b, t: 'sub', rev: x, d: r.submitted }); hit = true; }
+        if (r.returned && (r.returned !== q.returned || r.code !== q.code)) { list.push({ ...b, t: ['A', 'B'].includes(r.code) ? 'appr' : ['C', 'D'].includes(r.code) ? 'ret' : 'st', rev: x, d: r.returned, code: r.code, from: o.status, to: n.status }); hit = true; } });
+      if (!hit && o.status !== n.status) list.push({ ...b, t: 'st', from: o.status, to: n.status });
+      if (b.refFrom && !list.some(x => x.desc === n.description && x.log === n.log_name)) list.push({ ...b, t: 'ref' }); });
+    (O || []).forEach(o => { if (!used.has(o)) list.push({ log: o.log_name, ref: o.ref || null, desc: o.description, sn: o.sn, t: 'removed' }); });
+    const pk = r => `${r.sn}|${(r.material || '').trim().toLowerCase()}`, opm = new Map((OP || []).map(r => [pk(r), r])), proc = [];
+    (NP || []).forEach(r => { const o = opm.get(pk(r)) || {};
+      if (r.actual_po && r.actual_po !== o.actual_po) proc.push({ t: 'po', m: r.material, d: r.actual_po, sup: r.supplier || null });
+      if (r.actual_delivery && r.actual_delivery !== o.actual_delivery) proc.push({ t: 'del', m: r.material, d: r.actual_delivery, sup: r.supplier || null }); });
+    return { list, proc };
+  }
+  const CHG = [['appr', 'Approved (A / B)', 'ok'], ['ret', 'Returned C / D', 'bad'], ['sub', 'Submitted', 'info'], ['st', 'Status changed', ''], ['ref', 'Reference number changed', ''], ['added', 'New in the log', 'info'], ['removed', 'Removed from the log', 'warn']];
+  const chgN = ch => ch ? ch.list.length + ch.proc.length : 0;
+  const ordN = x => [t('1st submission'), t('2nd submission'), t('3rd submission')][x] || t('Submission {n}', { n: x + 1 });
+  const chgChips = ch => CHG.map(([k, l, c]) => { const n = ch.list.filter(x => x.t === k).length; return n ? `<span class="badge ${c}">${t(l)} ${n}</span>` : ''; }).join(' ')
+    + (ch.proc.filter(x => x.t === 'po').length ? ` <span class="badge">${t('LPO dates')} ${ch.proc.filter(x => x.t === 'po').length}</span>` : '') + (ch.proc.filter(x => x.t === 'del').length ? ` <span class="badge">${t('Deliveries')} ${ch.proc.filter(x => x.t === 'del').length}</span>` : '');
+  function chgSheet(ch, head) {
+    const sh = n => esc(t(String(n || '').replace(' Submittal Log', '').replace(' Log', '')));
+    const line = x => `<div class="item" style="display:block"><div class="nm" style="font-weight:600">${esc(x.desc || '')}</div><div class="meta">${sh(x.log)}${x.ref ? ' · <span dir="ltr">' + esc(x.ref) + '</span>' : ''}${x.rev != null ? ' · ' + ordN(x.rev) : ''}${x.d ? ' · ' + fmt(x.d) : ''}${x.code ? ' · ' + t('code {c}', { c: x.code }) : ''}${x.t === 'st' && x.from ? ' · ' + esc(x.from) + ' → ' + esc(x.to) : ''}${x.t === 'added' && x.st ? ' · ' + esc(x.st) : ''}${x.refFrom ? ' · ' + t('ref. was {r}', { r: esc(x.refFrom) }) : ''}</div></div>`;
+    const sec = (title, arr, f) => arr.length ? `<div class="section-h" style="margin-top:12px"><h2 style="font-size:14px">${title}</h2><span class="muted small">${arr.length}</span></div><div class="list">${arr.map(f).join('')}</div>` : '';
+    sheet(`<h2 style="margin:0 0 4px">${t('What changed in this log')}</h2><div class="small muted">${head}</div>
+      ${chgN(ch) ? '' : `<p class="muted" style="margin-top:12px">${t('No change found compared with the previous log.')}</p>`}
+      ${CHG.map(([k, l]) => sec(t(l), ch.list.filter(x => x.t === k), line)).join('')}
+      ${sec(t('Procurement Log – LPO dates'), ch.proc.filter(x => x.t === 'po'), x => `<div class="item" style="display:block"><div class="nm" style="font-weight:600">${esc(x.m || '')}</div><div class="meta">${t('LPO {d}', { d: fmt(x.d) })}${x.sup ? ' · ' + esc(x.sup) : ''}</div></div>`)}
+      ${sec(t('Procurement Log – deliveries'), ch.proc.filter(x => x.t === 'del'), x => `<div class="item" style="display:block"><div class="nm" style="font-weight:600">${esc(x.m || '')}</div><div class="meta">${t('delivered {d}', { d: fmt(x.d) })}${x.sup ? ' · ' + esc(x.sup) : ''}</div></div>`)}`);
+  }
+  // changes of the latest log: saved at upload (2.15.0); for older uploads worked out once from the previous log file
+  async function latestChanges(up, items) {
+    if (!up) return null; if (up.data?.changes) return up.data.changes;
+    S.memo.chg = S.memo.chg || {}; if (S.memo.chg[up.id] !== undefined) return S.memo.chg[up.id];
+    try { const ups = await api.subUploadsAll(S.project.id), prev = ups.filter(u => u.id !== up.id && (u.log_date || '') <= (up.log_date || '9')).sort((a, b) => String(b.log_date).localeCompare(String(a.log_date)) || String(b.uploaded_at).localeCompare(String(a.uploaded_at)))[0];
+      if (!prev) return (S.memo.chg[up.id] = null);
+      const XLSX = await loadXLSX(), blob = await api.fileBlob('logs', prev.file_path), pz = window.SubLog.fromWorkbook(XLSX, XLSX.read(await blob.arrayBuffer(), { type: 'array' }));
+      return (S.memo.chg[up.id] = { vs: prev.log_date, ...logDiff(pz.items, items, pz.procurement, up.data?.procurement) }); }
+    catch (e) { console.warn('changes', e); return (S.memo.chg[up.id] = null); }
+  }
   async function renderEngineering(keep) {
     if (!can('submittal_upload') && !can('view_status') && !can('po_dates') && !can('delivery_notes')) return renderHome();
     S.memo = S.memo || {};
@@ -2146,6 +2195,7 @@
     lateU.forEach(i => { const f = tfOf(i); if (f == null) flE.unk++; else if (f > 0) flE.yes++; else flE.no++; });
     const kpi = (k, label, v, cls = '') => `<button class="ek has-tip ${cls} ${isOn(E.st, k) ? 'on' : ''}" data-k="${k}">${ETIP[k] ? tip(ETIP[k], 'abs', k === 'overdue' ? floatLine(nSubLate, flE, lateW.length) : '') : ''}<b>${v ?? 0}</b><span>${t(label)}</span></button>`;
     shell('Engineering', `
+      ${up ? `<div class="card" id="chgc" style="cursor:pointer"><div class="ov-h">${t('What changed in the latest log')}</div><div class="small muted" id="chgh">${t('Log of {d}', { d: fmt(up.log_date) })} · ${t('Checking…')}</div><div id="chgb" style="margin-top:6px"></div></div>` : ''}
       ${can('submittal_upload') ? `<div class="card"><div class="ov-h">${t('Upload the submittal log')}</div>
         <p class="small muted" style="margin-top:0">${t('Upload your usual submittal log workbook after updating it. The app reads every log, the Procurement Log and Long Lead Items – nothing to type.')}</p>
         <label class="drop" for="sf">${I.upload}<div><b>${t('Choose submittal log (.xlsx)')}</b></div><div class="small muted">${esc(S.project.code)}-SUBMITTAL LOG &lt;date&gt;.xlsx</div></label>
@@ -2178,6 +2228,10 @@
     if ($('#remall')) $('#remall').onclick = () => remindConsultant(lateW, wc);
     if ($('#eq')) $('#eq').oninput = e => { E.q = e.target.value; clearTimeout(E.tq); E.tq = setTimeout(() => { soft(renderEngineering).then(() => { const q = $('#eq'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }); }, 350); };
     bindNewBar(['sub', 'log'], 'enew', () => soft(renderEngineering));
+    if (up) latestChanges(up, items).then(ch => { const h = $('#chgh'), b = $('#chgb'), c = $('#chgc'); if (!h) return;
+      if (!ch) { h.textContent = t('Log of {d}', { d: fmt(up.log_date).replace(/[⁦⁩]/g, '') }) + ' · ' + t('first log in the app – nothing to compare'); c.style.cursor = ''; return; }
+      h.innerHTML = t('Log of {d} compared with {p}', { d: fmt(up.log_date), p: fmt(ch.vs) }) + ' · ' + (chgN(ch) ? t('{n} change(s) – tap to see them', { n: chgN(ch) }) : t('no change'));
+      b.innerHTML = chgChips(ch); c.onclick = () => chgSheet(ch, t('Log of {d} compared with {p}', { d: fmt(up.log_date), p: fmt(ch.vs) })); });
     if (up && isNew('log', up.id)) markSeen([['log', up.id]]);   // the new log itself counts as seen once the page is open; its changed submittals keep their dots
     $$('[data-i]').forEach(el => el.onclick = () => { const i = all.find(x => String(x.id) === el.dataset.i), x = i.extra || {}; markSeen([['sub', subK(i)]]); el.querySelector('.ndot')?.remove();
       sheet(`<h2 style="margin:0 0 4px">${esc(i.description)}</h2><div class="small muted">${esc(t(short(i.log_name)))} · #${i.sn}${i.ref ? ' · <span dir="ltr">' + esc(i.ref) + '</span>' : ''}</div>
@@ -2219,8 +2273,10 @@
         parsed.items.forEach(i => [i.log_sub_id, i.log_app_id].forEach(x => { if (x && x !== 'N/A' && !known.has(x)) badIds.push({ log_name: i.log_name, sn: i.sn, id: x }); }));
         parsed.procurement.forEach(r => [r.po_activity_id, r.fab_activity_id, r.del_activity_id].forEach(x => { if (x && !known.has(x)) badIds.push({ log_name: 'Procurement Log', sn: r.sn, id: x }); }));
         const older = up?.log_date && parsed.as_at < up.log_date, same = up?.log_date === parsed.as_at;
+        const ch = up ? { vs: up.log_date, ...logDiff(items, parsed.items, up.data?.procurement, parsed.procurement) } : null;   // 2.15.0: compared with the log now in the app
         $('#sr').innerHTML = `<div class="card flat" style="margin-top:10px">
           <div class="kvrow"><span>${t('Status as at')}</span><b>${fmt(parsed.as_at)}</b></div>
+          ${ch ? `<div style="margin:8px 0"><div class="small muted">${t('Compared with the log of {d}:', { d: fmt(ch.vs) })} <b>${chgN(ch) ? t('{n} change(s)', { n: chgN(ch) }) : t('no change')}</b></div><div style="margin-top:4px">${chgChips(ch)}</div>${chgN(ch) ? `<button class="btn ghost block" id="schg" style="margin-top:6px">${t('Check the changes before uploading')}</button>` : ''}</div>` : ''}
           <div class="kvrow"><span>${t('Submittals')}</span><b>${sm.total} · ${t('approved')} ${sm.approved} · ${t('under review')} ${sm.review}</b></div>
           <div class="kvrow"><span>${t('Linked to P6')}</span><b>${lk.linked}${lk.fromLog ? ' · ' + t('{n} by the log’s activity IDs', { n: lk.fromLog }) : ''}</b></div>
           ${lk.notInP6 ? `<div class="kvrow"><span>${t('Not in the baseline (N/A)')}</span><b>${lk.notInP6}</b></div>` : ''}
@@ -2230,10 +2286,11 @@
           ${same ? `<div class="warnline">${t('A log with the same status date was already uploaded – this one will replace it.')}</div>` : ''}
           ${unl.length ? `<div class="warnline">${t('{n} row(s) are new and not linked to P6 yet – the planner will link them:', { n: unl.length })} ${t('(type the P6 IDs, or N/A if the item is not in the baseline)')}<br>${unl.slice(0, 8).map(i => esc(i.log_name.replace(' Log', '') + ' #' + i.sn + ' ' + i.description)).join('<br>')}</div>` : ''}
           <button class="btn block" id="sgo" style="margin-top:10px" ${older ? 'disabled' : ''}>${t('Confirm and upload')}</button></div>`;
+        if ($('#schg')) $('#schg').onclick = () => chgSheet(ch, t('Log of {d} compared with {p}', { d: fmt(parsed.as_at), p: fmt(ch.vs) }));
         if (!older) $('#sgo').onclick = async () => {
           $('#sgo').disabled = true; $('#sgo').textContent = t('Uploading…');
-          try { await api.saveSubLog(S.project.id, file, parsed, { file_name: file.name, logs: parsed.logs, summary: sm, procurement: parsed.procurement, long_lead: parsed.long_lead, qa: parsed.qa, unlinked: unl.map(i => ({ log: i.log_name, sn: i.sn, description: i.description })) });
-            toast(t('Submittal log uploaded')); E.st = 'attention'; quiet(renderEngineering); }
+          try { await api.saveSubLog(S.project.id, file, parsed, { file_name: file.name, logs: parsed.logs, summary: sm, procurement: parsed.procurement, long_lead: parsed.long_lead, qa: parsed.qa, unlinked: unl.map(i => ({ log: i.log_name, sn: i.sn, description: i.description })), ...(ch ? { changes: ch } : {}) });
+            toast(t('Submittal log uploaded')); E.st = 'attention'; await quiet(renderEngineering); if (ch) chgSheet(ch, t('Uploaded. Log of {d} compared with {p}', { d: fmt(parsed.as_at), p: fmt(ch.vs) })); }
           catch (err) { toast(err.message, true); $('#sgo').disabled = false; $('#sgo').textContent = t('Confirm and upload'); }
         };
       } catch (err) { $('#sr').innerHTML = `<div class="warnline">${esc(err.message)}</div>`; }
