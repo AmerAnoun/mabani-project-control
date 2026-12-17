@@ -1900,7 +1900,7 @@
       `<div class="b sg"><h3>Signatures</h3><table class="sig"><tr><th>For the Contractor</th><th>For the Consultant</th></tr><tr>
         <td>${contractor?.sig ? `<img src="${contractor.sig}">` : '<div class="sl"></div>'}<div>Name: <b>${e(contractor?.name || '')}</b></div><div>Date: ${contractor?.at ? e(DashFmt(String(contractor.at).slice(0, 10))) : ''}</div></td>
         <td>${consultant?.sig ? `<img src="${consultant.sig}">` : '<div class="sl"></div>'}<div>Name: <b>${e(consultant?.name || '')}</b></div><div>Date: ${consultant?.at ? e(DashFmt(String(consultant.at).slice(0, 10))) : ''}</div></td></tr></table></div>`];
-    return pagedPdf(blocks, css0 => css0, { title: 'DAILY SITE REPORT', sub: `${e(c.project.code)} – ${e(c.project.name)} · ${e(c.no)} · Data ${e(DashFmt(d))}${c.report_date ? ' · Report ' + e(DashFmt(c.report_date)) : ''}`, foot: `Issued from MABANI PMCS · Prepared by ${e(c.prepared)}`, logo });
+    return pagedPdf(blocks, css0 => css0, { title: 'DAILY SITE REPORT', sub: '', foot: `${e(c.no)} · Data ${e(DashFmt(d))} · Issued from MABANI PMCS · Prepared by ${e(c.prepared)}`, logo });
   }
   // A4 pages: blocks never split (a block bigger than a page gets its own page); { page: true } starts a new page
   const PDF_CSS = `.dsr{width:794px;height:1123px;background:#fff;color:#1d2327;font:11px/1.35 Cairo,Arial,sans-serif;padding:34px 40px 30px;box-sizing:border-box;position:relative;overflow:hidden}
@@ -1917,7 +1917,7 @@
     document.body.appendChild(host);
     const pages = []; let body;
     const newPage = () => { const pg = document.createElement('div'); pg.className = 'dsr';
-      pg.innerHTML = `<div class="hd">${o.logo ? `<img src="${o.logo}">` : '<b>MABANI</b>'}<h1>${o.title}<small>${o.sub}</small></h1></div><div class="bd"></div><div class="ft"><span>${o.foot}</span><span class="pn"></span></div>`;
+      pg.innerHTML = `<div class="hd">${o.logo ? `<img src="${o.logo}">` : '<b>MABANI</b>'}<h1>${o.title}${o.sub ? `<small>${o.sub}</small>` : ''}</h1></div><div class="bd"></div><div class="ft"><span>${o.foot}</span><span class="pn"></span></div>`;
       host.appendChild(pg); pages.push(pg); body = pg.querySelector('.bd'); };
     newPage();
     for (const blk of blocks) { if (blk && blk.page) { if (body.children.length) newPage(); continue; }
