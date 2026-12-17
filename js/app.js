@@ -1748,7 +1748,7 @@
       ${ed && !off ? `<button class="btn ghost block" id="dsv" style="margin-bottom:8px">${t('Preview PDF (not issued)')}</button><button class="btn block" id="dsi" ${M.mTot + M.sTot || M.isFri ? '' : 'disabled'}>${issued ? t('Re-issue {n} (replaces the issued copy)', { n: esc(no) }) : t('Sign and issue {n}', { n: esc(no) })}</button>
         <p class="small muted" id="dsst">${t('One tap: the app makes the PDF with your signature. Print it for the consultant to sign, then upload the signed copy here.')}</p>` : ''}
       <div class="section-h"><h2>${t('Issued daily reports')}</h2><span class="muted small">${list.length}</span></div>
-      ${list.some(r => r.status !== 'signed' && r.file_path) ? `<button class="btn ghost block" id="dsall" style="margin-bottom:8px">${I.doc} ${t('Download all awaiting the consultant ({n}) – to print or email', { n: list.filter(r => r.status !== 'signed' && r.file_path).length })}</button>` : ''}
+      ${list.some(r => r.status !== 'signed' && r.file_path) ? `<button class="btn ghost block" id="dsall" style="margin-bottom:8px">${I.doc} ${t('Download all awaiting the consultant ({n}) – to print', { n: list.filter(r => r.status !== 'signed' && r.file_path).length })}</button><button class="btn block" id="dsmail" style="margin-bottom:8px">${I.mail || ''} ${t('Email them to the consultant for signature')}</button>` : ''}
       <div class="list">${list.length ? (DSR.all ? list : list.slice(0, 30)).map(r => `<div class="item" data-ds="${r.day}" style="cursor:pointer"><div class="main"><div class="nm"><span dir="ltr">${esc(r.report_no)}</span> · ${t('Data {d}', { d: fmt(r.day) })}</div><div class="meta">${t('Report date {d}', { d: fmt(repDate(C, r)) })} · ${statusBadge(r)}</div></div><span class="chev">›</span></div>`).join('') : `<div class="empty">${t('No daily report issued yet.')}</div>`}</div>
       ${list.length > 30 && !DSR.all ? `<button class="btn ghost block" id="dsmore" style="margin-top:10px">${t('Show all {n} reports', { n: list.length })}</button>` : ''}`, { back: true });
     $('#dsd').onchange = e => { DSR.day = e.target.value; try { sessionStorage.setItem('pc-dsr-day', DSR.day); } catch (e) {} quiet(renderDsr); };
@@ -1756,25 +1756,75 @@
     $$('[data-ds]').forEach(x => x.onclick = async () => { DSR.day = x.dataset.ds; try { sessionStorage.setItem('pc-dsr-day', DSR.day); } catch (e) {} await quiet(renderDsr); scrollTo(0, 0); });
     if ($('#dsmore')) $('#dsmore').onclick = () => { DSR.all = true; quiet(renderDsr); };
     // 2.16.5: every report still awaiting the consultant, oldest first, in one PDF for printing and signing
+    // pending reports joined into PDFs of up to `lim` bytes each (2.16.7 / 2.16.11)
+    const dsrParts = async (lim, b) => { await loadScriptOnce(LIBS.plib[0], () => window.PDFLib, LIBS.plib[1]);
+      const todo = list.filter(r => r.status !== 'signed' && r.file_path).sort((a, c) => a.day < c.day ? -1 : 1), parts = [];
+      let out = null, size = 0, cur = [];
+      const flush = async () => { if (out) parts.push({ bytes: await out.save(), reps: cur }); out = null; size = 0; cur = []; };
+      for (let k = 0; k < todo.length; k++) { b.textContent = t('Preparing {i} of {n}…', { i: k + 1, n: todo.length });
+        const buf = await (await api.fileBlob('reports', todo[k].file_path)).arrayBuffer();
+        if (out && size + buf.byteLength > lim) await flush();
+        if (!out) out = await window.PDFLib.PDFDocument.create();
+        const src = await window.PDFLib.PDFDocument.load(buf);
+        (await out.copyPages(src, src.getPageIndices())).forEach(pg => out.addPage(pg)); size += buf.byteLength; cur.push(todo[k]); }
+      await flush();
+      parts.forEach((P, k) => { P.name = `${S.project.code}-Daily Site Reports awaiting consultant - ${P.reps[0].report_no} to ${P.reps[P.reps.length - 1].report_no}${parts.length > 1 ? ` - Part ${k + 1} of ${parts.length}` : ''} - ${DashFmt(today())}.pdf`; });
+      return parts; };
+    const saveBlob = async (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); await new Promise(r => setTimeout(r, 800)); };
     if ($('#dsall')) $('#dsall').onclick = async () => { const b = $('#dsall'), txt = b.innerHTML; b.disabled = true;
-      try { await loadScriptOnce(LIBS.plib[0], () => window.PDFLib, LIBS.plib[1]);
-        // 2.16.7 (Amer 17-Dec): Roma emails them to the consultant – split into parts of up to ~18 MB (email attachment limit)
-        const todo = list.filter(r => r.status !== 'signed' && r.file_path).sort((a, c) => a.day < c.day ? -1 : 1), LIM = 18e6, parts = [];
-        let out = null, size = 0, first = null, last = null;
-        const flush = async () => { if (out) parts.push({ blob: new Blob([await out.save()], { type: 'application/pdf' }), first, last }); out = null; size = 0; };
-        for (let k = 0; k < todo.length; k++) { b.textContent = t('Preparing {i} of {n}…', { i: k + 1, n: todo.length });
-          const buf = await (await api.fileBlob('reports', todo[k].file_path)).arrayBuffer();
-          if (out && size + buf.byteLength > LIM) await flush();
-          if (!out) { out = await window.PDFLib.PDFDocument.create(); first = todo[k].report_no; }
-          const src = await window.PDFLib.PDFDocument.load(buf);
-          (await out.copyPages(src, src.getPageIndices())).forEach(pg => out.addPage(pg)); size += buf.byteLength; last = todo[k].report_no; }
-        await flush();
-        for (let k = 0; k < parts.length; k++) { const P = parts[k], a = document.createElement('a');
-          a.href = URL.createObjectURL(P.blob); a.download = `${S.project.code}-Daily Site Reports awaiting consultant - ${P.first} to ${P.last}${parts.length > 1 ? ` - Part ${k + 1} of ${parts.length}` : ''} - ${DashFmt(today())}.pdf`;
-          document.body.appendChild(a); a.click(); a.remove(); await new Promise(r => setTimeout(r, 800)); }
-        toast(parts.length > 1 ? t('{n} reports in {p} PDFs (each small enough to email)', { n: todo.length, p: parts.length }) : t('{n} reports in one PDF', { n: todo.length })); }
+      try { const parts = await dsrParts(18e6, b);   // printing: up to ~18 MB per file
+        for (const P of parts) await saveBlob(new Blob([P.bytes], { type: 'application/pdf' }), P.name);
+        const n = parts.reduce((s, P) => s + P.reps.length, 0);
+        toast(parts.length > 1 ? t('{n} reports in {p} PDFs (each small enough to email)', { n, p: parts.length }) : t('{n} reports in one PDF', { n })); }
       catch (err) { toast(err.message, true); }
       b.disabled = false; b.innerHTML = txt; };
+    // 2.16.11 (Amer 17-Dec): Roma – one click makes Outlook email(s) with To / Cc / subject / text and the PDFs attached; she only presses Send
+    if ($('#dsmail')) $('#dsmail').onclick = () => {
+      const info = S.project.info || {}, p = S.project, cons = (info.contacts || []).filter(c => /consult/i.test(c.company || '') && c.email);
+      const cc = [...new Set((info.team || []).filter(m => /project manager|planning/i.test(m.role || '') && m.email).map(m => m.email).filter(e => e !== S.me.email))];
+      const n = list.filter(r => r.status !== 'signed' && r.file_path).length;
+      sheet(`<h2 style="margin:0 0 4px">${t('Email to the consultant for signature')}</h2><div class="small muted">${esc(info.consultant || '')} · ${t('{n} reports awaiting the consultant', { n })}</div>
+        <div class="field" style="margin-top:10px"><label>${t('To')}</label><input class="input" id="mto" dir="ltr" value="${esc(cons.map(c => c.email).join('; '))}"></div>
+        <div class="field"><label>${t('Cc')}</label><input class="input" id="mcc" dir="ltr" value="${esc(cc.join('; '))}"></div>
+        <p class="small muted">${t('The app prepares the email with the reports attached (split into several emails if the files are too big for one). Open the downloaded email file – Outlook shows it ready, with the attachments. Check it and press Send.')}</p>
+        <button class="btn block" id="mgo">${t('Prepare the email')}</button>`, (el, close) => {
+        $('#mgo', el).onclick = async () => {
+          const to = $('#mto', el).value.trim(); if (!to) return toast(t('Enter the consultant’s email.'), true);
+          const b = $('#mgo', el); b.disabled = true;
+          try {
+            const parts = await dsrParts(13e6, b);   // ~13 MB of PDF ≈ 18 MB once attached (most mail servers stop at 20–25 MB)
+            const dd = x => DashFmt(x), role = ((info.team || []).find(m => m.email === S.me.email) || {}).role || '';
+            const me = (S.me.full_name || '').replace(/\S+/g, w => w === w.toUpperCase() ? w.charAt(0) + w.slice(1).toLowerCase() : w);   // ROMA GULOY → Roma Guloy
+            const enc = str => '=?UTF-8?B?' + btoa(unescape(encodeURIComponent(str))) + '?=';
+            const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s).replace(/.{76}/g, '$&\r\n'); };
+            const name = (cons[0]?.name || '').replace(/^Eng\.\s*/, '');
+            for (let k = 0; k < parts.length; k++) { const P = parts[k], f = P.reps[0], l = P.reps[P.reps.length - 1], m = parts.length;
+              b.textContent = t('Preparing email {i} of {n}…', { i: k + 1, n: m });
+              const subj = `${p.code} ${p.name} – Daily Site Reports for signature – ${f.report_no} to ${l.report_no}${m > 1 ? ` (Part ${k + 1} of ${m})` : ''}`;
+              const body = `Dear Eng. ${name || 'Sir'},
+
+Good day.
+
+Please find attached the Daily Site Reports of ${p.code} ${p.name}, signed by the Contractor, for your review and signature:
+
+${f.report_no} to ${l.report_no} – ${P.reps.length} ${P.reps.length > 1 ? 'reports' : 'report'}, data dates ${dd(f.day)} to ${dd(l.day)}.
+${m > 1 ? `\nThis is email ${k + 1} of ${m}; the other reports follow in separate emails because of the attachment size.\n` : ''}
+Kindly sign and return the signed copies at your earliest convenience.
+
+Best regards,
+${me}
+${role ? role + ' – ' : ''}MABANI`;
+              const bd = '----=_PMCS_' + Math.random().toString(36).slice(2);
+              const eml = [`To: ${to.replace(/;\s*/g, ', ')}`, $('#mcc', el).value.trim() ? `Cc: ${$('#mcc', el).value.trim().replace(/;\s*/g, ', ')}` : '', `Subject: ${enc(subj)}`, 'X-Unsent: 1', 'MIME-Version: 1.0', `Content-Type: multipart/mixed; boundary="${bd}"`, '',
+                `--${bd}`, 'Content-Type: text/plain; charset="utf-8"', 'Content-Transfer-Encoding: base64', '', btoa(unescape(encodeURIComponent(body.replace(/\n/g, '\r\n')))).replace(/.{76}/g, '$&\r\n'), '',
+                `--${bd}`, `Content-Type: application/pdf; name="${P.name}"`, 'Content-Transfer-Encoding: base64', `Content-Disposition: attachment; filename="${P.name}"`, '', b64(P.bytes), '', `--${bd}--`, ''].filter((x, i) => x !== '' || i > 4).join('\r\n');
+              await saveBlob(new Blob([eml], { type: 'message/rfc822' }), `${p.code} - Email to consultant - ${f.report_no} to ${l.report_no}${m > 1 ? ` - ${k + 1} of ${m}` : ''}.eml`);
+            }
+            toast(parts.length > 1 ? t('{n} emails ready – open each downloaded email and press Send', { n: parts.length }) : t('Email ready – open the downloaded email and press Send')); close();
+          } catch (err) { toast(err.message, true); b.disabled = false; b.textContent = t('Prepare the email'); }
+        };
+      });
+    };
     if ($('#dsrr')) $('#dsrr').oninput = e => { DSR.rem = e.target.value; };
     if ($('#dsrp')) $('#dsrp').oninput = e => { DSR.plan = e.target.value; };
     $$('[data-wi]').forEach(b => b.onclick = () => { DSR.wi.impact = DSR.wi.impact === b.dataset.wi ? '' : b.dataset.wi; quiet(renderDsr); });
