@@ -1408,7 +1408,7 @@
     'Email them to the consultant for signature': 'إرسالها للاستشاري بالبريد للتوقيع',
     'Email to the consultant for signature': 'بريد إلى الاستشاري للتوقيع',
     '{n} reports awaiting the consultant': '{n} تقرير بانتظار الاستشاري',
-    'The app prepares the email with the reports attached (split into several emails if the files are too big for one). Open the downloaded email file – Outlook shows it ready, with the attachments. Check it and press Send.': 'يجهّز التطبيق البريد مع إرفاق التقارير (ويقسّمه إلى عدة رسائل إذا كانت الملفات كبيرة). افتح ملف البريد الذي تم تنزيله – سيظهر في Outlook جاهزاً مع المرفقات. راجعه واضغط إرسال.',
+    'The app prepares the email with the reports attached (split into several emails if the files are too big for one). Open the downloaded email file – Outlook shows it ready, with the attachments. Add your signature (Insert › Signature) and press Send.': 'يجهّز التطبيق البريد مع إرفاق التقارير (ويقسّمه إلى عدة رسائل إذا كانت الملفات كبيرة). افتح ملف البريد الذي تم تنزيله – سيظهر في Outlook جاهزاً مع المرفقات. أضف توقيعك (إدراج › توقيع) واضغط إرسال.',
     'Prepare the email': 'تجهيز البريد',
     'Preparing email {i} of {n}…': 'تجهيز البريد {i} من {n}…',
     '{n} emails ready – open each downloaded email and press Send': '{n} رسائل جاهزة – افتح كل رسالة تم تنزيلها واضغط إرسال',

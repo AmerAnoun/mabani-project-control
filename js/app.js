@@ -1786,15 +1786,14 @@
       sheet(`<h2 style="margin:0 0 4px">${t('Email to the consultant for signature')}</h2><div class="small muted">${esc(info.consultant || '')} · ${t('{n} reports awaiting the consultant', { n })}</div>
         <div class="field" style="margin-top:10px"><label>${t('To')}</label><input class="input" id="mto" dir="ltr" value="${esc(cons.map(c => c.email).join('; '))}"></div>
         <div class="field"><label>${t('Cc')}</label><input class="input" id="mcc" dir="ltr" value="${esc(cc.join('; '))}"></div>
-        <p class="small muted">${t('The app prepares the email with the reports attached (split into several emails if the files are too big for one). Open the downloaded email file – Outlook shows it ready, with the attachments. Check it and press Send.')}</p>
+        <p class="small muted">${t('The app prepares the email with the reports attached (split into several emails if the files are too big for one). Open the downloaded email file – Outlook shows it ready, with the attachments. Add your signature (Insert › Signature) and press Send.')}</p>
         <button class="btn block" id="mgo">${t('Prepare the email')}</button>`, (el, close) => {
         $('#mgo', el).onclick = async () => {
           const to = $('#mto', el).value.trim(); if (!to) return toast(t('Enter the consultant’s email.'), true);
           const b = $('#mgo', el); b.disabled = true;
           try {
             const parts = await dsrParts(13e6, b);   // ~13 MB of PDF ≈ 18 MB once attached (most mail servers stop at 20–25 MB)
-            const dd = x => DashFmt(x), role = ((info.team || []).find(m => m.email === S.me.email) || {}).role || '';
-            const me = (S.me.full_name || '').replace(/\S+/g, w => w === w.toUpperCase() ? w.charAt(0) + w.slice(1).toLowerCase() : w);   // ROMA GULOY → Roma Guloy
+            const dd = x => DashFmt(x);
             const enc = str => '=?UTF-8?B?' + btoa(unescape(encodeURIComponent(str))) + '?=';
             const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s).replace(/.{76}/g, '$&\r\n'); };
             const name = (cons[0]?.name || '').replace(/^Eng\.\s*/, '');
@@ -1811,9 +1810,7 @@ ${f.report_no} to ${l.report_no} – ${P.reps.length} ${P.reps.length > 1 ? 'rep
 ${m > 1 ? `\nThis is email ${k + 1} of ${m}; the other reports follow in separate emails because of the attachment size.\n` : ''}
 Kindly sign and return the signed copies at your earliest convenience.
 
-Best regards,
-${me}
-${role ? role + ' – ' : ''}MABANI`;
+`;   // 2.16.12 (Amer): no closing / name – the sender adds her own Outlook signature
               const bd = '----=_PMCS_' + Math.random().toString(36).slice(2);
               const eml = [`To: ${to.replace(/;\s*/g, ', ')}`, $('#mcc', el).value.trim() ? `Cc: ${$('#mcc', el).value.trim().replace(/;\s*/g, ', ')}` : '', `Subject: ${enc(subj)}`, 'X-Unsent: 1', 'MIME-Version: 1.0', `Content-Type: multipart/mixed; boundary="${bd}"`, '',
                 `--${bd}`, 'Content-Type: text/plain; charset="utf-8"', 'Content-Transfer-Encoding: base64', '', btoa(unescape(encodeURIComponent(body.replace(/\n/g, '\r\n')))).replace(/.{76}/g, '$&\r\n'), '',
