@@ -1805,11 +1805,13 @@
       catch (err) { toast(err.message, true); $('#dsst').textContent = ''; } bt.disabled = false; };
     if ($('#dsi')) $('#dsi').onclick = async () => {
       // 2.16.2 (Amer 17-Dec): an admin correcting a report issued by someone else can keep that person as signatory
-      if (issued?.contractor?.sig && issued.contractor.by && issued.contractor.by !== S.me.id && isAdmin() && confirm(t('Keep {n} as the contractor signatory (his signature and name)? Cancel to sign yourself.', { n: issued.contractor.name || '' }))) {
+      // 2.16.6: also for a new report – the latest report signed by someone else gives the signatory (Amer issuing back-dated reports for Tareef)
+      const base = isAdmin() ? (issued?.contractor?.sig && issued.contractor.by && issued.contractor.by !== S.me.id ? issued.contractor : list.filter(r => r.contractor?.sig && r.contractor.by && r.contractor.by !== S.me.id).sort((a, c) => String(c.issued_at || c.day).localeCompare(String(a.issued_at || a.day)))[0]?.contractor) : null;
+      if (base && confirm(t('Keep {n} as the contractor signatory (his signature and name)? Cancel to sign yourself.', { n: base.name || '' }))) {
         const btn = $('#dsi'); btn.disabled = true; $('#dsst').textContent = t('Making the PDF…');
-        try { const content = { ...dsrContent(M, no), prepared: issued.contractor.name || issued.content?.prepared };
-          const contractor = { ...issued.contractor, at: new Date().toISOString(), reissued_by: S.me.id };
-          const blob = await dsrPdf(content, contractor, null), path = await api.putDailyPdf(S.project.id, DSR.day, blob), old = issued.file_path;
+        try { const content = { ...dsrContent(M, no), prepared: base.name || issued?.content?.prepared };
+          const contractor = { ...base, at: new Date().toISOString(), reissued_by: S.me.id };
+          const blob = await dsrPdf(content, contractor, null), path = await api.putDailyPdf(S.project.id, DSR.day, blob), old = issued?.file_path;
           await api.issueDaily(S.project.id, { day: DSR.day, report_no: no, content, file_path: path, contractor, consultant: null, status: 'issued' });
           if (old) api.rmFiles('reports', [old]).catch(() => {}); toast(t('{n} issued', { n: no })); quiet(renderDsr); }
         catch (err) { toast(err.message, true); btn.disabled = false; $('#dsst').textContent = ''; }
