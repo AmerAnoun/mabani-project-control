@@ -36,7 +36,7 @@
   };
   const PERM_LABEL = { site_progress: 'Site progress', view_progress: 'View construction progress', daily: 'Daily manpower & equipment', photos: 'Site photos', delivery_notes: 'Delivery notes',
     submittal_upload: 'Upload submittal log', po_dates: 'Enter PO dates', payments: 'Enter payments', view_reports: 'View dashboard & issued reports',
-    view_status: 'View submittal & procurement status', view_commercial: 'View commercial figures', review: 'Review & approve', manage_users: 'Manage users', authority: 'Authority approvals (NOC)' };
+    view_status: 'View submittal & procurement status', view_commercial: 'View commercial figures', review: 'Review & approve', manage_users: 'Manage users', authority: 'Authority approvals (NOC)', boq_edit: 'Edit BOQ quantities' };
 
   const S = { me: null, projects: [], project: null, perms: [], access: null, acts: null, entries: null, res: null };
 
@@ -2435,7 +2435,8 @@
       ${q.mixed ? `<div class="warnline">${t('Different units are used for this item – totals may not add up. Check the units.')}</div>` : ''}`;
   }
   // ---- 2.11.0: BOQ ----
-  const boqRow = (b, extra = '') => `<div class="bqr"><div class="bqh"><b dir="ltr">${esc(b.ref || '')}</b><span>${esc(b.descr || b.section || '')}</span></div><div class="bqm"><span>${t('Bill {n}', { n: b.bill })}${b.section ? ' · ' + esc(b.section) : ''}</span><span class="pl">${b.qty != null ? fq(+b.qty, b.unit) : esc(b.unit || '')}</span>${b.rate != null ? `<span>${t('Rate')} ${Number(b.rate).toLocaleString('en-US')}</span>` : ''}<b>${aed(b.amount)}</b></div>${extra}</div>`;
+  const canBoqQty = () => isAdmin() || can('boq_edit');
+  const boqRow = (b, extra = '') => `<div class="bqr"><div class="bqh"><b dir="ltr">${esc(b.ref || '')}</b><span>${esc(b.descr || b.section || '')}</span></div><div class="bqm"><span>${t('Bill {n}', { n: b.bill })}${b.section ? ' · ' + esc(b.section) : ''}</span><span class="pl">${b.qty != null ? fq(+b.qty, b.unit) : esc(b.unit || '')}${b.edited_at ? ` <em class="badge warn" title="${t('Edited')}">${t('Edited')}</em>` : ''}</span>${b.rate != null ? `<span>${t('Rate')} ${Number(b.rate).toLocaleString('en-US')}</span>` : ''}<b>${aed(b.amount)}</b></div>${extra}</div>`;
   function boqSec(r, D) {
     if (!D.boq?.length) return '';
     const L = r.boqL || [], tot = L.reduce((a, b) => a + (+b.amount || 0), 0);
@@ -2473,10 +2474,23 @@
     sheet(`<h2 style="margin:0 0 4px" dir="ltr">${esc(b.ref || '')}</h2><div class="small muted">${t('Bill {n}', { n: b.bill })} – ${esc(b.bill_name)}${b.section ? ' · ' + esc(b.section) : ''}</div>
       <p style="margin:10px 0">${esc(b.descr || '')}</p>
       <div class="kv">${kvi('Quantity', b.qty != null ? `<span class="pl">${fq(+b.qty, b.unit)}</span>` : esc(b.unit || '–'))}${kvi('Rate', b.rate != null ? Number(b.rate).toLocaleString('en-US') : '–')}${kvi('Amount', aed(b.amount))}</div>
+      ${b.edited_at ? `<div class="small muted" style="margin-top:6px">${t('Edited by {n} on {d}', { n: esc(b.edited_name || ''), d: fmt(b.edited_at.slice(0, 10)) })} · ${t('BOQ Rev.04')}: <span dir="ltr">${b.orig_qty != null ? fq(+b.orig_qty, b.orig_unit) : esc(b.orig_unit || '–')}</span></div>` : ''}
+      ${canBoqQty() ? `<details class="card flat" id="bqe" style="margin:10px 0"><summary style="cursor:pointer;font-weight:700">${t('Edit quantity and unit')}</summary>
+        <div class="row" style="gap:8px;margin-top:8px"><div class="field" style="flex:1"><label>${t('Quantity')}</label><input class="input" id="bqv" type="number" step="any" min="0" inputmode="decimal" dir="ltr" value="${b.qty != null ? b.qty : ''}"></div>
+        <div class="field" style="flex:1"><label>${t('Unit')}</label><input class="input" id="bqu" list="bqul" dir="ltr" value="${esc(b.unit || '')}"><datalist id="bqul">${[...new Set(D.boq.map(x => x.unit).filter(Boolean))].sort().map(u => `<option value="${esc(u)}">`).join('')}</datalist></div></div>
+        <div class="small muted">${t('Rate and amount stay as priced in BOQ Rev.04.')}</div>
+        <button class="btn block" id="bqs" style="margin-top:8px">${t('Save quantity')}</button></details>` : ''}
       <div class="cardsec">${t('Procurement items')}</div>
       ${ed ? `<input class="input sm" id="blq" data-nodraft placeholder="${t('Search material')}" style="margin-bottom:6px"><div class="lpo-items" id="bli">${items.map(r => `<label class="lpi" data-m="${esc(r.material.toLowerCase())}"><input type="checkbox" value="${r.id}" ${linked.has(r.id) ? 'checked' : ''}><span>${esc(r.material)}<em>#${r.sn} · ${esc(r.discipline || '')}</em></span></label>`).join('')}</div>
         <button class="btn block" id="blgo" style="margin-top:10px">${t('Save')}</button>`
       : (linked.size ? `<div class="list">${items.filter(r => linked.has(r.id)).map(r => `<div class="item" data-r="${r.id}" style="cursor:pointer"><div class="main"><div class="nm">${esc(r.material)}</div><div class="meta">#${r.sn}</div></div><span class="chev">›</span></div>`).join('')}</div>` : `<p class="small muted">${t('Not linked to any procurement item.')}</p>`)}`, (el, close) => {
+      const bs = $('#bqs', el); if (bs) { $('#bqe', el).ontoggle = () => { el.guard = true; };
+        bs.onclick = async () => { const v = $('#bqv', el).value.trim(), u = $('#bqu', el).value.trim(), q = v === '' ? null : Number(v);
+          if (q != null && (!isFinite(q) || q < 0)) return toast(t('Enter a valid quantity'), true);
+          if (q === (b.qty != null ? +b.qty : null) && u === (b.unit || '')) return toast(t('Nothing changed'));
+          bs.disabled = true;
+          try { const n = await api.setBoqQty(b.id, q, u); Object.assign(b, n || {}); toast(t('BOQ quantity saved')); close(); S.memo.proc = null; S.boqD = null; const h = location.hash.split('?')[0]; if (routes[h]) quiet(routes[h]); }
+          catch (err) { toast(err.message, true); bs.disabled = false; } }; }
       if (!ed) { $$('[data-r]', el).forEach(x => x.onclick = () => { close(); procSheet(D.rows.find(r => String(r.id) === x.dataset.r), D); }); return; }
       el.guard = true;
       $('#blq', el).oninput = e => { const q = e.target.value.toLowerCase(); $$('#bli .lpi', el).forEach(x => x.classList.toggle('hidden', !!q && !x.dataset.m.includes(q))); };

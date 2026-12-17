@@ -1296,6 +1296,16 @@
     'Not entered in Daily yet (needed before issuing):': 'لم تُدخل في اليومية بعد (مطلوبة قبل الإصدار):',
     'Issuing opens on the cut-off day ({d}). Until then you can preview the PDF and the Excel as they stand.': 'يُتاح الإصدار في يوم الإغلاق ({d}). حتى ذلك الحين يمكنك معاينة ملف PDF وإكسل كما هما.',
     'Issuing opens once Daily is entered for every working day of the week.': 'يُتاح الإصدار بعد إدخال اليومية لكل أيام العمل في الأسبوع.',
+    'Edit BOQ quantities': 'تعديل كميات جدول الكميات',
+    'Edited': 'معدّل',
+    'Edited by {n} on {d}': 'عدّله {n} بتاريخ {d}',
+    'BOQ Rev.04': 'جدول الكميات Rev.04',
+    'Edit quantity and unit': 'تعديل الكمية والوحدة',
+    'Rate and amount stay as priced in BOQ Rev.04.': 'يبقى السعر والمبلغ كما في جدول الكميات Rev.04.',
+    'Save quantity': 'حفظ الكمية',
+    'Enter a valid quantity': 'أدخل كمية صحيحة',
+    'Nothing changed': 'لم يتغير شيء',
+    'BOQ quantity saved': 'تم حفظ الكمية',
   };
   let lang = 'en';
   function t(s, v) { let out = (lang === 'ar' && AR[s]) || s; if (v) for (const k in v) out = out.split('{' + k + '}').join(v[k]); return out; }

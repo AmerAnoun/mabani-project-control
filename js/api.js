@@ -4,7 +4,7 @@
   const todayISO = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 
   const PERMS = ['site_progress', 'view_progress', 'daily', 'photos', 'delivery_notes', 'submittal_upload', 'po_dates', 'payments', 'authority',
-    'view_reports', 'view_status', 'view_commercial', 'review', 'manage_users'];
+    'view_reports', 'view_status', 'view_commercial', 'review', 'manage_users', 'boq_edit'];
   const PRESETS = {
     'Administrator': PERMS.slice(),
     // go-live 14-Dec-2026: everyone sees everything (incl. commercial) and edits only their own part
@@ -270,6 +270,7 @@
       async boq(pid) { const out = []; for (let f = 0; ; f += 1000) { const r = await sb.from('boq_items').select('*').eq('project_id', pid).order('sort').range(f, f + 999); if (r.error) return out; out.push(...r.data); if (r.data.length < 1000) return out; } },
       async boqLinks(pid) { const r = await sb.from('boq_links').select('item_id, boq_id').eq('project_id', pid).limit(5000); return r.error ? [] : r.data; },
       async setBoqLinks(pid, itemId, boqIds) { chk(await sb.from('boq_links').delete().eq('project_id', pid).eq('item_id', itemId)); if (boqIds.length) chk(await sb.from('boq_links').insert(boqIds.map(b => ({ project_id: pid, item_id: itemId, boq_id: b })))); },
+      async setBoqQty(id, qty, unit) { const r = await sb.rpc('boq_set_qty', { p_id: id, p_qty: qty, p_unit: unit }); chk(r); return r.data; },
       async setBoqLineItems(pid, boqId, itemIds) { chk(await sb.from('boq_links').delete().eq('project_id', pid).eq('boq_id', boqId)); if (itemIds.length) chk(await sb.from('boq_links').insert(itemIds.map(i => ({ project_id: pid, item_id: i, boq_id: boqId })))); },
       // 2.10.0: "new" markers – changes by others (last 90 days) and what I have opened
       async changes(pid) { const since = new Date(Date.now() - 90 * 864e5).toISOString(); const r = await sb.from('item_changes').select('kind, ref, actor, at').eq('project_id', pid).gt('at', since).limit(5000); return r.error ? [] : r.data; },
