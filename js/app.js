@@ -1747,20 +1747,28 @@
       ${ed && !off ? `<button class="btn ghost block" id="dsv" style="margin-bottom:8px">${t('Preview PDF (not issued)')}</button><button class="btn block" id="dsi" ${M.mTot + M.sTot || M.isFri ? '' : 'disabled'}>${issued ? t('Re-issue {n} (replaces the issued copy)', { n: esc(no) }) : t('Sign and issue {n}', { n: esc(no) })}</button>
         <p class="small muted" id="dsst">${t('One tap: the app makes the PDF with your signature. Print it for the consultant to sign, then upload the signed copy here.')}</p>` : ''}
       <div class="section-h"><h2>${t('Issued daily reports')}</h2><span class="muted small">${list.length}</span></div>
-      ${list.some(r => r.status !== 'signed' && r.file_path) ? `<button class="btn ghost block" id="dsall" style="margin-bottom:8px">${I.doc} ${t('Download all awaiting the consultant ({n}) – one PDF to print', { n: list.filter(r => r.status !== 'signed' && r.file_path).length })}</button>` : ''}
+      ${list.some(r => r.status !== 'signed' && r.file_path) ? `<button class="btn ghost block" id="dsall" style="margin-bottom:8px">${I.doc} ${t('Download all awaiting the consultant ({n}) – to print or email', { n: list.filter(r => r.status !== 'signed' && r.file_path).length })}</button>` : ''}
       <div class="list">${list.length ? list.slice(0, 60).map(r => `<div class="item" data-ds="${r.day}" style="cursor:pointer"><div class="main"><div class="nm"><span dir="ltr">${esc(r.report_no)}</span> · ${t('Data {d}', { d: fmt(r.day) })}</div><div class="meta">${t('Report date {d}', { d: fmt(repDate(C, r)) })} · ${statusBadge(r)}</div></div><span class="chev">›</span></div>`).join('') : `<div class="empty">${t('No daily report issued yet.')}</div>`}</div>`, { back: true });
     $('#dsd').onchange = e => { DSR.day = e.target.value; quiet(renderDsr); };
     $$('[data-ds]').forEach(x => x.onclick = () => { DSR.day = x.dataset.ds; quiet(renderDsr); scrollTo(0, 0); });
     // 2.16.5: every report still awaiting the consultant, oldest first, in one PDF for printing and signing
     if ($('#dsall')) $('#dsall').onclick = async () => { const b = $('#dsall'), txt = b.innerHTML; b.disabled = true;
       try { await loadScriptOnce(LIBS.plib[0], () => window.PDFLib, LIBS.plib[1]);
-        const todo = list.filter(r => r.status !== 'signed' && r.file_path).sort((a, c) => a.day < c.day ? -1 : 1), out = await window.PDFLib.PDFDocument.create();
+        // 2.16.7 (Amer 17-Dec): Roma emails them to the consultant – split into parts of up to ~18 MB (email attachment limit)
+        const todo = list.filter(r => r.status !== 'signed' && r.file_path).sort((a, c) => a.day < c.day ? -1 : 1), LIM = 18e6, parts = [];
+        let out = null, size = 0, first = null, last = null;
+        const flush = async () => { if (out) parts.push({ blob: new Blob([await out.save()], { type: 'application/pdf' }), first, last }); out = null; size = 0; };
         for (let k = 0; k < todo.length; k++) { b.textContent = t('Preparing {i} of {n}…', { i: k + 1, n: todo.length });
-          const src = await window.PDFLib.PDFDocument.load(await (await api.fileBlob('reports', todo[k].file_path)).arrayBuffer());
-          (await out.copyPages(src, src.getPageIndices())).forEach(pg => out.addPage(pg)); }
-        const blob = new Blob([await out.save()], { type: 'application/pdf' }), a = document.createElement('a');
-        a.href = URL.createObjectURL(blob); a.download = `${S.project.code}-Daily Site Reports awaiting consultant - ${todo[0].report_no} to ${todo[todo.length - 1].report_no} - ${DashFmt(today())}.pdf`; document.body.appendChild(a); a.click(); a.remove();
-        toast(t('{n} reports in one PDF', { n: todo.length })); }
+          const buf = await (await api.fileBlob('reports', todo[k].file_path)).arrayBuffer();
+          if (out && size + buf.byteLength > LIM) await flush();
+          if (!out) { out = await window.PDFLib.PDFDocument.create(); first = todo[k].report_no; }
+          const src = await window.PDFLib.PDFDocument.load(buf);
+          (await out.copyPages(src, src.getPageIndices())).forEach(pg => out.addPage(pg)); size += buf.byteLength; last = todo[k].report_no; }
+        await flush();
+        for (let k = 0; k < parts.length; k++) { const P = parts[k], a = document.createElement('a');
+          a.href = URL.createObjectURL(P.blob); a.download = `${S.project.code}-Daily Site Reports awaiting consultant - ${P.first} to ${P.last}${parts.length > 1 ? ` - Part ${k + 1} of ${parts.length}` : ''} - ${DashFmt(today())}.pdf`;
+          document.body.appendChild(a); a.click(); a.remove(); await new Promise(r => setTimeout(r, 800)); }
+        toast(parts.length > 1 ? t('{n} reports in {p} PDFs (each small enough to email)', { n: todo.length, p: parts.length }) : t('{n} reports in one PDF', { n: todo.length })); }
       catch (err) { toast(err.message, true); }
       b.disabled = false; b.innerHTML = txt; };
     if ($('#dsrr')) $('#dsrr').oninput = e => { DSR.rem = e.target.value; };
