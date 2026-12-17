@@ -1775,7 +1775,7 @@
       // 2.16.2 (Amer 17-Dec): an admin correcting a report issued by someone else can keep that person as signatory
       if (issued?.contractor?.sig && issued.contractor.by && issued.contractor.by !== S.me.id && isAdmin() && confirm(t('Keep {n} as the contractor signatory (his signature and name)? Cancel to sign yourself.', { n: issued.contractor.name || '' }))) {
         const btn = $('#dsi'); btn.disabled = true; $('#dsst').textContent = t('Making the PDF…');
-        try { const content = { ...dsrContent(M, no), prepared: issued.content?.prepared || issued.contractor.name };
+        try { const content = { ...dsrContent(M, no), prepared: issued.contractor.name || issued.content?.prepared };
           const contractor = { ...issued.contractor, at: new Date().toISOString(), reissued_by: S.me.id };
           const blob = await dsrPdf(content, contractor, null), path = await api.putDailyPdf(S.project.id, DSR.day, blob), old = issued.file_path;
           await api.issueDaily(S.project.id, { day: DSR.day, report_no: no, content, file_path: path, contractor, consultant: null, status: 'issued' });
