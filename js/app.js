@@ -1786,7 +1786,8 @@
       sheet(`<h2 style="margin:0 0 4px">${t('Email to the consultant for signature')}</h2><div class="small muted">${esc(info.consultant || '')} · ${t('{n} reports awaiting the consultant', { n })}</div>
         <div class="field" style="margin-top:10px"><label>${t('To')}</label><input class="input" id="mto" dir="ltr" value="${esc(cons.map(c => c.email).join('; '))}"></div>
         <div class="field"><label>${t('Cc')}</label><input class="input" id="mcc" dir="ltr" value="${esc(cc.join('; '))}"></div>
-        <p class="small muted">${t('The app prepares the email with the reports attached (split into several emails if the files are too big for one). Open the downloaded email file – Outlook shows it ready, with the attachments. Add your signature (Insert › Signature) and press Send.')}</p>
+        <p class="small muted">${S.me.email_sig ? t('The app prepares the email with the reports attached (split into several emails if the files are too big for one). Open the downloaded email file – Outlook shows it ready, with the attachments. Check it and press Send.') : t('The app prepares the email with the reports attached (split into several emails if the files are too big for one). Open the downloaded email file – Outlook shows it ready, with the attachments. Add your signature (Insert › Signature) and press Send.')}</p>
+        ${S.me.email_sig ? `<div class="small muted">${t('Your email signature (Account page) is added at the end:')}</div><img src="${esc(S.me.email_sig)}" alt="" style="max-width:100%;border:1px solid var(--line,#ddd);border-radius:6px;margin:4px 0 10px">` : ''}
         <button class="btn block" id="mgo">${t('Prepare the email')}</button>`, (el, close) => {
         $('#mgo', el).onclick = async () => {
           const to = $('#mto', el).value.trim(); if (!to) return toast(t('Enter the consultant’s email.'), true);
@@ -1812,8 +1813,16 @@ Kindly sign and return the signed copies at your earliest convenience.
 
 `;   // 2.16.12 (Amer): no closing / name – the sender adds her own Outlook signature
               const bd = '----=_PMCS_' + Math.random().toString(36).slice(2);
+              const u64 = str => btoa(unescape(encodeURIComponent(str))).replace(/.{76}/g, '$&\r\n');
+              // 2.16.13: the sender's saved signature image (Account page) goes under the text, as in Outlook
+              const sig = /^data:image\/(png|jpeg);base64,/.exec(S.me.email_sig || ''), bd2 = bd + '_r';
+              const textPart = sig ? [`Content-Type: multipart/related; boundary="${bd2}"`, '', `--${bd2}`, 'Content-Type: text/html; charset="utf-8"', 'Content-Transfer-Encoding: base64', '',
+                  u64(`<html><body style="font-family:Calibri,Arial,sans-serif;font-size:11pt">${esc(body).replace(/\n/g, '<br>')}Best regards,<br><br><img src="cid:pmcs-sig" alt="" style="max-width:624px"></body></html>`), '',
+                  `--${bd2}`, `Content-Type: image/${sig[1]}; name="signature.${sig[1] === 'png' ? 'png' : 'jpg'}"`, 'Content-Transfer-Encoding: base64', 'Content-ID: <pmcs-sig>', `Content-Disposition: inline; filename="signature.${sig[1] === 'png' ? 'png' : 'jpg'}"`, '',
+                  S.me.email_sig.slice(sig[0].length).replace(/.{76}/g, '$&\r\n'), '', `--${bd2}--`, '']
+                : ['Content-Type: text/plain; charset="utf-8"', 'Content-Transfer-Encoding: base64', '', u64(body.replace(/\n/g, '\r\n')), ''];
               const eml = [`To: ${to.replace(/;\s*/g, ', ')}`, $('#mcc', el).value.trim() ? `Cc: ${$('#mcc', el).value.trim().replace(/;\s*/g, ', ')}` : '', `Subject: ${enc(subj)}`, 'X-Unsent: 1', 'MIME-Version: 1.0', `Content-Type: multipart/mixed; boundary="${bd}"`, '',
-                `--${bd}`, 'Content-Type: text/plain; charset="utf-8"', 'Content-Transfer-Encoding: base64', '', btoa(unescape(encodeURIComponent(body.replace(/\n/g, '\r\n')))).replace(/.{76}/g, '$&\r\n'), '',
+                `--${bd}`, ...textPart,
                 `--${bd}`, `Content-Type: application/pdf; name="${P.name}"`, 'Content-Transfer-Encoding: base64', `Content-Disposition: attachment; filename="${P.name}"`, '', b64(P.bytes), '', `--${bd}--`, ''].filter((x, i) => x !== '' || i > 4).join('\r\n');
               await saveBlob(new Blob([eml], { type: 'message/rfc822' }), `${p.code} - Email to consultant - ${f.report_no} to ${l.report_no}${m > 1 ? ` - ${k + 1} of ${m}` : ''}.eml`);
             }
@@ -4217,6 +4226,10 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
     shell('Account', `
       <div class="card"><h3 class="card-h">${t('My details')}</h3>
         ${row('Employee ID', u.employee_id, true)}${row('Name', isAr() && u.full_name_ar ? u.full_name_ar : u.full_name)}${row('Designation', u.designation)}${row('Department', u.department)}${row('Work email', u.email, true)}</div>
+      <div class="card"><h3 class="card-h">${t('Email signature')}</h3>
+        <p class="small muted" style="margin:0 0 8px">${t('Added at the end of emails the app prepares for you (e.g. daily reports to the consultant).')}</p>
+        ${u.email_sig ? `<img src="${esc(u.email_sig)}" alt="" style="max-width:100%;border:1px solid var(--line,#ddd);border-radius:6px;margin-bottom:8px">` : ''}
+        <div class="two"><label class="btn ghost block" style="margin:0">${u.email_sig ? t('Replace') : t('Upload signature image')}<input type="file" id="esig" accept="image/*" hidden></label>${u.email_sig ? `<button class="btn ghost block" id="esigx">${t('Remove')}</button>` : ''}</div></div>
       <div class="section-h"><h2>${t('My projects')}</h2></div>
       <div class="list" style="margin-bottom:14px">${projRows}</div>
       <button class="btn ghost block mb" id="lang">${isAr() ? 'English' : 'العربية'}</button>
@@ -4228,6 +4241,11 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
       <p class="small muted" style="text-align:center;margin-top:14px">${t('Last sign-in')}: ${u.last_sign_in_at ? new Date(u.last_sign_in_at).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '–'} · ${t('Version')} ${CFG.version}</p>`);
     $$('.item[data-p]').forEach(r => r.onclick = () => { selectProject(S.projects.find(p => p.id === r.dataset.p)); renderAccount(); });
     bindLang(renderAccount);
+    $('#esig').onchange = async e => { const f = e.target.files[0]; if (!f) return;
+      try { const img = await createImageBitmap(f), w = Math.min(650, img.width), c = document.createElement('canvas'); c.width = w; c.height = Math.round(img.height * w / img.width);
+        const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+        const url = c.toDataURL('image/jpeg', 0.8); await api.updateMe({ email_sig: url }); S.me.email_sig = url; toast(t('Saved')); renderAccount(); } catch (err) { toast(err.message, true); } };
+    if ($('#esigx')) $('#esigx').onclick = async () => { try { await api.updateMe({ email_sig: null }); S.me.email_sig = null; renderAccount(); } catch (err) { toast(err.message, true); } };
     $('#cpw').onclick = () => { const [html, bind] = passwordForm('Change password', null, () => document.querySelector('.sheet-bg')?.remove()); sheet(html, el => bind(el)); };
     $('#so').onclick = async () => { await api.signOut(); S.me = null; location.hash = ''; boot(); };
   }
