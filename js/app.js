@@ -1772,6 +1772,17 @@
       try { const blob = await dsrPdf(dsrContent(M, no), null, null), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${no} - Data ${DashFmt(DSR.day)} (preview).pdf`; document.body.appendChild(a); a.click(); a.remove(); $('#dsst').textContent = t('Preview downloaded – not issued.'); }
       catch (err) { toast(err.message, true); $('#dsst').textContent = ''; } bt.disabled = false; };
     if ($('#dsi')) $('#dsi').onclick = async () => {
+      // 2.16.2 (Amer 17-Dec): an admin correcting a report issued by someone else can keep that person as signatory
+      if (issued?.contractor?.sig && issued.contractor.by && issued.contractor.by !== S.me.id && isAdmin() && confirm(t('Keep {n} as the contractor signatory (his signature and name)? Cancel to sign yourself.', { n: issued.contractor.name || '' }))) {
+        const btn = $('#dsi'); btn.disabled = true; $('#dsst').textContent = t('Making the PDF…');
+        try { const content = { ...dsrContent(M, no), prepared: issued.content?.prepared || issued.contractor.name };
+          const contractor = { ...issued.contractor, at: new Date().toISOString(), reissued_by: S.me.id };
+          const blob = await dsrPdf(content, contractor, null), path = await api.putDailyPdf(S.project.id, DSR.day, blob), old = issued.file_path;
+          await api.issueDaily(S.project.id, { day: DSR.day, report_no: no, content, file_path: path, contractor, consultant: null, status: 'issued' });
+          if (old) api.rmFiles('reports', [old]).catch(() => {}); toast(t('{n} issued', { n: no })); quiet(renderDsr); }
+        catch (err) { toast(err.message, true); btn.disabled = false; $('#dsst').textContent = ''; }
+        return;
+      }
       const prevSig = (() => { try { return JSON.parse(localStorage.getItem('pmcs-sig:' + S.me.id) || 'null'); } catch { return null; } })();
       let sig = prevSig && confirm(t('Use your saved signature ({n})? Cancel to sign again.', { n: prevSig.name })) ? { ...prevSig, at: new Date().toISOString() } : null;
       if (!sig) { sig = await signPad(t('Contractor signature'), meName(), t('Signed for Rapid Building General Contracting (Mabani).')); if (!sig) return;
@@ -1851,7 +1862,7 @@
       .dsr .bd{height:960px;overflow:hidden}.dsr .ft{position:absolute;left:40px;right:40px;bottom:22px;display:flex;justify-content:space-between;font-size:9px;color:#868A8B;border-top:1px solid #E1EDEF;padding-top:4px}
       .dsr h3{font-size:12px;color:#fff;background:#3C4D57;margin:10px 0 4px;padding:3px 8px}.dsr table{width:100%;border-collapse:collapse}.dsr th,.dsr td{border:1px solid #c9d3d6;padding:3px 6px;text-align:left;vertical-align:top}
       .dsr th{background:#E1EDEF;font-weight:700}.dsr td.n{text-align:right}.dsr tr.t td{font-weight:700;background:#FAF8F0}.dsr table.kv{table-layout:fixed;width:100%!important}.dsr .b{width:100%}.dsr table.kv th{width:16%}.dsr table.kv td{width:34%}.dsr .note{font-size:9.5px;color:#868A8B;margin-top:3px}.dsr p{margin:4px 0}.dsr ul{margin:4px 0 4px 18px;padding:0}
-      .dsr .ph{display:flex;gap:10px;margin-bottom:6px}.dsr figure{margin:0;flex:1;border:1px solid #c9d3d6;padding:4px}.dsr figure img,.dsr .noimg{width:100%;height:250px;object-fit:cover;display:block;background:#eee}.dsr figcaption{font-size:9.5px;margin-top:3px}
+      .dsr .ph{display:flex;gap:10px;margin-bottom:6px}.dsr figure{margin:0;flex:0 0 calc(50% - 5px);box-sizing:border-box;border:1px solid #c9d3d6;padding:4px}.dsr figure img,.dsr .noimg{width:100%;height:250px;object-fit:cover;display:block;background:#eee}.dsr figcaption{font-size:9.5px;margin-top:3px}
       .dsr table.sig td{height:110px;width:50%}.dsr table.sig img{height:60px;display:block;margin-bottom:4px}.dsr .sl{height:60px}`;
   async function pagedPdf(blocks, _css, o) {
     await loadScriptOnce(LIBS.h2c[0], () => window.html2canvas, LIBS.h2c[1]); await loadScriptOnce(LIBS.pdf[0], () => window.jspdf, LIBS.pdf[1]);

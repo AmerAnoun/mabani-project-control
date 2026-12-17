@@ -1385,6 +1385,7 @@
     'Data date (cut-off)': 'تاريخ البيانات (القطع)',
     'Report date {d}': 'تاريخ التقرير {d}',
     'Data {d}': 'بيانات {d}',
+    'Keep {n} as the contractor signatory (his signature and name)? Cancel to sign yourself.': 'الإبقاء على {n} موقّعاً عن المقاول (توقيعه واسمه)؟ اضغط إلغاء لتوقّع بنفسك.',
     'Working days': 'أيام العمل',
     'Days with adverse weather': 'أيام الطقس السيئ',
     'Hours lost (recorded)': 'الساعات المفقودة (المسجلة)',
