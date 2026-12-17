@@ -864,6 +864,7 @@
   const LIBS = {
     h2c: ['https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js', 'sha384-ZZ1pncU3bQe8y31yfZdMFdSpttDoPmOZg2wguVK9almUodir1PghgT0eY7Mrty8H'],
     pdf: ['https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js', 'sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk'],
+    plib: ['https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js', 'sha384-weMABwrltA6jWR8DDe9Jp5blk+tZQh7ugpCsF3JwSA53WZM9/14PjS5LAJNHNjAI'],
   };
   const AREA = { MSQ: 'Mosque', RES: 'Residence', EXT: 'External Works' };
   // look-ahead from the P6 export: construction by area, then engineering and procurement counts
@@ -1664,7 +1665,10 @@
     const iss = issues.filter(i => String(i.entered_at || '').slice(0, 10) === day || (i.status === 'active' && String(i.entered_at || '').slice(0, 10) <= day)).map(i => i.text);
     const isFri = new Date(day + 'T00:00:00').getDay() === 5;
     const m = mp.reduce((a, r) => a + r.m, 0), s = mp.reduce((a, r) => a + r.s, 0);
-    return { day, weather: wx, isFri, manpower: mp, mTot: m, sTot: s, equipment: eq, work, deliveries: dl, photos: ph, hse, issues: iss, manhours: (m + s) * 8 };
+    // 2.16.5: deliveries entered on the report without a delivery note (daily_work kind 'delivery') – report only
+    const man = work.filter(w => w.kind === 'delivery');
+    dl.push(...man.map(w => ({ dn: 'DN to follow', material: w.description, qty: w.qty, unit: w.unit || '', manual: true, id: w.id, remarks: w.remarks || '' })));
+    return { day, weather: wx, isFri, manpower: mp, mTot: m, sTot: s, equipment: eq, work: work.filter(w => w.kind !== 'delivery'), manual: man, itemNames: [...new Set(items.map(i => i.material).filter(Boolean))].sort(), deliveries: dl, photos: ph, hse, issues: iss, manhours: (m + s) * 8 };
   }
   // 2.16.0: weather register – every working day since the first daily report, flagged against the limits, with the impact recorded in the DSR
   async function renderWeather() {
@@ -1721,7 +1725,7 @@
         ${ok(!!wx && !(wfl.length && !DSR.wi.impact), wx ? `${t('Weather')}: ${wx.tmax}° / ${wx.tmin}°C · ${t('wind {w} km/h', { w: wx.wind })}${wx.gust != null ? ' · ' + t('gusts {g} km/h', { g: wx.gust }) : ''}${wx.rain ? ' · ' + t('rain {r} mm', { r: wx.rain }) : ''}${wx.desc ? ' · ' + t(wx.desc) : ''}${wfl.length ? '<br><b style="color:var(--bad)">' + esc(wfl.join(' · ')) + '</b>' + (DSR.wi.impact ? '' : ' – ' + t('record the impact on site below')) : ''}` : t('Weather not available – check the connection'))}
         ${ok(M.mTot + M.sTot || M.isFri, M.mTot + M.sTot ? t('Manpower: {n} (Mabani {m} · Sub {s})', { n: M.mTot + M.sTot, m: M.mTot, s: M.sTot }) + (M.equipment.some(e => e.qty) ? ' · ' + t('{n} equipment', { n: M.equipment.reduce((a, e) => a + e.qty, 0) }) : '') : M.isFri ? t('Friday – non-working day') : t('Manpower not entered'), '#/daily', 'Daily')}
         ${ok(M.work.length, M.work.length ? t('{n} work item(s) with quantities', { n: M.work.length }) : t('No work quantities yet – add them below'))}
-        ${ok(true, M.deliveries.length ? t('{n} delivery note(s) received today', { n: M.deliveries.length }) : t('No delivery notes received today'), '#/delivery', 'Delivery notes')}
+        ${ok(true, M.deliveries.length ? t('{n} delivery note(s) received today', { n: M.deliveries.length - M.manual.length }) + (M.manual.length ? ' · ' + t('{n} without a delivery note', { n: M.manual.length }) : '') : t('No delivery notes received today'), '#/delivery', 'Delivery notes')}
         ${ok(true, M.photos.length ? t('{n} photo(s) taken today', { n: M.photos.length }) : t('No photos today'), '#/photos', 'Photos')}
         ${ok(true, M.hse.length ? t('HSE: {n} entry(ies) today', { n: M.hse.length }) : t('HSE: no incident recorded today (NIL)'), '#/hselog', 'HSE log')}
       </div>
@@ -1733,7 +1737,8 @@
       <div class="card"><div class="ov-h">${t('Work done today – quantities')}</div>
         ${M.work.length ? `<div class="list">${M.work.map(w => `<div class="item" data-w="${w.id}" style="cursor:pointer"><div class="main"><div class="nm">${esc(w.description)}</div><div class="meta">${esc(w.location || '')}${w.qty != null ? ` · <b dir="ltr">${fq(+w.qty, w.unit)}</b>` : ''}${w.remarks ? ' · ' + esc(w.remarks) : ''}</div></div><span class="chev">›</span></div>`).join('')}</div>` : `<p class="small muted" style="margin:0">${t('Nothing yet.')}</p>`}
         ${ed ? `<button class="btn ghost block" id="dwa" style="margin-top:8px">+ ${t('Add work quantity')}</button>` : ''}</div>
-      ${M.deliveries.length ? `<div class="card"><div class="ov-h">${t('Materials delivered to site')}</div>${M.deliveries.map(d => `<div class="kvrow"><span>${esc(d.material)}<br><span class="small muted" dir="ltr">DN ${esc(d.dn)}</span></span><b dir="ltr">${d.qty != null ? fq(+d.qty, d.unit) : '–'}</b></div>`).join('')}</div>` : ''}
+      ${off ? '' : `<div class="card"><div class="ov-h">${t('Materials delivered to site')}</div>${M.deliveries.length ? M.deliveries.map(d => `<div class="kvrow" ${d.manual && ed ? `data-md="${d.id}" style="cursor:pointer"` : ''}><span>${esc(d.material)}<br><span class="small muted" dir="ltr">${d.manual ? `<span class="badge warn">${t('DN to follow')}</span>${d.remarks ? ' · ' + esc(d.remarks) : ''}` : 'DN ' + esc(d.dn)}</span></span><b dir="ltr">${d.qty != null ? fq(+d.qty, d.unit) : '–'}</b></div>`).join('') : `<p class="small muted" style="margin:0">${t('No delivery notes received on this day.')}</p>`}
+        ${ed ? `<button class="btn ghost block" id="dma" style="margin-top:8px">+ ${t('Add delivery without a delivery note')}</button>` : ''}</div>`}
       ${M.photos.length ? `<div class="card"><div class="ov-h">${t('Photos in the report')} <span class="muted small">${DSR.pick.length}/6</span></div><div class="gal">${M.photos.map(p => { const i = DSR.pick.indexOf(p.id);
         return `<button data-dp="${p.id}" class="${i >= 0 ? 'sel' : ''}"><img src="${esc(p.url)}" alt="" loading="lazy">${i >= 0 ? `<i>${i + 1}</i>` : ''}<em>${esc(p.caption || '')}</em></button>`; }).join('')}</div></div>` : ''}
       <div class="card"><div class="ov-h">${t('Remarks, instructions and plan')}</div>
@@ -1742,9 +1747,22 @@
       ${ed && !off ? `<button class="btn ghost block" id="dsv" style="margin-bottom:8px">${t('Preview PDF (not issued)')}</button><button class="btn block" id="dsi" ${M.mTot + M.sTot || M.isFri ? '' : 'disabled'}>${issued ? t('Re-issue {n} (replaces the issued copy)', { n: esc(no) }) : t('Sign and issue {n}', { n: esc(no) })}</button>
         <p class="small muted" id="dsst">${t('One tap: the app makes the PDF with your signature. Print it for the consultant to sign, then upload the signed copy here.')}</p>` : ''}
       <div class="section-h"><h2>${t('Issued daily reports')}</h2><span class="muted small">${list.length}</span></div>
+      ${list.some(r => r.status !== 'signed' && r.file_path) ? `<button class="btn ghost block" id="dsall" style="margin-bottom:8px">${I.doc} ${t('Download all awaiting the consultant ({n}) – one PDF to print', { n: list.filter(r => r.status !== 'signed' && r.file_path).length })}</button>` : ''}
       <div class="list">${list.length ? list.slice(0, 60).map(r => `<div class="item" data-ds="${r.day}" style="cursor:pointer"><div class="main"><div class="nm"><span dir="ltr">${esc(r.report_no)}</span> · ${t('Data {d}', { d: fmt(r.day) })}</div><div class="meta">${t('Report date {d}', { d: fmt(repDate(C, r)) })} · ${statusBadge(r)}</div></div><span class="chev">›</span></div>`).join('') : `<div class="empty">${t('No daily report issued yet.')}</div>`}</div>`, { back: true });
     $('#dsd').onchange = e => { DSR.day = e.target.value; quiet(renderDsr); };
     $$('[data-ds]').forEach(x => x.onclick = () => { DSR.day = x.dataset.ds; quiet(renderDsr); scrollTo(0, 0); });
+    // 2.16.5: every report still awaiting the consultant, oldest first, in one PDF for printing and signing
+    if ($('#dsall')) $('#dsall').onclick = async () => { const b = $('#dsall'), txt = b.innerHTML; b.disabled = true;
+      try { await loadScriptOnce(LIBS.plib[0], () => window.PDFLib, LIBS.plib[1]);
+        const todo = list.filter(r => r.status !== 'signed' && r.file_path).sort((a, c) => a.day < c.day ? -1 : 1), out = await window.PDFLib.PDFDocument.create();
+        for (let k = 0; k < todo.length; k++) { b.textContent = t('Preparing {i} of {n}…', { i: k + 1, n: todo.length });
+          const src = await window.PDFLib.PDFDocument.load(await (await api.fileBlob('reports', todo[k].file_path)).arrayBuffer());
+          (await out.copyPages(src, src.getPageIndices())).forEach(pg => out.addPage(pg)); }
+        const blob = new Blob([await out.save()], { type: 'application/pdf' }), a = document.createElement('a');
+        a.href = URL.createObjectURL(blob); a.download = `${S.project.code}-Daily Site Reports awaiting consultant - ${todo[0].report_no} to ${todo[todo.length - 1].report_no} - ${DashFmt(today())}.pdf`; document.body.appendChild(a); a.click(); a.remove();
+        toast(t('{n} reports in one PDF', { n: todo.length })); }
+      catch (err) { toast(err.message, true); }
+      b.disabled = false; b.innerHTML = txt; };
     if ($('#dsrr')) $('#dsrr').oninput = e => { DSR.rem = e.target.value; };
     if ($('#dsrp')) $('#dsrp').oninput = e => { DSR.plan = e.target.value; };
     $$('[data-wi]').forEach(b => b.onclick = () => { DSR.wi.impact = DSR.wi.impact === b.dataset.wi ? '' : b.dataset.wi; quiet(renderDsr); });
@@ -1765,6 +1783,20 @@
       if ($('#wdel', el)) $('#wdel', el).onclick = async () => { try { await api.delWork(w.id); close(); quiet(renderDsr); } catch (err) { toast(err.message, true); } };
     });
     if ($('#dwa')) $('#dwa').onclick = () => workForm(null);
+    const manForm = w => sheet(`<h2 style="margin:0 0 4px">${t('Delivery without a delivery note')} · ${fmt(DSR.day)}</h2><p class="small muted" style="margin:0 0 8px">${t('Shown in the daily report as “DN to follow”. Not counted in Procurement until the delivery note is uploaded.')}</p>
+      <div class="field"><label>${t('Material')}</label><input class="input" id="mdm" list="mdml" value="${esc(w?.description || '')}"><datalist id="mdml">${M.itemNames.map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>
+      <div class="two"><div class="field"><label>${t('Quantity')}</label><input class="input num" id="mdq" inputmode="decimal" value="${w?.qty ?? ''}"></div><div class="field"><label>${t('Unit')}</label><input class="input" id="mdu" list="wul" value="${esc(w?.unit || '')}"><datalist id="wul">${['m3', 'm2', 'm', 'ton', 'kg', 'nos', 'PCS', 'bags', 'LS'].map(u => `<option value="${u}">`).join('')}</datalist></div></div>
+      <div class="field"><label>${t('Remarks')}</label><input class="input" id="mdr" value="${esc(w?.remarks || '')}"></div>
+      <button class="btn block" id="mdgo">${t('Save')}</button>${w ? `<button class="btn ghost block" id="mddel" style="margin-top:8px;color:var(--late)">${t('Delete')}</button>` : ''}`, (el, close) => {
+      el.guard = true;
+      $('#mdgo', el).onclick = async () => { const description = $('#mdm', el).value.trim(); if (!description) return toast(t('Enter the material.'), true);
+        const q = $('#mdq', el).value.replace(',', '.').trim();
+        try { await api.saveWork(S.project.id, { id: w?.id, day: DSR.day, kind: 'delivery', description, location: null, qty: q === '' ? null : +q, unit: $('#mdu', el).value.trim() || null, remarks: $('#mdr', el).value.trim() || null });
+          close(); quiet(renderDsr); } catch (err) { toast(err.message, true); } };
+      if ($('#mddel', el)) $('#mddel', el).onclick = async () => { try { await api.delWork(w.id); close(); quiet(renderDsr); } catch (err) { toast(err.message, true); } };
+    });
+    if ($('#dma')) $('#dma').onclick = () => manForm(null);
+    $$('[data-md]').forEach(x => x.onclick = () => manForm(M.manual.find(w => String(w.id) === x.dataset.md)));
     $$('[data-w]').forEach(x => x.onclick = () => ed && workForm(M.work.find(w => String(w.id) === x.dataset.w)));
     if ($('#dso')) $('#dso').onclick = () => openFile('reports', issued.file_path, dsrFile({ ...issued, status: 'issued' }));
     if ($('#dss')) $('#dss').onclick = () => openFile('reports', issued.consultant.scan_path, `${issued.report_no} - ${DashFmt(issued.day)} (signed).${issued.consultant.scan_path.split('.').pop()}`);
@@ -3360,23 +3392,41 @@ Document Controller – MABANI`;
   const PURPOSE_DIR = { progress: 'Progress', closeout: 'Closeout', safety: 'Safety', qaqc: 'QA-QC' };
   const purposeOf = p => p.purpose || 'progress';
   const purposeTag = p => purposeOf(p) === 'progress' ? '' : `<b class="pp-tag ${purposeOf(p)}">${t((PURPOSES.find(x => x[0] === purposeOf(p)) || [])[1] || '')}</b>`;
-  function photoSheet(p, after) {
-    const edit = can('photos');
-    sheet(`<img src="${esc(p.full_url || p.url)}" style="width:100%;border-radius:10px" alt="">
+  // 2.16.5: browse the filtered photos inside the viewer – swipe on phones, arrows (and keyboard ← →) on computers
+  function photoSheet(p0, after, list) {
+    const edit = can('photos'), L = (list && list.length ? list : [p0]).filter(Boolean); let i = Math.max(0, L.findIndex(x => x.id === p0.id));
+    const desk = matchMedia('(hover:hover) and (pointer:fine)').matches;
+    const body = p => `<div class="pvw" style="position:relative;touch-action:pan-y"><img id="pvi" src="${esc(p.full_url || p.url)}" style="width:100%;border-radius:10px;display:block;user-select:none" alt="" draggable="false">
+        ${L.length > 1 && desk ? `<button class="pvn" data-nv="-1" aria-label="${t('Previous')}" style="left:6px">‹</button><button class="pvn" data-nv="1" aria-label="${t('Next')}" style="right:6px">›</button>` : ''}
+        ${L.length > 1 ? `<span class="pvc">${i + 1} / ${L.length}</span>` : ''}</div>
       <p style="margin:8px 0 4px">${purposeTag(p)} ${p.item ? `<b>${esc(p.item)}</b> · ` : ''}${p.area ? `<b>${esc(areaLabel(p.area))}</b> · ` : ''}${fmt(p.taken_on)}</p>
       ${edit ? `<div class="field" style="margin-top:8px"><label>${t('Caption')}</label><input class="input" id="pcap" value="${esc(p.caption || '')}" placeholder="${t('Add a caption')}"></div>
         <button class="btn block" id="pcsave">${t('Save caption')}</button>` : `<p>${esc(p.caption || '')}</p>`}
       ${p.id && mine(p.entered_by) && !p.archived ? `<div class="two" style="margin-top:10px"><label class="btn ghost" for="prf" style="text-align:center">${t('Replace photo')}</label><input type="file" id="prf" accept="image/*" class="hidden">
-        <button class="btn ghost" id="pdl" style="color:var(--late)">${t('Delete photo')}</button></div>` : ''}`, (el, close) => {
-      if ($('#prf', el)) $('#prf', el).onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-        try { toast(t('Uploading…')); await api.replacePhoto(p, await shrink(f, 2560, 0.9), await shrink(f, 480, 0.75)); toast(t('Photo replaced')); close(); S.memo = {}; quiet(() => after ? after() : route()); } catch (err) { toast(err.message, true); } };
-      if ($('#pdl', el)) $('#pdl', el).onclick = async () => { if (!confirm(t('Delete this photo? This cannot be undone.'))) return;
-        try { await api.delPhoto(p); toast(t('Deleted')); close(); S.memo = {}; quiet(() => after ? after() : route()); } catch (err) { toast(err.message, true); } };
-      if (!edit) return;
-      $('#pcsave', el).onclick = async () => {
-        const v = $('#pcap', el).value.trim() || null; if (v === (p.caption || null)) return close();
-        try { await api.updatePhoto(p.id, { caption: v }); p.caption = v; toast(t('Caption saved')); close(); after?.(); } catch (err) { toast(err.message, true); }
+        <button class="btn ghost" id="pdl" style="color:var(--late)">${t('Delete photo')}</button></div>` : ''}`;
+    sheet(`<div id="pvb">${body(L[i])}</div>`, (el, close) => {
+      const bind = () => { const p = L[i];
+        $$('[data-nv]', el).forEach(b => b.onclick = e => { e.stopPropagation(); go(+b.dataset.nv); });
+        const im = $('#pvi', el); let x0 = null, y0 = null;
+        im.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
+        im.addEventListener('touchend', e => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0; x0 = null;
+          if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.4) go(dx < 0 ? 1 : -1); }, { passive: true });
+        if ($('#prf', el)) $('#prf', el).onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+          try { toast(t('Uploading…')); await api.replacePhoto(p, await shrink(f, 2560, 0.9), await shrink(f, 480, 0.75)); toast(t('Photo replaced')); close(); S.memo = {}; quiet(() => after ? after() : route()); } catch (err) { toast(err.message, true); } };
+        if ($('#pdl', el)) $('#pdl', el).onclick = async () => { if (!confirm(t('Delete this photo? This cannot be undone.'))) return;
+          try { await api.delPhoto(p); toast(t('Deleted')); close(); S.memo = {}; quiet(() => after ? after() : route()); } catch (err) { toast(err.message, true); } };
+        if (!edit) return;
+        $('#pcsave', el).onclick = async () => {
+          const v = $('#pcap', el).value.trim() || null; if (v === (p.caption || null)) return close();
+          try { await api.updatePhoto(p.id, { caption: v }); p.caption = v; toast(t('Caption saved')); close(); after?.(); } catch (err) { toast(err.message, true); }
+        };
       };
+      const go = d => { if (L.length < 2) return; i = (i + d + L.length) % L.length; $('#pvb', el).innerHTML = body(L[i]); bind();
+        const n = L[(i + d + L.length) % L.length]; if (n) { const im = new Image(); im.src = n.full_url || n.url; } };
+      const key = e => { if (!document.body.contains(el)) return document.removeEventListener('keydown', key); if (document.activeElement?.id === 'pcap') return;
+        if (e.key === 'ArrowRight') go(document.dir === 'rtl' ? -1 : 1); else if (e.key === 'ArrowLeft') go(document.dir === 'rtl' ? 1 : -1); };
+      document.addEventListener('keydown', key);
+      bind();
     });
   }
   const inputOf = l => (l.htmlFor && document.getElementById(l.htmlFor)) || l.querySelector('input[type=file]');
@@ -3423,7 +3473,7 @@ Document Controller – MABANI`;
       : `<div class="empty">${t('No site photos yet.')}</div>`}`, { back: true });
     $$('[data-a]').forEach(b => b.onclick = () => { G.area = msel(G.area, b.dataset.a); soft(renderGallery); });
     $$('[data-u]').forEach(b => b.onclick = () => { G.purpose = msel(G.purpose, b.dataset.u); soft(renderGallery); });
-    $$('[data-p]').forEach(b => b.onclick = () => photoSheet(photos.find(x => String(x.id) === b.dataset.p), () => soft(renderGallery)));
+    $$('[data-p]').forEach(b => b.onclick = () => photoSheet(photos.find(x => String(x.id) === b.dataset.p), () => soft(renderGallery), $$('[data-p]').map(x => photos.find(y => String(y.id) === x.dataset.p))));
   }
 
 
@@ -4060,7 +4110,7 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
     $$('[data-fu]').forEach(b => b.onclick = () => { S.phf.purpose = msel(S.phf.purpose, b.dataset.fu); soft(renderPhotos); });
     $$('[data-fa]').forEach(b => b.onclick = () => { S.phf.area = msel(S.phf.area, b.dataset.fa); soft(renderPhotos); });
     if ($('#item')) $('#item').onchange = $('#item').oninput = () => { if (U.purpose === 'closeout') U.item = $('#item').value; else U.ref = $('#item').value; };
-    $$('[data-ph]').forEach(el => el.onclick = () => photoSheet(photos.find(x => String(x.id) === el.dataset.ph), () => soft(renderPhotos)));
+    $$('[data-ph]').forEach(el => el.onclick = () => photoSheet(photos.find(x => String(x.id) === el.dataset.ph), () => soft(renderPhotos), $$('[data-ph]').map(x => photos.find(y => String(y.id) === x.dataset.ph))));
     // photos wait here until "Upload" is tapped
     U.pending = U.pending || [];
     $('#area').onchange = e => { U.area = e.target.value; };

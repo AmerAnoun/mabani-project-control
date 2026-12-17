@@ -1395,6 +1395,17 @@
     'Impact not recorded yet': 'لم يُسجّل التأثير بعد',
     'No adverse weather on site so far.': 'لا يوجد طقس سيئ في الموقع حتى الآن.',
     'Download Excel': 'تنزيل ملف Excel',
+    'Previous': 'السابق',
+    '{n} without a delivery note': '{n} بدون مذكرة تسليم',
+    'DN to follow': 'مذكرة التسليم لاحقاً',
+    'No delivery notes received on this day.': 'لم تُستلم مذكرات تسليم في هذا اليوم.',
+    'Add delivery without a delivery note': 'إضافة توريد بدون مذكرة تسليم',
+    'Delivery without a delivery note': 'توريد بدون مذكرة تسليم',
+    'Shown in the daily report as “DN to follow”. Not counted in Procurement until the delivery note is uploaded.': 'يظهر في التقرير اليومي «مذكرة التسليم لاحقاً». لا يُحتسب في المشتريات حتى تُرفع مذكرة التسليم.',
+    'Enter the material.': 'أدخل المادة.',
+    'Download all awaiting the consultant ({n}) – one PDF to print': 'تنزيل كل التقارير بانتظار الاستشاري ({n}) – ملف PDF واحد للطباعة',
+    'Preparing {i} of {n}…': 'جارٍ تجهيز {i} من {n}…',
+    '{n} reports in one PDF': '{n} تقرير في ملف PDF واحد',
   };
   let lang = 'en';
   function t(s, v) { let out = (lang === 'ar' && AR[s]) || s; if (v) for (const k in v) out = out.split('{' + k + '}').join(v[k]); return out; }
