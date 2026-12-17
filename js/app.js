@@ -1703,6 +1703,7 @@
   async function renderDsr() {
     if (!can('daily') && !can('view_progress') && !can('view_reports') && !isAdmin()) return renderHome();
     const ed = can('daily') || isAdmin();
+    if (!DSR.day) try { DSR.day = sessionStorage.getItem('pc-dsr-day') || ''; } catch (e) {}   // 2.16.9: an app update / reload keeps the day you opened
     const C0 = await siteCal(); DSR.day = DSR.day || (prevWd(C0, today()) < dsrStart() ? dsrStart() : prevWd(C0, today()));
     shell('Daily site report', `<div class="empty">${t('Loading…')}</div>`, { back: true });
     const [list, M, acts] = await Promise.all([api.dailyReports(S.project.id), dsrModel(DSR.day), ed && (can('site_progress') || can('view_progress')) ? loadActs().catch(() => []) : []]);
@@ -1748,9 +1749,12 @@
         <p class="small muted" id="dsst">${t('One tap: the app makes the PDF with your signature. Print it for the consultant to sign, then upload the signed copy here.')}</p>` : ''}
       <div class="section-h"><h2>${t('Issued daily reports')}</h2><span class="muted small">${list.length}</span></div>
       ${list.some(r => r.status !== 'signed' && r.file_path) ? `<button class="btn ghost block" id="dsall" style="margin-bottom:8px">${I.doc} ${t('Download all awaiting the consultant ({n}) – to print or email', { n: list.filter(r => r.status !== 'signed' && r.file_path).length })}</button>` : ''}
-      <div class="list">${list.length ? list.slice(0, 60).map(r => `<div class="item" data-ds="${r.day}" style="cursor:pointer"><div class="main"><div class="nm"><span dir="ltr">${esc(r.report_no)}</span> · ${t('Data {d}', { d: fmt(r.day) })}</div><div class="meta">${t('Report date {d}', { d: fmt(repDate(C, r)) })} · ${statusBadge(r)}</div></div><span class="chev">›</span></div>`).join('') : `<div class="empty">${t('No daily report issued yet.')}</div>`}</div>`, { back: true });
-    $('#dsd').onchange = e => { DSR.day = e.target.value; quiet(renderDsr); };
-    $$('[data-ds]').forEach(x => x.onclick = () => { DSR.day = x.dataset.ds; quiet(renderDsr); scrollTo(0, 0); });
+      <div class="list">${list.length ? (DSR.all ? list : list.slice(0, 30)).map(r => `<div class="item" data-ds="${r.day}" style="cursor:pointer"><div class="main"><div class="nm"><span dir="ltr">${esc(r.report_no)}</span> · ${t('Data {d}', { d: fmt(r.day) })}</div><div class="meta">${t('Report date {d}', { d: fmt(repDate(C, r)) })} · ${statusBadge(r)}</div></div><span class="chev">›</span></div>`).join('') : `<div class="empty">${t('No daily report issued yet.')}</div>`}</div>
+      ${list.length > 30 && !DSR.all ? `<button class="btn ghost block" id="dsmore" style="margin-top:10px">${t('Show all {n} reports', { n: list.length })}</button>` : ''}`, { back: true });
+    $('#dsd').onchange = e => { DSR.day = e.target.value; try { sessionStorage.setItem('pc-dsr-day', DSR.day); } catch (e) {} quiet(renderDsr); };
+    // 2.16.9: open the chosen report at the top of the page (quiet() used to restore the old list position)
+    $$('[data-ds]').forEach(x => x.onclick = async () => { DSR.day = x.dataset.ds; try { sessionStorage.setItem('pc-dsr-day', DSR.day); } catch (e) {} await quiet(renderDsr); scrollTo(0, 0); });
+    if ($('#dsmore')) $('#dsmore').onclick = () => { DSR.all = true; quiet(renderDsr); };
     // 2.16.5: every report still awaiting the consultant, oldest first, in one PDF for printing and signing
     if ($('#dsall')) $('#dsall').onclick = async () => { const b = $('#dsall'), txt = b.innerHTML; b.disabled = true;
       try { await loadScriptOnce(LIBS.plib[0], () => window.PDFLib, LIBS.plib[1]);
@@ -4486,7 +4490,8 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
     const hadSW = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.register('sw.js').catch(() => {});
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (!hadSW) return;   // a new version was installed in the background
-      const busy = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || document.querySelector('.sheet-bg');
+      // 2.16.9: never reload under someone who is reading or working – only on Home, at the top, with nothing open
+      const busy = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || document.querySelector('.sheet-bg') || !/^#\/home/.test(location.hash || '#/home') || window.scrollY > 50;
       if (!busy) location.reload(); else toast(t('A new version is ready – it opens the next time you start the app.')); });
   }
   boot();
