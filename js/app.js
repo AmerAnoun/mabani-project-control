@@ -356,7 +356,7 @@
       rv0 || can('site_progress') ? api.issues(pid0).then(l => { live.issuesWaiting = l.filter(x => x.status === 'proposed').length; live.issuesOpen = l.filter(x => x.status === 'active').length; }).catch(() => {}) : null,
       can('submittal_upload') || can('view_status') ? Promise.all([api.subLatest(pid0), api.subItems(pid0), api.subsDoneInP6(pid0)]).then(([u, items, done]) => { if (!u) return; const d = new Set(done), asAt = u.log_date || today();
         live.qaOpen = ['ncr', 'sor'].reduce((n, k) => n + (u.data?.qa?.[k] || []).filter(x => x.open).length, 0); live.engOverdue = new Set(items.filter(i => (i.extra?.kind || 'submittal') !== 'inspection' && i.status === 'NS' && !d.has(i.sub_activity_id) && i.extra?.planned_submission && i.extra.planned_submission < asAt).map(i => i.log_name + '|' + (i.ref || '#' + i.sn))).size; }).catch(() => {}) : null,
-      can('daily') || isAdmin() ? api.dailyReports(pid0).then(l => { live.dsrToday = l.some(r => r.day === today()); }).catch(() => {}) : null,
+      can('daily') || isAdmin() ? api.dailyReports(pid0).then(async l => { const C = await siteCal().catch(() => null), pd = C ? prevWd(C, today()) : null; live.dsrToday = l.some(r => r.content?.report_date === today() || r.day === pd); }).catch(() => {}) : null,
       api.registers(pid0).then(R => { if (R.authority && window.Registers) live.nocOverdue = window.Registers.nocRows(R.authority.data, addDays(today(), -7), today()).filter(r => r.overdue).length; }).catch(() => {}) ]);
     if (can('daily') || seeProg) [acts, days] = await Promise.all([seeProg ? loadActs() : [], (can('daily') || seeProg) ? api.dailyDays(S.project.id).catch(() => []) : []]);
     await liveP;
@@ -1640,7 +1640,11 @@
   const calWd = (C, d) => { const w = new Date(d + 'T00:00:00Z').getUTCDay() || 7; return C.workdays.includes(w) && !C.holidays.has(d); };
   const dsrNo = (list, day, C) => { const same = list.find(r => r.day === day); if (same) return same.report_no; let n = 0;
     for (let d = dsrStart(); d <= day; d = addDays(d, 1)) if (calWd(C, d)) n++; return `${S.project.code}-DSR-${String(Math.max(1, n)).padStart(3, '0')}`; };
-  const dsrFile = r => `${r.report_no} - ${DashFmt(r.day)}${r.status === 'signed' && r.consultant?.scan_path ? ' (signed)' : ''}.pdf`;
+  // 2.16.1 (Amer 17-Dec): the report is dated the next working day and covers the data (cut-off) date before it
+  const dsrFile = r => `${r.report_no} - Data ${DashFmt(r.day)}${r.status === 'signed' && r.consultant?.scan_path ? ' (signed)' : ''}.pdf`;
+  const stepWd = (C, d, k) => { let x = d; for (let i = 0; i < 30; i++) { x = new Date(Date.parse(x + 'T00:00:00Z') + k * 864e5).toISOString().slice(0, 10); if (calWd(C, x)) return x; } return x; };
+  const nextWd = (C, d) => stepWd(C, d, 1), prevWd = (C, d) => stepWd(C, d, -1);
+  const repDate = (C, r) => r?.content?.report_date || nextWd(C, r.day);
   const consName = () => (S.project.info?.contacts || []).find(c => /consult/i.test(c.company || ''))?.name || '';
   const phoneSign = () => S.project.info?.dsr_consultant_sign === 'phone';
   async function dsrModel(day) {
@@ -1674,7 +1678,7 @@
     const hrs = wdays.reduce((a, x) => a + (+x.wi?.hours || 0), 0), stop = k => wdays.filter(x => x.wi?.impact === k).length;
     const V = S.wxv = S.wxv || 'flag', list = (V === 'all' ? wdays : flagged).slice().reverse();
     shell('Weather register', `
-      <div class="card"><div class="small muted">${t('Site weather ({p}) for each working day since {d}, checked against: wind or gusts above {w} km/h, rain of {r} mm or more, thunderstorm.', { p: esc(S.project.info?.weather_place || 'Abu Dhabi'), d: fmt(from), w: L.wind, r: L.rain })}</div>
+      <div class="card"><div class="small muted">${t('Site weather ({p}) for each working day since {d}, checked against: wind above {w} km/h, rain of {r} mm or more, thunderstorm. Gusts are shown for information.', { p: esc(S.project.info?.weather_place || 'Abu Dhabi'), d: fmt(from), w: L.wind, r: L.rain })}</div>
         <div class="kv" style="margin-top:8px">${kvi('Working days', String(wdays.length))}${kvi('Days with adverse weather', String(wdays.filter(x => x.flags.length).length))}${kvi('Full stoppage', String(stop('full')))}${kvi('Partial stoppage', String(stop('partial')))}${kvi('Hours lost (recorded)', String(Math.round(hrs * 10) / 10))}</div>
         <button class="btn ghost block" id="wxx" style="margin-top:10px">${I.doc} ${t('Download Excel')}</button></div>
       <div class="chips" style="margin:10px 0"><button class="chip ${V === 'flag' ? 'on' : ''}" data-wv="flag">${t('Adverse weather or stoppage')} · ${flagged.length}</button><button class="chip ${V === 'all' ? 'on' : ''}" data-wv="all">${t('All working days')} · ${wdays.length}</button></div>
@@ -1686,7 +1690,7 @@
     $('#wxx').onclick = async () => { try { const X = await loadXLSX();
       const rows = [['Date', 'Day', 'DSR No.', 'Max temp °C', 'Min temp °C', 'Wind max km/h', 'Gusts max km/h', 'Rain mm', 'Conditions', 'Adverse weather', 'Impact on site', 'Hours lost', 'Activities stopped']];
       wdays.forEach(x => rows.push([DashFmt(x.day), new Date(x.day + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' }), x.no, x.w?.tmax ?? '', x.w?.tmin ?? '', x.w?.wind ?? '', x.w?.gust ?? '', x.w?.rain ?? '', x.w?.desc || '', x.en.join('; '), x.wi?.impact ? IMPACT[x.wi.impact] : '', x.wi?.hours ? +x.wi.hours : '', x.wi?.acts || '']));
-      rows.push([], [`Source: Open-Meteo, ${S.project.info?.weather_place || 'Abu Dhabi'} (${S.project.info?.lat ?? 24.45}, ${S.project.info?.lon ?? 54.38}). Limits: wind or gusts above ${L.wind} km/h, rain ${L.rain} mm or more per day, thunderstorm. Working days per ${C.name}. Impact as recorded in the daily site reports.`]);
+      rows.push([], [`Source: Open-Meteo, ${S.project.info?.weather_place || 'Abu Dhabi'} (${S.project.info?.lat ?? 24.45}, ${S.project.info?.lon ?? 54.38}). Limits: wind above ${L.wind} km/h, rain ${L.rain} mm or more per day, thunderstorm (gusts for information). Working days per ${C.name}. Impact as recorded in the daily site reports.`]);
       const ws = X.utils.aoa_to_sheet(rows); ws['!cols'] = [12, 6, 16, 9, 9, 10, 10, 8, 16, 40, 18, 9, 40].map(w => ({ wch: w }));
       const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, 'Weather register');
       const blob = new Blob([X.write(wb, { type: 'array', bookType: 'xlsx' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
@@ -1695,10 +1699,10 @@
   async function renderDsr() {
     if (!can('daily') && !can('view_progress') && !can('view_reports') && !isAdmin()) return renderHome();
     const ed = can('daily') || isAdmin();
-    DSR.day = DSR.day || today();
+    const C0 = await siteCal(); DSR.day = DSR.day || (prevWd(C0, today()) < dsrStart() ? dsrStart() : prevWd(C0, today()));
     shell('Daily site report', `<div class="empty">${t('Loading…')}</div>`, { back: true });
     const [list, M, acts] = await Promise.all([api.dailyReports(S.project.id), dsrModel(DSR.day), ed && (can('site_progress') || can('view_progress')) ? loadActs().catch(() => []) : []]);
-    const C = await siteCal(), off = !calWd(C, DSR.day);
+    const C = await siteCal(), off = !calWd(C, DSR.day); M.reportDate = nextWd(C, DSR.day);
     const issued = list.find(r => r.day === DSR.day), no = off ? '' : dsrNo(list, DSR.day, C);
     DSR.pick = DSR.pickDay === DSR.day ? DSR.pick : M.photos.filter(p => purposeOf(p) === 'progress').slice(0, 6).map(p => p.id).concat(M.photos.filter(p => purposeOf(p) !== 'progress').slice(0, 2).map(p => p.id)).slice(0, 6);
     DSR.pickDay = DSR.day; DSR.rem = DSR.remDay === DSR.day ? DSR.rem : (issued?.content?.remarks || ''); DSR.plan = DSR.remDay === DSR.day ? DSR.plan : (issued?.content?.plan || ''); DSR.wi = DSR.remDay === DSR.day && DSR.wi ? DSR.wi : { impact: '', hours: '', acts: '', ...(issued?.content?.weather_impact || {}) }; DSR.remDay = DSR.day;
@@ -1706,7 +1710,7 @@
     const wx = M.weather, wfl = wxFlags(wx);
     const statusBadge = r => r.status === 'signed' ? `<span class="badge ok">${t('Signed by both')}</span>` : `<span class="badge warn">${t('Awaiting consultant')}</span>`;
     shell('Daily site report', `
-      <div class="two" style="margin-bottom:10px"><input class="input" type="date" id="dsd" value="${DSR.day}" min="${dsrStart()}" max="${today()}"><div class="small muted" style="align-self:center"><b dir="ltr">${esc(no)}</b>${issued ? ' · ' + statusBadge(issued) : ''}</div></div>
+      <div class="two" style="margin-bottom:10px"><div class="field" style="margin:0"><label>${t('Data date (cut-off)')}</label><input class="input" type="date" id="dsd" value="${DSR.day}" min="${dsrStart()}" max="${HseReport.addDays(today(), -1)}"></div><div class="small muted" style="align-self:end;padding-bottom:8px"><b dir="ltr">${esc(no)}</b>${off ? '' : ' · ' + t('Report date {d}', { d: fmt(issued ? repDate(C, issued) : M.reportDate) })}${issued ? ' · ' + statusBadge(issued) : ''}</div></div>
       ${issued ? `<div class="card flat"><div class="kvrow"><span>${t('Issued')}</span><b>${fmt(issued.day)} · ${esc(issued.contractor?.name || '')}</b></div>
         <div class="kvrow"><span>${t('Consultant')}</span><b>${issued.consultant?.name ? esc(issued.consultant.name) + ' · ' + fmt(String(issued.consultant.at).slice(0, 10)) : t('Not signed yet')}</b></div>
         <div class="two" style="margin-top:10px"><button class="btn ghost" id="dso">${I.doc} ${t('Open PDF')}</button>${ed && issued.status !== 'signed' && phoneSign() ? `<button class="btn" id="dsc">${t('Consultant signs')}</button>` : `<span></span>`}</div>
@@ -1738,7 +1742,7 @@
       ${ed && !off ? `<button class="btn ghost block" id="dsv" style="margin-bottom:8px">${t('Preview PDF (not issued)')}</button><button class="btn block" id="dsi" ${M.mTot + M.sTot || M.isFri ? '' : 'disabled'}>${issued ? t('Re-issue {n} (replaces the issued copy)', { n: esc(no) }) : t('Sign and issue {n}', { n: esc(no) })}</button>
         <p class="small muted" id="dsst">${t('One tap: the app makes the PDF with your signature. Print it for the consultant to sign, then upload the signed copy here.')}</p>` : ''}
       <div class="section-h"><h2>${t('Issued daily reports')}</h2><span class="muted small">${list.length}</span></div>
-      <div class="list">${list.length ? list.slice(0, 60).map(r => `<div class="item" data-ds="${r.day}" style="cursor:pointer"><div class="main"><div class="nm"><span dir="ltr">${esc(r.report_no)}</span> · ${fmt(r.day)}</div><div class="meta">${statusBadge(r)}</div></div><span class="chev">›</span></div>`).join('') : `<div class="empty">${t('No daily report issued yet.')}</div>`}</div>`, { back: true });
+      <div class="list">${list.length ? list.slice(0, 60).map(r => `<div class="item" data-ds="${r.day}" style="cursor:pointer"><div class="main"><div class="nm"><span dir="ltr">${esc(r.report_no)}</span> · ${t('Data {d}', { d: fmt(r.day) })}</div><div class="meta">${t('Report date {d}', { d: fmt(repDate(C, r)) })} · ${statusBadge(r)}</div></div><span class="chev">›</span></div>`).join('') : `<div class="empty">${t('No daily report issued yet.')}</div>`}</div>`, { back: true });
     $('#dsd').onchange = e => { DSR.day = e.target.value; quiet(renderDsr); };
     $$('[data-ds]').forEach(x => x.onclick = () => { DSR.day = x.dataset.ds; quiet(renderDsr); scrollTo(0, 0); });
     if ($('#dsrr')) $('#dsrr').oninput = e => { DSR.rem = e.target.value; };
@@ -1765,7 +1769,7 @@
     if ($('#dso')) $('#dso').onclick = () => openFile('reports', issued.file_path, dsrFile({ ...issued, status: 'issued' }));
     if ($('#dss')) $('#dss').onclick = () => openFile('reports', issued.consultant.scan_path, `${issued.report_no} - ${DashFmt(issued.day)} (signed).${issued.consultant.scan_path.split('.').pop()}`);
     if ($('#dsv')) $('#dsv').onclick = async () => { const bt = $('#dsv'); bt.disabled = true; $('#dsst').textContent = t('Making the PDF…');
-      try { const blob = await dsrPdf(dsrContent(M, no), null, null), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${no} - ${DashFmt(DSR.day)} (preview).pdf`; document.body.appendChild(a); a.click(); a.remove(); $('#dsst').textContent = t('Preview downloaded – not issued.'); }
+      try { const blob = await dsrPdf(dsrContent(M, no), null, null), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${no} - Data ${DashFmt(DSR.day)} (preview).pdf`; document.body.appendChild(a); a.click(); a.remove(); $('#dsst').textContent = t('Preview downloaded – not issued.'); }
       catch (err) { toast(err.message, true); $('#dsst').textContent = ''; } bt.disabled = false; };
     if ($('#dsi')) $('#dsi').onclick = async () => {
       const prevSig = (() => { try { return JSON.parse(localStorage.getItem('pmcs-sig:' + S.me.id) || 'null'); } catch { return null; } })();
@@ -1802,7 +1806,7 @@
   }
   function dsrContent(M, no) {
     const p = S.project, info = p.info || {};
-    return { no, day: M.day, project: { code: p.code, name: p.name, location: p.location || info.location || '', contract_no: p.contract_no || info.contract_no || '', employer: p.employer || info.employer || '', consultant: p.consultant || info.consultant || '', contractor: info.contractor || 'Rapid Building General Contracting (Mabani) L.L.C.' },
+    return { no, day: M.day, report_date: M.reportDate || null, project: { code: p.code, name: p.name, location: p.location || info.location || '', contract_no: p.contract_no || info.contract_no || '', employer: p.employer || info.employer || '', consultant: p.consultant || info.consultant || '', contractor: info.contractor || 'Rapid Building General Contracting (Mabani) L.L.C.' },
       weather: M.weather, isFri: M.isFri, manpower: M.manpower, mTot: M.mTot, sTot: M.sTot, equipment: M.equipment,
       work: M.work.map(w => ({ description: w.description, location: w.location, qty: w.qty, unit: w.unit, remarks: w.remarks })), deliveries: M.deliveries,
       hse: { manhours: M.manhours, entries: M.hse.map(e => ({ kind: hseLabel(e.kind), text: hseText(e), loc: e.data?.location || '' })) },
@@ -1824,10 +1828,10 @@
     const wx = c.weather;
     const blocks = [
       `<div class="b"><table class="kv"><tr><th>Project</th><td>${e(c.project.code)} – ${e(c.project.name)}</td><th>Report No.</th><td><b>${e(c.no)}</b></td></tr>
-        <tr><th>Employer</th><td>${e(c.project.employer)}</td><th>Date</th><td>${e(DashFmt(d))} (${dow})</td></tr>
-        <tr><th>Consultant</th><td>${e(c.project.consultant)}</td><th>Contract No.</th><td>${e(c.project.contract_no)}</td></tr>
-        <tr><th>Contractor</th><td>${e(c.project.contractor)}</td><th>Site status</th><td>${c.isFri ? 'Non-working day (Friday)' : 'Working day'}</td></tr></table></div>`,
-      sec('1. Weather', wx ? `<table class="kv" style="width:100%"><colgroup><col style="width:16%"><col style="width:34%"><col style="width:16%"><col style="width:34%"></colgroup><tr><th>Temperature</th><td>${wx.tmax}°C max / ${wx.tmin}°C min</td><th>Wind</th><td>${wx.wind} km/h</td></tr><tr><th>Conditions</th><td>${e(wx.desc || '')}</td><th>Rain</th><td>${wx.rain ? wx.rain + ' mm' : 'Nil'}</td></tr>${wx.gust != null ? `<tr><th>Wind gusts</th><td>${wx.gust} km/h</td><th>Limits</th><td>Wind / gusts ${WXL().wind} km/h · rain ${WXL().rain} mm</td></tr>` : ''}${(c.weather_flags || []).length ? `<tr><th>Adverse weather</th><td colspan="3" style="color:#b00020"><b>${e(c.weather_flags.join(' · '))}</b></td></tr>` : ''}${c.weather_impact ? `<tr><th>Impact on site</th><td colspan="3">${e(impTxt(c.weather_impact, fillT))}</td></tr>` : ''}</table><div class="note">Source: Open-Meteo, ${e(wx.place)}</div>` : '<p>Not available.</p>'),
+        <tr><th>Employer</th><td>${e(c.project.employer)}</td><th>Report date</th><td>${c.report_date ? e(DashFmt(c.report_date)) : '–'}</td></tr>
+        <tr><th>Consultant</th><td>${e(c.project.consultant)}</td><th>Data date (cut-off)</th><td><b>${e(DashFmt(d))}</b> (${dow})</td></tr>
+        <tr><th>Contractor</th><td>${e(c.project.contractor)}</td><th>Contract No.</th><td>${e(c.project.contract_no)}</td></tr></table></div>`,
+      sec('1. Weather', wx ? `<table class="kv" style="width:100%"><colgroup><col style="width:16%"><col style="width:34%"><col style="width:16%"><col style="width:34%"></colgroup><tr><th>Temperature</th><td>${wx.tmax}°C max / ${wx.tmin}°C min</td><th>Wind</th><td>${wx.wind} km/h</td></tr><tr><th>Conditions</th><td>${e(wx.desc || '')}</td><th>Rain</th><td>${wx.rain ? wx.rain + ' mm' : 'Nil'}</td></tr>${wx.gust != null ? `<tr><th>Wind gusts</th><td>${wx.gust} km/h</td><th>Limits</th><td>Wind ${WXL().wind} km/h · rain ${WXL().rain} mm</td></tr>` : ''}${(c.weather_flags || []).length ? `<tr><th>Adverse weather</th><td colspan="3" style="color:#b00020"><b>${e(c.weather_flags.join(' · '))}</b></td></tr>` : ''}${c.weather_impact ? `<tr><th>Impact on site</th><td colspan="3">${e(impTxt(c.weather_impact, fillT))}</td></tr>` : ''}</table><div class="note">Source: Open-Meteo, ${e(wx.place)}</div>` : '<p>Not available.</p>'),
       sec('2. Manpower', c.manpower.length ? tbl(['Trade', 'Mabani', 'Subcontractor', 'Total'], [...c.manpower.map(r => `<tr><td>${e(r.trade)}</td><td class="n">${r.m}</td><td class="n">${r.s}</td><td class="n">${r.m + r.s}</td></tr>`),
         `<tr class="t"><td>Total</td><td class="n">${c.mTot}</td><td class="n">${c.sTot}</td><td class="n">${c.mTot + c.sTot}</td></tr>`], ['52%', '16%', '16%', '16%']) + `<div class="note">Man-hours today: ${nf(c.hse.manhours)} (8 h/day)</div>` : '<p>No manpower on site.</p>'),
       sec('3. Plant & equipment', c.equipment.length ? tbl(['Equipment', 'Qty', 'Equipment', 'Qty'], Array.from({ length: Math.ceil(c.equipment.length / 2) }, (_, i) => { const a = c.equipment[i * 2], b = c.equipment[i * 2 + 1]; return `<tr><td>${e(a.name)}</td><td class="n">${a.qty}</td><td>${b ? e(b.name) : ''}</td><td class="n">${b ? b.qty : ''}</td></tr>`; }), ['38%', '12%', '38%', '12%']) : '<p>No equipment recorded.</p>'),
@@ -1839,7 +1843,7 @@
       `<div class="b sg"><h3>Signatures</h3><table class="sig"><tr><th>For the Contractor</th><th>For the Consultant</th></tr><tr>
         <td>${contractor?.sig ? `<img src="${contractor.sig}">` : '<div class="sl"></div>'}<div>Name: <b>${e(contractor?.name || '')}</b></div><div>Date: ${contractor?.at ? e(DashFmt(String(contractor.at).slice(0, 10))) : ''}</div></td>
         <td>${consultant?.sig ? `<img src="${consultant.sig}">` : '<div class="sl"></div>'}<div>Name: <b>${e(consultant?.name || '')}</b></div><div>Date: ${consultant?.at ? e(DashFmt(String(consultant.at).slice(0, 10))) : ''}</div></td></tr></table></div>`];
-    return pagedPdf(blocks, css0 => css0, { title: 'DAILY SITE REPORT', sub: `${e(c.project.code)} – ${e(c.project.name)} · ${e(c.no)} · ${e(DashFmt(d))}`, foot: `Issued from MABANI PMCS · Prepared by ${e(c.prepared)}`, logo });
+    return pagedPdf(blocks, css0 => css0, { title: 'DAILY SITE REPORT', sub: `${e(c.project.code)} – ${e(c.project.name)} · ${e(c.no)} · Data ${e(DashFmt(d))}${c.report_date ? ' · Report ' + e(DashFmt(c.report_date)) : ''}`, foot: `Issued from MABANI PMCS · Prepared by ${e(c.prepared)}`, logo });
   }
   // A4 pages: blocks never split (a block bigger than a page gets its own page); { page: true } starts a new page
   const PDF_CSS = `.dsr{width:794px;height:1123px;background:#fff;color:#1d2327;font:11px/1.35 Cairo,Arial,sans-serif;padding:34px 40px 30px;box-sizing:border-box;position:relative;overflow:hidden}
@@ -1889,7 +1893,7 @@
       sec('2. Manpower & man-hours', tbl(mpHead, [...mpRows, `<tr class="t"><td>TOTAL</td>${td(m.mpTotal.staff, 1)}${td(m.mpTotal.labour, 1)}${td(m.mpTotal.total, 1)}<td></td><td></td>${td(m.mpTotal.mh, 1)}<td></td></tr>`], mpW, 'sm')),
       sec('3. HSE statistics', tbl(['Indicator', 'This Week', 'Previous Cumulative', 'Project To Date', 'Notes'], m.stats.map(x => `<tr>${td(x.label)}${td(x.week, 1)}${td(x.prev, 1)}${td(x.todate, 1)}${td(x.notes)}</tr>`), ['40%', '13%', '15%', '13%', '19%'], 'sm')),
       sec('4. Performance rates (per 200,000 man-hours)', tbl(['Rate', 'This Week', 'Project To Date', 'Formula'], m.rates.map(x => `<tr>${td(x.label)}<td class="n">${x.week.toFixed(2)}</td><td class="n">${x.todate.toFixed(2)}</td>${td(x.formula)}</tr>`), ['36%', '14%', '14%', '36%'], 'sm')),
-      ...(wxw ? [sec('Adverse weather this week', wxw.length ? tbl(['Date', 'Weather', 'Impact on site'], wxw.map(x => `<tr>${td(HseReport.dmy(x.day))}${td(x.flags.join(' · '))}${td(x.imp || 'Not recorded in the daily report')}</tr>`), ['16%', '50%', '34%']) : `<p>No adverse weather (wind and gusts up to ${WXL().wind} km/h, rain below ${WXL().rain} mm, no thunderstorm).</p>`)] : []),
+      ...(wxw ? [sec('Adverse weather this week', wxw.length ? tbl(['Date', 'Weather', 'Impact on site'], wxw.map(x => `<tr>${td(HseReport.dmy(x.day))}${td(x.flags.join(' · '))}${td(x.imp || 'Not recorded in the daily report')}</tr>`), ['16%', '50%', '34%']) : `<p>No adverse weather (wind up to ${WXL().wind} km/h, rain below ${WXL().rain} mm, no thunderstorm).</p>`)] : []),
       sec('5. Plant & equipment on site', tbl(['Equipment', 'Qty', '3rd-Party Cert. Valid', 'Operator Licensed', 'Daily Checklist Done', 'Remarks'], m.equipment.map(x => `<tr>${td(x.name)}${td(x.qty, 1)}${td(x.cert)}${td(x.lic)}${td(x.check)}${td(x.remarks)}</tr>`), ['26%', '7%', '12%', '12%', '12%', '31%'], 'sm')),
       sec('6. Safety signs & safety equipment on site', tbl(['Item', 'Available', 'Condition', 'Remarks'], m.signs.map(x => `<tr>${td(x.item)}${td(x.avail)}${td(x.cond)}${td(x.remarks)}</tr>`), ['40%', '11%', '13%', '36%'], 'sm')),
       sec('7. Main site activities & key risks this week', tbl(['Activity', 'Location', 'Key Hazards', 'Control Measures'], m.risks.map(x => `<tr>${td(x.act)}${td(x.loc)}${td(x.haz)}${td(x.ctrl)}</tr>`), ['22%', '14%', '30%', '34%'], 'sm')),
@@ -1899,7 +1903,7 @@
       sec('Safety observations – unsafe acts & conditions', m.observations.length ? tbl(m.heads.observations, m.observations.map(rw => `<tr>${rw.map(v => td(v)).join('')}</tr>`), null, 'xs') : '<p>No observations recorded.</p>'),
       sec('Inspections, toolbox talks & training', m.activities.length ? tbl(m.heads.activities, m.activities.map(rw => `<tr>${rw.map(v => td(v)).join('')}</tr>`), null, 'xs') : '<p>None recorded.</p>'),
       ...(photos.length ? [{ page: true }, `<div class="b"><h3>${e(m.photoTitle || 'Site photos')}</h3></div>`, ...Array.from({ length: Math.ceil(photos.length / 2) }, (_, i) => `<div class="b ph">${photos.slice(i * 2, i * 2 + 2).map((p, k) => `<figure><div class="pt">PHOTO ${i * 2 + k + 1}</div><img src="${p.src}"><figcaption><b>Description:</b> ${e(p.description)}<br><b>Location:</b> ${e(p.location)}<br><b>Date:</b> ${e(HseReport.dmy(p.date))}</figcaption></figure>`).join('')}</div>`)] : [])];
-    return pagedPdf(blocks, null, { logo, title: 'WEEKLY HSE REPORT', sub: `${e(S.project.code)} – ${e(S.project.name)} · ${e(r.report_no)} · Week ${r.week} · Cut-off ${e(HseReport.dmy(m.cutoff))}`, foot: 'Issued from MABANI PMCS · Same content as the Excel workbook kept with the report',
+    return pagedPdf(blocks, null, { logo, title: 'WEEKLY HSE REPORT', sub: `${e(S.project.code)} – ${e(S.project.name)} · ${e(r.report_no)} · Week ${r.week} · Cut-off ${e(HseReport.dmy(m.cutoff))}${m.reportDate ? ' · Report date ' + e(HseReport.dmy(m.reportDate)) : ''}`, foot: 'Issued from MABANI PMCS · Same content as the Excel workbook kept with the report',
       css: '.dsr table.sm{font-size:10px}.dsr table.xs{font-size:8.5px}.dsr table.xs th,.dsr table.xs td{padding:2px 3px}.dsr tr.sg td{height:34px}.dsr ol.pl{margin:4px 0 4px 20px;padding:0}.dsr ol.pl li{margin:2px 0}.dsr .pt{font-weight:700;font-size:10px;margin-bottom:3px}.dsr figure img{height:230px}' });
   }
   const DashFmt = iso => { const [y, m, dd] = String(iso).slice(0, 10).split('-'); return `${dd}-${MON[+m - 1]}-${y}`; };
@@ -2051,7 +2055,7 @@
         let blob; try { blob = await api.photoBlob(p.file_path); } catch { blob = await (await fetch(p.url)).blob(); }
         photos.push({ bytes: new Uint8Array(await (await shrink(blob, 1400)).arrayBuffer()), description: d.d ?? p.caption ?? '', location: d.l ?? areaName(p.area), date: p.taken_on }); }
       const sections = { ...H.sec, equipment: (H.sec.equipment || []).filter(x => x.name).map(x => ({ ...x, cert: x.cert || (x.qty ? '' : 'N/A') })), signs: (H.sec.signs || []).filter(x => x.item), risks: (H.sec.risks || []).filter(x => x.act), plan: (H.sec.plan || []).map(x => (x.text || '').trim()).filter(Boolean) };
-      const r = await HseReport.build(H.buf, { cutoff: H.cutoff, photos, manpower: MP.fill, entries: await hseWeekEntries(H.cutoff), sections, names: H.names });
+      const r = await HseReport.build(H.buf, { cutoff: H.cutoff, reportDate: today() > H.cutoff ? today() : H.cutoff, photos, manpower: MP.fill, entries: await hseWeekEntries(H.cutoff), sections, names: H.names });
       r.base = `${S.project.code}-Weekly HSE Report ${String(r.week).padStart(2, '0')} - CutOff ${HseReport.dmy(H.cutoff)}`; r.fileName = r.base + '.xlsx';
       r.photos = photos; return r;
     };
@@ -3915,7 +3919,6 @@ Document Controller – MABANI`;
   const fillT = (x, o) => String(x).replace(/\{(\w+)\}/g, (_, k) => o?.[k] ?? '');
   const wxFlags = (w, tr = t) => { if (!w) return []; const L = WXL(), f = [];
     if (w.wind > L.wind) f.push(tr('High wind {w} km/h (limit {l})', { w: w.wind, l: L.wind }));
-    if (w.gust != null && w.gust > L.wind) f.push(tr('Wind gusts {g} km/h (limit {l})', { g: w.gust, l: L.wind }));
     if (w.rain >= L.rain) f.push(tr('Heavy rain {r} mm (limit {l} mm)', { r: w.rain, l: L.rain }));
     if (w.code >= 95) f.push(tr('Thunderstorm'));
     return f; };

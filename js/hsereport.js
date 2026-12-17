@@ -176,7 +176,7 @@
   const SLOTS = [['A5', 'B19', 'B20', 'B21'], ['F5', 'G19', 'G20', 'G21'], ['A24', 'B38', 'B39', 'B40'], ['F24', 'G38', 'G39', 'G40'], ['A43', 'B57', 'B58', 'B59'], ['F43', 'G57', 'G58', 'G59']];
 
   // photos: [{ bytes: Uint8Array (jpeg), description, location, date: 'yyyy-mm-dd' }] up to 6
-  async function build(buf, { cutoff, photos = [], manpower = null, entries = null, sections = null, names = null }) {
+  async function build(buf, { cutoff, reportDate = null, photos = [], manpower = null, entries = null, sections = null, names = null }) {
     const R = await open(buf), prev = await read(buf);
     if (!prev.layoutOK) throw new Error('The Site Photos sheet layout has changed (PHOTO 1…6 labels not found).');
     const w = R.sh['Weekly Report'];
@@ -254,7 +254,7 @@
     placePictures(R, 'Site Photos', ps, photos);
     // drop stale cached results of formulas, so next week's run knows whether Excel has recalculated and saved this file
     for (const n of Object.keys(R.sh)) R.sh[n].xml = R.sh[n].xml.replace(/(<f\b[^>]*>[^<]*<\/f>|<f\b[^>]*\/>)<v>[^<]*<\/v>/g, '$1');
-    if (entries) finalise(w, it, cutoff, il, ob);
+    if (entries) finalise(w, it, cutoff, il, ob, reportDate);
     for (const n of Object.keys(R.sheets)) if (R.sh[n]) R.files[R.sheets[n]] = new TextEncoder().encode(R.sh[n].xml);
     // force recalculation in Excel; drop the stale calculation chain
     delete R.files['xl/calcChain.xml'];
@@ -267,11 +267,11 @@
     const blob = await zip(R.files);
     const v = r => +(w.get(r)?.value) || 0, LS = layout(w).st;
     const stats = entries ? { manhours_week: v('B' + LS(0)), manhours_to_date: v('D' + LS(0)), safe_manhours_to_date: v('D' + LS(1)), lti_to_date: v('D' + LS(3)), near_miss_to_date: v('D' + LS(7)), observations_to_date: v('D' + LS(10)), toolbox_talks_to_date: v('D' + LS(12)) } : null;
-    return { blob, stats, model: entries ? model(R, cutoff) : null, report_no: no, week, name: `P241-Weekly HSE Report ${String(week).padStart(2, '0')}.xlsx`, prev };
+    return { blob, stats, model: entries ? model(R, cutoff, reportDate) : null, report_no: no, week, name: `P241-Weekly HSE Report ${String(week).padStart(2, '0')}.xlsx`, prev };
   }
 
   // everything on the sheets, as plain data, for the PDF made by the app (same content as the workbook)
-  function model(R, cutoff) {
+  function model(R, cutoff, reportDate) {
     const w = R.sh['Weekly Report'], L = layout(w), sec = secRows(w);
     const val = (sh, ref) => sh.get(ref)?.value, s = (sh, ref) => { const x = val(sh, ref); return x == null ? '' : String(x); }, nm = (sh, ref) => +(val(sh, ref)) || 0;
     const dt = x => typeof x === 'number' ? dmy(fromSerial(x)) : (x || '');
@@ -293,14 +293,16 @@
       observations: log(R.sh['Observations'], 'ABCDEFGHIJK'.split(''), ['B', 'I', 'J']),
       activities: log(R.sh['Inspections & TBT'], 'ABCDEFG'.split(''), ['A']),
       heads: { incidents: 'ABCDEFGHIJKL'.split('').map(c => s(R.sh['Incident Log'], c + 3)), observations: 'ABCDEFGHIJK'.split('').map(c => s(R.sh['Observations'], c + 3)), activities: 'ABCDEFG'.split('').map(c => s(R.sh['Inspections & TBT'], c + 3)) },
-      photoTitle: s(R.sh['Site Photos'], 'A1'), cutoff };
+      photoTitle: s(R.sh['Site Photos'], 'A1'), cutoff, reportDate };
   }
 
   // every formula of the Weekly Report with its result: this-week counts come from the three log sheets (so Excel and the app always agree)
-  function finalise(w, it, cutoff, il, ob) {
+  function finalise(w, it, cutoff, il, ob, reportDate) {
     const n = r => { const x = w.get(r)?.value; return typeof x === 'number' ? x : 0; };
     const L = layout(w), [m0, m1] = L.mp, T = L.mpTotal, st = L.st;
-    w.setF('F6', 'F7-6', toSerial(cutoff) - 6); w.setF('F8', 'F7+2', toSerial(cutoff) + 2);
+    w.setF('F6', 'F7-6', toSerial(cutoff) - 6);
+    // 2.16.1 (Amer 17-Dec): report date = the day it is issued (Sunday cut-off or after), not cut-off + 2
+    if (reportDate) { w.set('E8', 'Report Date'); w.set('F8', toSerial(reportDate)); } else w.setF('F8', 'F7+2', toSerial(cutoff) + 2);
     for (let r = m0; r <= m1; r++) { w.setF('D' + r, `B${r}+C${r}`, n('B' + r) + n('C' + r)); if (!w.get('G' + r) || typeof w.get('G' + r).value !== 'number') w.setF('G' + r, `C${r}*E${r}*F${r}`, n('C' + r) * n('E' + r) * n('F' + r)); }
     ['B', 'C', 'D', 'G'].forEach(c => { let s = 0; for (let r = m0; r <= m1; r++) s += n(c + r); w.setF(c + T, `SUM(${c}${m0}:${c}${m1})`, s); });
     // counts from the logs (cached values computed here from the same rows)
