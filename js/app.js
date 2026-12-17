@@ -2495,7 +2495,10 @@
   }
   // ---- 2.11.0: BOQ ----
   const canBoqQty = () => isAdmin() || can('boq_edit');
-  const boqRow = (b, extra = '') => `<div class="bqr"><div class="bqh"><b dir="ltr">${esc(b.ref || '')}</b><span>${esc(b.descr || b.section || '')}</span></div><div class="bqm"><span>${t('Bill {n}', { n: b.bill })}${b.section ? ' · ' + esc(b.section) : ''}</span><span class="pl">${b.qty != null ? fq(+b.qty, b.unit) : esc(b.unit || '')}${b.edited_at ? ` <em class="badge warn" title="${t('Edited')}">${t('Edited')}</em>` : ''}</span>${b.rate != null ? `<span>${t('Rate')} ${Number(b.rate).toLocaleString('en-US')}</span>` : ''}<b>${aed(b.amount)}</b></div>${extra}</div>`;
+  // 2.15.1: an edited line keeps its Rev.04 rate (per the original unit) and also shows the converted rate = amount ÷ new quantity
+  const boqConv = b => b.edited_at && +b.qty > 0 && b.amount != null && (b.orig_unit !== b.unit || +b.orig_qty !== +b.qty) ? +b.amount / +b.qty : null;
+  const rateTxt = v => Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  const boqRow = (b, extra = '') => `<div class="bqr"><div class="bqh"><b dir="ltr">${esc(b.ref || '')}</b><span>${esc(b.descr || b.section || '')}</span></div><div class="bqm"><span>${t('Bill {n}', { n: b.bill })}${b.section ? ' · ' + esc(b.section) : ''}</span><span class="pl">${b.qty != null ? fq(+b.qty, b.unit) : esc(b.unit || '')}${b.edited_at ? ` <em class="badge warn" title="${t('Edited')}">${t('Edited')}</em>` : ''}</span>${b.rate != null ? `<span>${t('Rate')} ${rateTxt(b.rate)}${boqConv(b) != null ? ' /' + esc(b.orig_unit || '') : ''}</span>` : ''}${boqConv(b) != null ? `<span>${t('Converted rate')} ${rateTxt(boqConv(b))} /${esc(b.unit || '')}</span>` : ''}<b>${aed(b.amount)}</b></div>${extra}</div>`;
   function boqSec(r, D) {
     if (!D.boq?.length) return '';
     const L = r.boqL || [], tot = L.reduce((a, b) => a + (+b.amount || 0), 0);
@@ -2532,7 +2535,8 @@
     const items = D.rows.slice().sort((a, c) => (linked.has(c.id) - linked.has(a.id)) || a.sn - c.sn);
     sheet(`<h2 style="margin:0 0 4px" dir="ltr">${esc(b.ref || '')}</h2><div class="small muted">${t('Bill {n}', { n: b.bill })} – ${esc(b.bill_name)}${b.section ? ' · ' + esc(b.section) : ''}</div>
       <p style="margin:10px 0">${esc(b.descr || '')}</p>
-      <div class="kv">${kvi('Quantity', b.qty != null ? `<span class="pl">${fq(+b.qty, b.unit)}</span>` : esc(b.unit || '–'))}${kvi('Rate', b.rate != null ? Number(b.rate).toLocaleString('en-US') : '–')}${kvi('Amount', aed(b.amount))}</div>
+      <div class="kv">${kvi('Quantity', b.qty != null ? `<span class="pl">${fq(+b.qty, b.unit)}</span>` : esc(b.unit || '–'))}${boqConv(b) != null ? `${kvi(t('Rate (Rev.04, per {u})', { u: b.orig_unit || '–' }), b.rate != null ? rateTxt(b.rate) : '–')}${kvi(t('Converted rate (per {u})', { u: b.unit || '–' }), rateTxt(boqConv(b)))}` : kvi('Rate', b.rate != null ? rateTxt(b.rate) : '–')}${kvi('Amount', aed(b.amount))}</div>
+      ${boqConv(b) != null ? `<div class="small muted">${t('Converted rate = amount ÷ quantity, so quantity × converted rate = amount.')}</div>` : ''}
       ${b.edited_at ? `<div class="small muted" style="margin-top:6px">${t('Edited by {n} on {d}', { n: esc(b.edited_name || ''), d: fmt(b.edited_at.slice(0, 10)) })} · ${t('BOQ Rev.04')}: <span dir="ltr">${b.orig_qty != null ? fq(+b.orig_qty, b.orig_unit) : esc(b.orig_unit || '–')}</span></div>` : ''}
       ${canBoqQty() ? `<details class="card flat" id="bqe" style="margin:10px 0"><summary style="cursor:pointer;font-weight:700">${t('Edit quantity and unit')}</summary>
         <div class="row" style="gap:8px;margin-top:8px"><div class="field" style="flex:1"><label>${t('Quantity')}</label><input class="input" id="bqv" type="number" step="any" min="0" inputmode="decimal" dir="ltr" value="${b.qty != null ? b.qty : ''}"></div>
