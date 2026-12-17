@@ -4,7 +4,7 @@
   const todayISO = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 
   const PERMS = ['site_progress', 'view_progress', 'daily', 'photos', 'delivery_notes', 'submittal_upload', 'po_dates', 'payments', 'authority',
-    'view_reports', 'view_status', 'view_commercial', 'review', 'manage_users', 'boq_edit'];
+    'view_reports', 'view_status', 'view_commercial', 'review', 'manage_users', 'boq_edit', 'plan_cards'];
   const PRESETS = {
     'Administrator': PERMS.slice(),
     // go-live 14-Dec-2026: everyone sees everything (incl. commercial) and edits only their own part
@@ -174,6 +174,19 @@
       async logReminder(pid, refs, sentTo) { return chk(await sb.from('consultant_reminders').insert({ project_id: pid, refs, sent_to: sentTo }).select().single()); },
       async subItemStatus(id, f) { return chk(await sb.from('procurement_items').update(f).eq('id', id).select().single()); },
       async updateLpo(id, f) { return chk(await sb.from('lpos').update(f).eq('id', id).select().single()); },
+      // 2.14.0: planned supplier / subcontractor card – no agreement yet; its items are linked now
+      async addPlannedCard(pid, rec, itemIds) {
+        const l = chk(await sb.from('lpos').insert({ project_id: pid, planned: true, item_ids: itemIds, ...rec }).select().single());
+        if (itemIds.length) chk(await sb.from('procurement_items').update({ subcontract_id: l.id }).in('id', itemIds));
+        return l;
+      },
+      async activateCard(l, blob, ext, f) {
+        const path = `${l.project_id}/${String(f.po_number).replace(/[^\w.-]+/g, '_')}-${Date.now()}.${ext}`;
+        chk(await sb.storage.from('lpos').upload(path, blob, { contentType: blob.type || 'application/pdf' }));
+        const r = await sb.from('lpos').update({ ...f, file_path: path, planned: false, entered_at: new Date().toISOString() }).eq('id', l.id).select().single();
+        if (r.error) { await this.rmFiles('lpos', [path]); throw r.error; } return r.data;
+      },
+      async delPlanned(l) { chk(await sb.from('procurement_items').update({ subcontract_id: null }).eq('subcontract_id', l.id)); await this.delRow('lpos', l.id); },
       async moveItemSubcontract(r, from, to) {
         if (from) chk(await sb.from('lpos').update({ item_ids: (from.item_ids || []).filter(x => x !== r.id) }).eq('id', from.id));
         if (to) chk(await sb.from('lpos').update({ item_ids: [...new Set([...(to.item_ids || []), r.id])] }).eq('id', to.id));
