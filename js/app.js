@@ -391,7 +391,7 @@
     const groupsHtml = GROUPS.map(([g, l]) => { const list = tiles.filter(x => x.g === g); return list.length ? `<div class="hgroup"><h2>${t(l)}</h2><div class="tiles">${list.map(tileHtml).join('')}</div></div>` : ''; }).join('');
     shell(null, `
       <div class="hello"><div class="date">${dateTxt}</div><h1>${t(greet)}، ${esc(displayName(S.me))}</h1>
-      <div class="muted small">${esc(S.me.designation || '')}${S.access?.preset && S.access.preset !== S.me.designation ? ' · ' + t(S.access.preset) : ''}</div></div>
+      <div class="muted small">${esc(t(S.me.designation || ''))}${S.access?.preset && S.access.preset !== S.me.designation ? ' · ' + t(S.access.preset) : ''}</div></div>
       ${!S.perms.length ? `<div class="card">${t('Your account is ready. The administrator will give you access to a project.')}</div>` : ''}
       ${isAdmin() && window.Backup ? `<div class="card ${window.Backup.due() ? 'warn-card' : 'flat'}" id="bkc" style="margin-bottom:12px"><div class="kvrow"><span><b>${t('Backup to this computer')}</b><div class="small muted">${window.Backup.supported()
         ? (window.Backup.last() ? t('Last backup {d}', { d: fmt(window.Backup.last().slice(0, 10)) }) + (window.Backup.due() ? ' · ' + t('weekly backup due') : '') : t('No backup yet – choose a folder on this computer once.'))
@@ -554,7 +554,7 @@
     let grid = '';
     for (let v = step; v <= ymax + 1e-9; v += step) grid += `<line x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" class="g"/><text x="${W - R + 5}" y="${(Y(v) + 3).toFixed(1)}" text-anchor="start" class="ax">${Math.round(v * 100)}%</text>`;
     for (let v = bstep; v <= bmax + 1e-9; v += bstep) grid += `<text x="${L - 5}" y="${(YB(v) + 3).toFixed(1)}" text-anchor="end" class="ax axb">${(v * 100).toFixed(bdec)}%</text>`;
-    grid += `<text x="${L - 5}" y="${T - 10}" text-anchor="end" class="axt">${mode === 'full' ? 'Month' : 'Week'}</text><text x="${W - R + 5}" y="${T - 10}" text-anchor="start" class="axt">Cum.</text>`;
+    grid += `<text x="${L - 5}" y="${T - 10}" text-anchor="end" class="axt">${t(mode === 'full' ? 'Month' : 'Week')}</text><text x="${W - R + 5}" y="${T - 10}" text-anchor="start" class="axt">${t('Cum.')}</text>`;
     const pw = (X(isoD(periods[0] ? periods[0][1] : t1)) - X(isoD(periods[0] ? periods[0][0] : t0))) || 6;
     const bw = Math.max(1.5, Math.min(9, (W - L - R) / Math.max(1, periods.length) * 0.36));
     const barsSvg = bars.map(x => { const cx = (X(isoD(x.a)) + X(isoD(x.b))) / 2;
@@ -572,10 +572,10 @@
       return `<g class="${cls}"><rect x="${xx.toFixed(1)}" y="${yy.toFixed(1)}" width="${w.toFixed(1)}" height="16" rx="8"/><text x="${(xx + w / 2).toFixed(1)}" y="${(yy + 11.5).toFixed(1)}" text-anchor="middle">${txt}</text></g>`; };
     const aboveA = last && last[1] >= pAt;
     const noRoomBelow = Y(Math.min(pAt, last ? last[1] : pAt)) + 26 > Y(0);
-    const tagA = last ? tag(X(last[0]), Y(Math.max(last[1], pAt)), 'Actual ' + (last[1] * 100).toFixed(1) + '%', 'tga', true) : '';
-    const tagP = noRoomBelow ? tag(xd, Y(Math.max(last ? last[1] : 0, pAt)) - 20, 'Planned ' + (pAt * 100).toFixed(1) + '%', 'tgp', true)
-                             : tag(xd, Y(pAt), 'Planned ' + (pAt * 100).toFixed(1) + '%', 'tgp', !aboveA);
-    const tagA2 = noRoomBelow ? tagA : (last ? tag(X(last[0]), Y(last[1]), 'Actual ' + (last[1] * 100).toFixed(1) + '%', 'tga', aboveA) : '');
+    const tagA = last ? tag(X(last[0]), Y(Math.max(last[1], pAt)), t('Actual') + ' \u2066' + (last[1] * 100).toFixed(1) + '%\u2069', 'tga', true) : '';
+    const tagP = noRoomBelow ? tag(xd, Y(Math.max(last ? last[1] : 0, pAt)) - 20, t('Planned') + ' \u2066' + (pAt * 100).toFixed(1) + '%\u2069', 'tgp', true)
+                             : tag(xd, Y(pAt), t('Planned') + ' \u2066' + (pAt * 100).toFixed(1) + '%\u2069', 'tgp', !aboveA);
+    const tagA2 = noRoomBelow ? tagA : (last ? tag(X(last[0]), Y(last[1]), t('Actual') + ' \u2066' + (last[1] * 100).toFixed(1) + '%\u2069', 'tga', aboveA) : '');
     return `<svg viewBox="0 0 ${W} ${H}" class="sc" role="img" aria-label="S-curve" direction="ltr">
       <defs><linearGradient id="scg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2F6DB5" stop-opacity=".14"/><stop offset="1" stop-color="#2F6DB5" stop-opacity="0"/></linearGradient></defs>
       ${grid}${xl}
@@ -1266,7 +1266,7 @@
       <p class="small muted" style="margin-top:0">${t('Tap a frame, then tap a photo for it. The names match your dashboard frames, so "1. Update photos" places each photo in the right frame.')}</p>
       <div class="frames">${(frames.length ? frames : [1, 2, 3, 4, 5, 6].map(i => ({ area: 'Photo ' + i }))).slice(0, 6).map((f, i) => { const n = i + 1, ph = photos.find(p => p.id === R.pick[n]);
         return `<div class="fr ${R.active === n ? 'on' : ''}" data-f="${n}"><div class="im">${ph ? `<img src="${esc(ph.url)}" alt=""><button class="frx" data-fx="${n}" aria-label="${t('Remove')}">×</button>` : `<span>${n}</span>`}</div>
-          <div class="fa"><b>${esc(f.area)}</b><input class="input sm" data-c="${n}" placeholder="${t('Caption')}" value="${esc(R.cap[n] ?? (ph?.caption || f.caption || ''))}"></div></div>`; }).join('')}</div>
+          <div class="fa"><b>${esc(/^Photo \d+$/.test(f.area || '') ? t('Photo {n}', { n: f.area.slice(6) }) : f.area)}</b><input class="input sm" data-c="${n}" placeholder="${t('Caption')}" value="${esc(R.cap[n] ?? (ph?.caption || f.caption || ''))}"></div></div>`; }).join('')}</div>
       ${frames.length ? '' : `<div class="card small" style="border-inline-start:4px solid var(--amber,#d9a441)">${t('Publish the dashboard once (Programme (P6) › Issued reports) so the app learns your 6 frame names from the Input sheet.')}</div>`}
       ${Object.keys(R.pick).length ? `<div style="text-align:end;margin:-4px 0 8px"><button class="linkbtn" id="rpclr">${t('Clear selection')}</button></div>` : ''}
       <button class="btn block" id="rpsave" ${fsOK && frames.length ? '' : 'disabled'}>${t('Save to dashboard folder')}</button>
@@ -1369,7 +1369,7 @@
         ${RV.up && RV.up.log_date !== RV.cutoff ? `<div class="warnline">${t('The latest submittal log is dated {d}, not the cut-off.', { d: fmt(RV.up.log_date) })}</div>` : ''}
         ${done ? `<div class="warnline">${t('WR-{n} is already approved ({d}).', { n: String(RV.number).padStart(2, '0'), d: fmt(String(done.cutoff).slice(0, 10)) })}</div>` : ''}
         ${S.project.data_date && RV.cutoff <= S.project.data_date ? `<div class="warnline">${t('The cut-off must be after the current data date.')}</div>` : ''}</div>
-      <div class="seg" style="margin:12px 0">${tabs.map(([k, l, n]) => `<button class="${RV.tab === k ? 'on' : ''}" data-tab="${k}">${t(l)} ${n}</button>`).join('')}</div>
+      <div class="seg seg4" style="margin:12px 0">${tabs.map(([k, l, n]) => `<button class="${RV.tab === k ? 'on' : ''}" data-tab="${k}">${t(l)} <span class="segn">${n}</span></button>`).join('')}</div>
       ${list}
       <div class="card" style="margin-top:14px"><div class="ov-h">${t('Approve and create the P6 file')}</div>
         <div class="kvrow"><span>${t('Changes to P6')}</span><b>${shown.filter(p => p.changed && !dec(p.activity_id).skip && dec(p.activity_id).review !== 'returned').length}</b></div>
@@ -1583,7 +1583,7 @@
       <div class="meta">${fmt(e.day)}${e.data?.location ? ' · ' + esc(e.data.location) : ''}${e.kind === 'observation' ? ' · ' + (e.closed_on ? t('Closed {d}', { d: fmt(e.closed_on) }) : t('Open')) : ''}</div></div><span class="chev">›</span></div>`;
     shell('HSE log', `
       <p class="small muted" style="margin-top:0">${t('Record incidents, observations, toolbox talks, inspections and inductions as they happen. The weekly HSE report and the daily site report are filled from this log – nothing to type in Excel.')}</p>
-      <div class="row2" style="align-items:center;margin-bottom:10px"><button class="btn ghost sm" id="hlp">‹</button><div style="flex:1;text-align:center"><b>${t('Week {a} – {b}', { a: fmt(from), b: fmt(HL.to) })}</b></div><button class="btn ghost sm" id="hln" ${HL.to >= weekEnd(today()) ? 'disabled' : ''}>›</button></div>
+      <div class="wknav"><button class="btn ghost sm" id="hlp" aria-label="${t('Previous week')}">‹</button><div style="flex:1;text-align:center"><b>${t('Week {a} – {b}', { a: fmt(from), b: fmt(HL.to) })}</b></div><button class="btn ghost sm" id="hln" aria-label="${t('Next week')}" ${HL.to >= weekEnd(today()) ? 'disabled' : ''}>›</button></div>
       <div class="card flat"><div class="kv">${kvi('Incidents', String(cnt('incident')))}${kvi('Observations', String(cnt('observation')))}${kvi('Toolbox talks', String(cnt('tbt')))}${kvi('Inspections', String(cnt('inspection')))}${kvi('Inducted', String(list.filter(e => e.kind === 'induction').reduce((a, e) => a + (+e.data?.attendees || 0), 0)))}</div></div>
       ${ed ? `<div class="chips" style="flex-wrap:wrap;margin:12px 0">${HSE_KINDS.map(([k, l]) => `<button class="chip" data-hk="${k}">+ ${t(l)}</button>`).join('')}</div>` : ''}
       ${older.length ? `<div class="section-h"><h2>${t('Open observations from earlier weeks')}</h2><span class="muted small">${older.length}</span></div><div class="list">${older.map(row).join('')}</div>` : ''}
@@ -3144,7 +3144,7 @@ Document Controller – MABANI`;
       ${!D.up ? `<div class="warnline" style="margin-bottom:10px">${t('Planned LPO and delivery dates come from the submittal log – waiting for the first upload by document control.')}</div>` : ''}
       ${(() => { const n = R.length, ord = R.filter(r => r.po || r.del).length, dl = R.filter(r => r.del).length, scs = R.filter(r => r.sc), ll = R.filter(r => r.longLead), llo = ll.filter(r => r.po || r.del).length, pct = x => n ? Math.round(x / n * 100) + '%' : '–';
         return `<div class="card" style="margin-bottom:10px"><div class="ov-h">${t('Totals to date')}</div>
-          <div class="kv"><span>${t('Ordered')}</span><b class="ac">${t('{a} of {n} items', { a: ord, n })} · ${pct(ord)}</b>
+          <div class="kv kvr"><span>${t('Ordered')}</span><b class="ac">${t('{a} of {n} items', { a: ord, n })} · ${pct(ord)}</b>
           <span>${t('Delivered')}</span><b class="ac">${t('{a} of {n} items', { a: dl, n })} · ${pct(dl)}</b>
           <span>${t('Not ordered yet')}</span><b>${n - ord}</b>
           ${ll.length ? `<span>${t('Long lead ordered')}</span><b><span class="ac">${t('{a} of {n} items', { a: llo, n: ll.length })}</span></b>` : ''}
@@ -3852,8 +3852,8 @@ Document Controller – MABANI`;
       <div class="pj-hero"><div class="code">${esc(p.code)}</div><div class="ttl">${esc(inf.title || p.name)}</div>
         ${inf.location ? `<div class="loc">${I.pin}<span>${esc(inf.location)}</span></div>` : ''}
         <div class="tags">${(inf.tags || []).map(x => `<span>${esc(x)}</span>`).join('')}</div></div>
-      ${inf.description ? `<div class="card"><div class="ov-h">${t('About the project')}</div><p class="pj-desc" dir="ltr">${esc(inf.description)}</p>
-        ${(inf.facts || []).length ? `<div class="facts">${inf.facts.map(f => `<div><b>${esc(f.v)}</b><span>${esc(t(f.l))}</span></div>`).join('')}</div>` : ''}</div>` : ''}
+      ${inf.description ? `<div class="card"><div class="ov-h">${t('About the project')}</div>${isAr() && inf.description_ar ? `<p class="pj-desc">${esc(inf.description_ar)}</p>` : `<p class="pj-desc" dir="ltr">${esc(inf.description)}</p>`}
+        ${(inf.facts || []).length ? `<div class="facts">${inf.facts.map(f => `<div><b>${esc(isAr() && f.v_ar ? f.v_ar : f.v)}</b><span>${esc(t(f.l))}</span></div>`).join('')}</div>` : ''}</div>` : ''}
       <div class="card"><div class="ov-h">${t('Key dates')}</div>
         <div class="kd"><span>${t('Commencement')}</span><span>${t('Completion')}</span><b>${fmt(p.commencement)}</b><b>${fmt(p.completion)}</b></div>
         <div class="bar" style="margin:8px 0 4px"><i style="width:${Math.round(pc * 100)}%;background:var(--slate)"></i></div>
@@ -3955,7 +3955,7 @@ Document Controller – MABANI`;
     const views = [['period', 'This period', acts.filter(inPeriod).length], ['late', 'Overdue', acts.filter(a => a.late).length],
       ['done', 'Complete', acts.filter(a => a.done).length], ['all', 'All', acts.length]];
     const chipRow = (key, k, label) => `<div class="chips"><button class="chip ${isOn(P[key], '') ? 'on' : ''}" data-f="${key}" data-v="">${t(label)}</button>${vals(k).filter(v => cnt(k, v) || isOn(P[key], v)).map(v =>
-      `<button class="chip ${isOn(P[key], v) ? 'on' : ''}" data-f="${key}" data-v="${esc(v)}">${esc((names[k] || {})[v] || v)}<span class="n">${cnt(k, v)}</span></button>`).join('')}</div>`;
+      `<button class="chip ${isOn(P[key], v) ? 'on' : ''}" data-f="${key}" data-v="${esc(v)}">${esc(t((names[k] || {})[v] || v))}<span class="n">${cnt(k, v)}</span></button>`).join('')}</div>`;
     const filters = `<div class="filters" style="margin-bottom:12px">
         <div class="seg" style="margin:0">${views.map(([k, l, n]) => `<button class="${isOn(P.view, k) ? 'on' : ''}" data-view="${k}">${t(l)} ${n}</button>`).join('')}</div>
         ${fPanel(`${chipRow('area', 'Area', 'All areas')}${chipRow('level', 'Location / Level', 'All levels')}${chipRow('disc', 'Discipline', 'All disciplines')}
@@ -4085,11 +4085,11 @@ Document Controller – MABANI`;
     const wd = Object.values(byDay).filter(d => d.m + d.s > 0), avg = k => wd.length ? Math.round(wd.reduce((a, d) => a + d[k], 0) / wd.length) : 0;
     const weekCard = `<div class="card flat" style="margin-bottom:12px"><div class="kvrow"><span>${t('This week')} <span class="small muted" dir="ltr">${fmt(wkFrom)} – ${fmt(wkTo)}</span></span><b>${wd.length ? t('{n} per day', { n: avg('m') + avg('s') }) : '–'}</b></div>
       ${wd.length ? `<div class="kvrow"><span>${t('Mabani / Subcontractor')}</span><b>${avg('m')} / ${avg('s')}</b></div><div class="small muted">${t('Average of {n} day(s) with manpower entered.', { n: wd.length })}</div>` : `<div class="small muted">${t('No manpower entered this week yet.')}</div>`}</div>`;
-    const rowsL = lab.map(r => `<tr><td dir="ltr">${esc(r.name)}</td>
+    const rowsL = lab.map(r => `<tr><td>${esc(t(r.name))}</td>
       <td><input class="num" inputmode="numeric" aria-label="${esc(r.name)} – ${t('Mabani')}" data-c="${esc(r.code)}" data-k="mabani" value="${val(src.manpower, r.code, 'mabani')}"></td>
       <td><input class="num" inputmode="numeric" aria-label="${esc(r.name)} – ${t('Sub')}" data-c="${esc(r.code)}" data-k="subcontractor" value="${val(src.manpower, r.code, 'subcontractor')}"></td>
       <td><span class="tot" data-t="${esc(r.code)}"></span></td></tr>`).join('');
-    const rowsE = eq.map(r => `<tr><td dir="ltr">${esc(r.name)}${r.extra ? ` <span class="badge">${t('Not in list')}</span>` : ''}</td><td><input class="num" inputmode="numeric" aria-label="${esc(r.name)} – ${t('Qty')}" data-c="${esc(r.code)}" data-k="qty" value="${val(src.equipment, r.code, 'qty')}"></td></tr>`).join('');
+    const rowsE = eq.map(r => `<tr><td>${esc(r.extra ? r.name : t(r.name))}${r.extra ? ` <span class="badge">${t('Not in list')}</span>` : ''}</td><td><input class="num" inputmode="numeric" aria-label="${esc(r.name)} – ${t('Qty')}" data-c="${esc(r.code)}" data-k="qty" value="${val(src.equipment, r.code, 'qty')}"></td></tr>`).join('');
     const note = isFri ? t('Friday – non-working day on the site calendar') : prev ? t('Pre-filled from {d} – check and save', { d: fmt(prev.day) }) : (cur.manpower.length ? `<span class="badge ok">${t('Saved')}</span>` : '');
     shell('Daily manpower & equipment', `
       <div class="two" style="margin-bottom:12px"><input class="input" type="date" id="day" aria-label="${t('Date')}" value="${D.day}" max="${today()}"><div class="small muted" style="align-self:center">${note}</div></div>
@@ -4225,11 +4225,11 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
     const row = (k, v, ltr) => `<div class="kvrow"><span>${t(k)}</span><b ${ltr ? 'dir="ltr"' : ''}>${esc(v || '–')}</b></div>`;
     shell('Account', `
       <div class="card"><h3 class="card-h">${t('My details')}</h3>
-        ${row('Employee ID', u.employee_id, true)}${row('Name', isAr() && u.full_name_ar ? u.full_name_ar : u.full_name)}${row('Designation', u.designation)}${row('Department', u.department)}${row('Work email', u.email, true)}</div>
+        ${row('Employee ID', u.employee_id, true)}${row('Name', isAr() && u.full_name_ar ? u.full_name_ar : u.full_name)}${row('Designation', t(u.designation || ''))}${row('Department', t(u.department || ''))}${row('Work email', u.email, true)}</div>
       <div class="card"><h3 class="card-h">${t('Email signature')}</h3>
         <p class="small muted" style="margin:0 0 8px">${t('Added at the end of emails the app prepares for you (e.g. daily reports to the consultant).')}</p>
         ${u.email_sig ? `<img src="${esc(u.email_sig)}" alt="" style="max-width:100%;border:1px solid var(--line,#ddd);border-radius:6px;margin-bottom:8px">` : ''}
-        <div class="two"><label class="btn ghost block" style="margin:0">${u.email_sig ? t('Replace') : t('Upload signature image')}<input type="file" id="esig" accept="image/*" hidden></label>${u.email_sig ? `<button class="btn ghost block" id="esigx">${t('Remove')}</button>` : ''}</div></div>
+        <div class="${u.email_sig ? 'two' : ''}"><label class="btn ghost block" style="margin:0">${u.email_sig ? t('Replace') : t('Upload signature image')}<input type="file" id="esig" accept="image/*" hidden></label>${u.email_sig ? `<button class="btn ghost block" id="esigx">${t('Remove')}</button>` : ''}</div></div>
       <div class="section-h"><h2>${t('My projects')}</h2></div>
       <div class="list" style="margin-bottom:14px">${projRows}</div>
       <button class="btn ghost block mb" id="lang">${isAr() ? 'English' : 'العربية'}</button>
@@ -4313,7 +4313,7 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
       <button class="btn block mb" id="add">+ ${t('Add user')}</button>
       <div class="list">${users.map(u => `<div class="item" data-u="${u.id}"><div class="main">
         <div class="nm">${esc(displayName(u))} ${u.status === 'inactive' ? `<span class="badge late">${t('Inactive')}</span>` : ''}</div>
-        <div class="id">${esc(u.designation || '')} · <span dir="ltr">${esc(u.email || '')}</span></div>
+        <div class="id">${esc(t(u.designation || ''))} · <span dir="ltr">${esc(u.email || '')}</span></div>
         ${act?.length ? `<div class="meta" style="${seen[u.id] ? '' : 'color:var(--late)'}">${ago(seen[u.id])}</div>` : ''}
         <div class="meta">${u.is_admin ? `<b>${t('Administrator')}</b>` : (u.access || []).length ? (u.access || []).map(a => `${esc(projName(a.project_id))}: ${esc(t(a.preset || 'Custom'))}`).join(' · ') : t('No access yet')}</div></div>${I.chev}</div>`).join('')}</div>`, { back: true });
     $('#add').onclick = () => userSheet(null);
