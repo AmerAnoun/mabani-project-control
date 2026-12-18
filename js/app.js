@@ -490,7 +490,16 @@
     qa_wir: 'Work Inspection Requests from the WIR Log: total, approved (code A or B), under review.',
     qa_mir: 'Material Inspection Requests from the MIR Log: total, approved (code A or B), under review.',
     qa_ncr: 'Non-Conformance Reports from the NCR Log sheet: total, closed, open. "Open past target" = still open after its target close-out date.',
-    qa_sor: 'Site Observation Reports from the SOR Log sheet: total, closed, open. "Open past target" = still open after its target close-out date.'
+    qa_sor: 'Site Observation Reports from the SOR Log sheet: total, closed, open. "Open past target" = still open after its target close-out date.',
+    // 2.17.2 Procurement totals (Amer 18-Dec: short numbers, explanation behind the i)
+    pr_ord: 'Items with a PO date (from an uploaded LPO, the subcontractor’s report or the procurement log) or already delivered, out of all procurement items.',
+    pr_del: 'Items with a delivery date (from a delivery note, the subcontractor’s report or the procurement log), out of all procurement items.',
+    pr_not: 'Items with no PO date and no delivery yet.',
+    pr_ll: 'Long-lead items (marked in the procurement log) that are ordered, out of all long-lead items.',
+    pr_sc: 'Items placed under a signed subcontract or supply agreement. They count as ordered when the subcontractor’s own LPO or reported order date is entered.',
+    pr_lpo: 'LPO documents uploaded (subcontracts and supply agreements not included).',
+    pr_scu: 'Signed subcontracts and supply agreements uploaded; "planned" = cards created before the agreement is signed.',
+    pr_dn: 'Delivery notes uploaded by the site or procurement team.'
   };
   const tip = (k, cls = '', extra = '') => `<span class="tip ${cls}" role="button" tabindex="0" data-tip="${k}"${extra ? ` data-tipx="${esc(extra)}"` : ''} aria-label="${t('What is this?')}">i</span>`;
   const floatLine = (nSub, fl, nCon) => t('Now: {a} not submitted by the baseline date – {b} still have float in P6, {c} have no float{u}. {d} late with the consultant.',
@@ -3146,14 +3155,14 @@ Document Controller – MABANI`;
       ${!D.up ? `<div class="warnline" style="margin-bottom:10px">${t('Planned LPO and delivery dates come from the submittal log – waiting for the first upload by document control.')}</div>` : ''}
       ${(() => { const n = R.length, ord = R.filter(r => r.po || r.del).length, dl = R.filter(r => r.del).length, scs = R.filter(r => r.sc), ll = R.filter(r => r.longLead), llo = ll.filter(r => r.po || r.del).length, pct = x => n ? Math.round(x / n * 100) + '%' : '–';
         return `<div class="card" style="margin-bottom:10px"><div class="ov-h">${t('Totals to date')}</div>
-          <div class="kv kvr"><span>${t('Ordered')}</span><b class="ac">${t('{a} of {n} items', { a: ord, n })} · ${pct(ord)}</b>
-          <span>${t('Delivered')}</span><b class="ac">${t('{a} of {n} items', { a: dl, n })} · ${pct(dl)}</b>
-          <span>${t('Not ordered yet')}</span><b>${n - ord}</b>
-          ${ll.length ? `<span>${t('Long lead ordered')}</span><b><span class="ac">${t('{a} of {n} items', { a: llo, n: ll.length })}</span></b>` : ''}
-          ${scs.length ? `<span>${t('Under subcontracts / suppliers')}</span><b>${t('{a} item(s) · {b} awaiting the subcontractor’s order', { a: scs.length, b: scs.filter(r => r.state === 'sub').length })}${scs.some(r => r.po || r.del) ? ' · <span class="ac">' + t('{n} ordered / delivered', { n: scs.filter(r => r.po || r.del).length }) + '</span>' : ''}</b>` : ''}
-          <span>${t('LPOs uploaded')}</span><b>${D.lpos.filter(l => !isSC(l)).length}</b>
-          <span>${t('Subcontracts / supplier agreements uploaded')}</span><b>${D.lpos.filter(l => isSC(l) && !l.planned).length}${D.lpos.some(l => l.planned) ? ' · ' + t('{n} planned', { n: D.lpos.filter(l => l.planned).length }) : ''}</b>
-          <span>${t('Delivery notes uploaded')}</span><b>${D.dns.length}</b></div>
+          <div class="kv kvr"><span>${t('Ordered')} ${tip('pr_ord')}</span><b class="ac">${t('{a} of {n}', { a: ord, n })} · ${pct(ord)}</b>
+          <span>${t('Delivered')} ${tip('pr_del')}</span><b class="ac">${t('{a} of {n}', { a: dl, n })} · ${pct(dl)}</b>
+          <span>${t('Not ordered yet')} ${tip('pr_not')}</span><b>${n - ord}</b>
+          ${ll.length ? `<span>${t('Long lead ordered')} ${tip('pr_ll')}</span><b><span class="ac">${t('{a} of {n}', { a: llo, n: ll.length })}</span></b>` : ''}
+          ${scs.length ? `<span>${t('Under subcontracts / suppliers')} ${tip('pr_sc', '', t('{a} item(s) · {b} awaiting the subcontractor’s order', { a: scs.length, b: scs.filter(r => r.state === 'sub').length }) + (scs.some(r => r.po || r.del) ? ' · ' + t('{n} ordered / delivered', { n: scs.filter(r => r.po || r.del).length }) : ''))}</span><b>${scs.length}</b>` : ''}
+          <span>${t('LPOs uploaded')} ${tip('pr_lpo')}</span><b>${D.lpos.filter(l => !isSC(l)).length}</b>
+          <span>${t('Subcontracts / agreements')} ${tip('pr_scu')}</span><b>${D.lpos.filter(l => isSC(l) && !l.planned).length}${D.lpos.some(l => l.planned) ? ' · ' + t('{n} planned', { n: D.lpos.filter(l => l.planned).length }) : ''}</b>
+          <span>${t('Delivery notes uploaded')} ${tip('pr_dn')}</span><b>${D.dns.length}</b></div>
 </div>`; })()}
       ${newBar(PK, 'pnew')}
       <div class="seg2" style="display:flex;gap:6px;margin:4px 0 12px"><button class="chip ${V === 'items' ? 'on' : ''}" data-v="items" style="flex:1">${ndot(R.some(r => procNew(r, D)))}${t('Items')} <span class="n">${R.length}</span></button><button class="chip ${V === 'docs' ? 'on' : ''}" data-v="docs" style="flex:1">${ndot(D.lpos.some(l => isNew('lpo', l.id)) || D.dns.some(d => isNew('dn', d.id)) || NW.ch.size && newCount(['sup']) > 0)}${t('Suppliers & subcontracts')} <span class="n">${nDocs}</span></button></div>
