@@ -57,6 +57,10 @@
         return out;
       },
       async progressEntries(pid) { return chk(await sb.from('progress_entries').select('*').eq('project_id', pid).order('entered_at')); },
+      // 3D progress model (private storage: reports/<project>/model/)
+      async model3d(pid) { const d = await sb.storage.from('reports').download(`${pid}/model/model.json`); if (d.error) return null; return JSON.parse(await d.data.text()); },
+      async model3dPut(pid, file, kind) { const path = `${pid}/model/${kind === 'ifc' ? 'model.ifc' : 'model.json'}`; chk(await sb.storage.from('reports').upload(path, file, { upsert: true, contentType: kind === 'ifc' ? 'application/octet-stream' : 'application/json' })); return path; },
+      async model3dIfc(pid) { const d = await sb.storage.from('reports').download(`${pid}/model/model.ifc`); if (d.error) throw new Error(d.error.message); return d.data; },
       async saveProgress(e) { return chk(await sb.from('progress_entries').insert(e).select().single()); },
       async daily(pid, day) {
         const m = chk(await sb.from('daily_manpower').select('*').eq('project_id', pid).eq('day', day));

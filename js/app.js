@@ -14,6 +14,7 @@
 
   const I = {
     home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
+    cube: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M12 22V12M21 7l-9 5-9-5"/></svg>',
     prog: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
     crew: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="7" r="3.5"/><path d="M2 21c0-4 3-6.5 7-6.5s7 2.5 7 6.5"/><path d="M16 4a3.5 3.5 0 0 1 0 7M18 14.5c2.4.8 4 2.9 4 6.5"/></svg>',
     cam: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8h3l2-3h8l2 3h3v12H3z"/><circle cx="12" cy="13.5" r="4"/></svg>',
@@ -131,8 +132,8 @@
     const ov = ['#/overview', 'Overview', I.donut], pj = ['#/project', 'Project', I.info];
     const seeProg = can('site_progress') || can('view_progress');
     let L, R;
-    if (seeProg) {                                        // site team, administrator and management: Home · Progress · Overview · Project · Account
-      L = [['#/home', 'Home', I.home], ['#/progress', 'Progress', I.prog]]; R = [pj, ['#/account', 'Account', I.user]];
+    if (seeProg) {                                        // site team, administrator and management: Home · 3D model · Overview · Project · Account (Progress opens from Home)
+      L = [['#/home', 'Home', I.home], ['#/model', '3D model', I.cube]]; R = [pj, ['#/account', 'Account', I.user]];
     } else {                                              // document control, procurement, finance: Home · Overview · Project
       L = [['#/home', 'Home', I.home]]; R = [pj];
     }
@@ -366,6 +367,7 @@
     if (can('daily') || seeProg) T(mine('daily') ? 'task' : 'site', '#/daily', I.crew, 'Daily manpower', days.includes(today()) ? `<span class="s done">${t('✓ Entered today')}</span>` : mine('daily') ? `<span class="s due">${t('Due today')}</span>` : ns('Not entered yet today'));
     if (seeProg) { const late = acts.filter(a => a.late).length, inprog = acts.filter(a => a.started && !a.done).length;
       T(mine('site_progress') ? 'task' : 'site', '#/progress', I.prog, 'Construction progress', `<span class="s">${t('{n} in progress', { n: inprog })}${late ? ` · <b style="color:var(--late)">${t('{n} late', { n: late })}</b>` : ''}</span>`); }
+    T('site', '#/model', I.cube, '3D model', ns('Model coloured by P6 progress'));
     if (can('photos')) T(mine('photos') ? 'task' : 'site', '#/photos', I.cam, 'Site photos', ns('Upload today’s photos'));
     else if (can('view_progress')) T('site', '#/gallery', I.cam, 'Site photos', ns('View and download'));
     if (can('daily') || isAdmin()) T(mine('daily') ? 'task' : 'site', '#/dsr', I.rep, 'Daily site report', live.dsrToday ? `<span class="s done">${t('✓ Issued today')}</span>` : mine('daily') ? `<span class="s due">${t('Issue today’s report')}</span>` : ns('Signed by contractor and consultant'));
@@ -3535,6 +3537,83 @@ Document Controller – MABANI`;
     if (!inp.multiple) files = files.slice(0, 1);
     const dt = new DataTransfer(); files.forEach(f => dt.items.add(f)); inp.files = dt.files; inp.dispatchEvent(new Event('change', { bubbles: true }));
   });
+  // ------------------------------------------------------------ 3D MODEL (18-Dec-2026: replaces Progress in the bottom bar; Progress stays on Home)
+  async function renderModel(keep) {
+    const pid = S.project.id; S.memo = S.memo || {};
+    const MS = S.m3 = S.m3 || { area: '', group: '', showNs: true, wi: null };
+    if (S.m3v) { try { S.m3v.dispose(); } catch (e) {} S.m3v = null; }
+    if (S.m3play) { clearInterval(S.m3play); S.m3play = null; }
+    shell('3D progress model', `<div class="empty">${t('Loading…')}</div>`);
+    let model = S.memo.m3d && S.memo.m3d.pid === pid ? S.memo.m3d.m : undefined, acts = [];
+    try { [model, acts] = await Promise.all([model === undefined ? api.model3d(pid) : model, loadActs()]); } catch (e) { model = model || null; }
+    S.memo.m3d = { pid, m: model };
+    if (location.hash.split('?')[0] !== '#/model') return;
+    const up = isAdmin() ? `<div class="card"><h2 style="margin:0 0 6px">${t('Model files')}</h2><p class="small muted" style="margin:0 0 8px">${t('Built from the project drawings. Kept in private storage, visible to signed-in project users only.')}</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap"><label class="btn ghost sm">${t('Replace model (.json)')}<input type="file" id="m3upj" accept=".json,application/json" hidden></label><label class="btn ghost sm">${t('Replace IFC file')}<input type="file" id="m3upi" accept=".ifc" hidden></label></div></div>` : '';
+    const bindUp = () => {
+      const go = async (inp, kind) => { const f = inp.files[0]; if (!f) return;
+        try { if (kind === 'json') { const m = JSON.parse(await f.text()); if (!m || !Array.isArray(m.el)) throw new Error(t('This is not a 3D model file.')); }
+          await api.model3dPut(pid, f, kind); toast(t('Saved')); if (kind === 'json') { S.memo.m3d = null; renderModel(); } } catch (e) { toast(e.message, true); } };
+      if ($('#m3upj')) $('#m3upj').onchange = e => go(e.target, 'json');
+      if ($('#m3upi')) $('#m3upi').onchange = e => go(e.target, 'ifc');
+    };
+    if (!model) { shell('3D progress model', `<div class="empty">${t('No 3D model for this project yet.')}</div>${up}`); bindUp(); return; }
+    const M3 = window.Model3D, td = today();
+    const linked = new Set(model.el.flatMap(e => e.act || []));
+    const first = acts.filter(a => linked.has(a.activity_id)).map(a => a.entry?.act_start || a.act_start).filter(Boolean).sort()[0] || td;
+    const weeks = []; for (let d = td; d >= addDays(first, -7); d = addDays(d, -7)) weeks.unshift(d);
+    if (MS.wi == null || MS.wi >= weeks.length) MS.wi = weeks.length - 1;
+    const areas = Object.keys(M3.AREAS).filter(a => model.el.some(e => e.a === a));
+    const leg = [['done', 'Complete', 'var(--ok)'], ['prog', 'In progress', 'var(--plan)'], ['late', 'Late', 'var(--late)'], ['ns', 'Not started', '#fff']];
+    shell('3D progress model', `
+      <div class="m3-box"><div id="m3" class="m3"><div class="empty">${t('Loading 3D viewer…')}</div></div>
+        <div class="m3-tools"><button class="m3-b" id="m3home" title="${t('Reset view')}" aria-label="${t('Reset view')}">${I.home}</button><button class="m3-b" id="m3top" title="${t('Top view')}">${t('Top')}</button></div>
+        <div class="m3-leg">${leg.map(([k, l, c]) => `<span><i style="background:${c}"></i>${t(l)}</span>`).join('')}</div></div>
+      <div class="m3-time"><button class="btn ghost sm" id="m3play" aria-label="${t('Play')}">▶</button><input type="range" id="m3w" min="0" max="${weeks.length - 1}" value="${MS.wi}" ${weeks.length < 2 ? 'disabled' : ''}><b id="m3dt"></b></div>
+      <div class="chips" style="margin:10px 0 6px"><button class="chip ${!MS.area ? 'on' : ''}" data-ma="">${t('All')}</button>${areas.map(a => `<button class="chip ${MS.area === a ? 'on' : ''}" data-ma="${a}">${t(M3.AREAS[a])}</button>`).join('')}
+        <button class="chip ${MS.showNs ? 'on' : ''}" id="m3ns">${t('Show not started')}</button></div>
+      <div class="card" style="padding:6px 10px"><table class="m3t" id="m3tab"></table></div>
+      <p class="small muted" style="margin:8px 2px">${t('Tap an element to see its P6 activities. Tap a line in the table to show only that part.')} ${t('Status as on the Progress page (P6 update + site entries); earlier weeks from the actual dates.')}</p>
+      <button class="btn ghost block" id="m3ifc">${t('Download IFC model')}</button>
+      ${up}`);
+    bindUp();
+    $('#m3ifc').onclick = async () => { try { const b = await api.model3dIfc(pid); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `${S.project.code} - 3D model.ifc`; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { toast(t('No IFC file yet.'), true); } };
+    const dt = () => { const d = weeks[MS.wi]; $('#m3dt').innerHTML = `${t('As at')} ${fmt(d)}${d === td ? ` <span class="muted">(${t('today')})</span>` : ''}`; };
+    dt();
+    const table = cnt => {
+      const rows = [];
+      for (const a of areas) { if (MS.area && MS.area !== a) continue;
+        const gs = M3.ORDER.filter(g => cnt[a + '|' + g]); if (!gs.length) continue;
+        rows.push(`<tr class="m3a"><td colspan="3">${t(M3.AREAS[a])}</td></tr>`);
+        for (const g of gs) { const c = cnt[a + '|' + g], w = k => (c[k] / c.n * 100).toFixed(1) + '%';
+          rows.push(`<tr data-mg="${g}" data-mga="${a}" class="${MS.group === g && MS.garea === a ? 'on' : ''}"><td>${t(M3.GROUPS[g])}</td><td class="m3bar"><div><span style="width:${w('done')};background:var(--ok)"></span><span style="width:${w('prog')};background:var(--plan)"></span><span style="width:${w('late')};background:var(--late)"></span></div></td><td class="num">\u2066${c.done}/${c.n}\u2069</td></tr>`); } }
+      $('#m3tab').innerHTML = rows.join('') || `<tr><td class="muted">${t('Nothing to show')}</td></tr>`;
+      $$('[data-mg]', $('#m3tab')).forEach(r => r.onclick = () => { const same = MS.group === r.dataset.mg && MS.garea === r.dataset.mga; MS.group = same ? '' : r.dataset.mg; MS.garea = same ? '' : r.dataset.mga; apply(); });
+    };
+    let V = null;
+    const apply = () => { if (!V) return; Object.assign(V.state, { date: weeks[MS.wi], area: MS.garea || MS.area, group: MS.group, showNs: MS.showNs }); table(V.paint()); dt(); };
+    const stTxt = { done: 'Complete', prog: 'In progress', late: 'Late', ns: 'Not started', nl: 'Not linked to P6' };
+    const pick = (e, s) => { if (!e) return;
+      const rows = (e.act || []).map(c => { const a = V.A[c], st = a ? M3.actAt(a, weeks[MS.wi], td) : null;
+        const k = !a ? 'nl' : st.done ? 'done' : st.late ? 'late' : st.started ? 'prog' : 'ns';
+        return `<div class="m3act"><div><b>${esc(c)}</b> <span class="m3st ${k}">${t(stTxt[k])}</span></div><div class="small">${esc(a ? a.name : t('Not in the current programme'))}</div>
+          ${a ? `<div class="small muted">${t('Start')}: ${fmt(a.entry?.act_start || a.act_start || a.bl_start)}${a.entry?.act_start || a.act_start ? '' : ' (' + t('planned') + ')'} · ${t('Finish')}: ${fmt(a.entry?.act_finish || a.act_finish || a.bl_finish)}${a.entry?.act_finish || a.act_finish ? '' : ' (' + t('planned') + ')'}${weeks[MS.wi] === td && a.started && !a.done ? ` · ${a.pct}%` : ''}</div>` : ''}</div>`; }).join('');
+      sheet(`<h2 style="margin:0 0 2px">${t(e.n)}${e.lv ? ` <span class="small muted">\u2066${esc(e.lv)}\u2069</span>` : ''}</h2><div class="small muted" style="margin-bottom:10px">${t(M3.AREAS[e.a])} · ${t(M3.GROUPS[e.g])} · <span class="m3st ${s}">${t(stTxt[s])}</span></div>${rows}
+        ${can('site_progress') || can('view_progress') ? `<button class="btn ghost block" id="m3prog" style="margin-top:10px">${t('Open Construction progress')}</button>` : ''}`, sh => { const b = $('#m3prog', sh); if (b) b.onclick = () => { $$('.sheet-bg').forEach(x => x.remove()); location.hash = '#/progress'; }; });
+    };
+    $('#m3w').oninput = e => { MS.wi = +e.target.value; apply(); };
+    $('#m3play').onclick = () => { if (S.m3play) { clearInterval(S.m3play); S.m3play = null; $('#m3play').textContent = '▶'; return; }
+      if (MS.wi >= weeks.length - 1) MS.wi = 0; $('#m3play').textContent = '❚❚';
+      S.m3play = setInterval(() => { if (!$('#m3w')) { clearInterval(S.m3play); S.m3play = null; return; } MS.wi++; $('#m3w').value = MS.wi; apply(); if (MS.wi >= weeks.length - 1) { clearInterval(S.m3play); S.m3play = null; $('#m3play').textContent = '▶'; } }, 700); };
+    $$('[data-ma]').forEach(b => b.onclick = () => { MS.area = b.dataset.ma; MS.group = ''; MS.garea = ''; $$('[data-ma]').forEach(x => x.classList.toggle('on', x === b)); apply(); });
+    $('#m3ns').onclick = () => { MS.showNs = !MS.showNs; $('#m3ns').classList.toggle('on', MS.showNs); apply(); };
+    try {
+      V = await M3.mount($('#m3'), model, acts, { t, today: td, onPick: pick });
+      if (location.hash.split('?')[0] !== '#/model' || !$('#m3')) { V.dispose(); return; }
+      S.m3v = V; $('#m3home').onclick = () => V.reset(); $('#m3top').onclick = () => V.top(); apply();
+    } catch (e) { $('#m3').innerHTML = `<div class="empty">${t('The 3D viewer could not start on this device (it needs WebGL).')}</div>`; }
+  }
+
   async function renderGallery(keep) {
     if (!can('view_progress') && !can('photos') && !isAdmin()) return renderOverview();
     S.memo = S.memo || {};
@@ -4533,7 +4612,7 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
   }
 
   // ------------------------------------------------------------ ROUTER / BOOT
-  const routes = { '#/boq': renderBoq, '#/dsr': renderDsr, '#/weather': renderWeather, '#/hselog': renderHseLog, '#/home': renderHome, '#/progress': renderProgress, '#/daily': renderDaily, '#/photos': renderPhotos, '#/account': renderAccount,
+  const routes = { '#/model': renderModel, '#/boq': renderBoq, '#/dsr': renderDsr, '#/weather': renderWeather, '#/hselog': renderHseLog, '#/home': renderHome, '#/progress': renderProgress, '#/daily': renderDaily, '#/photos': renderPhotos, '#/account': renderAccount,
     '#/settings': renderSettings, '#/overview': renderOverview, '#/reports': renderReports, '#/compare': renderCompare, '#/engineering': renderEngineering, '#/qaqc': renderQAQC, '#/procurement': renderProcurement, '#/delivery': renderDelivery, '#/project': renderProject, '#/payments': renderPayments, '#/gallery': renderGallery, '#/reportphotos': renderReportPhotos, '#/safety': renderSafety, '#/makereports': renderMakeReports, '#/review': renderReview, '#/activity': renderActivity, '#/issues': renderIssues, '#/issue': renderIssue, '#/registers': renderIssues, '#/authorities': renderAuthorities, '#/admin/import': renderImport, '#/admin/users': renderUsers };
   async function route() {
     $$('.sheet-bg').forEach(x => x.remove());
@@ -4541,6 +4620,7 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
     if (S.me.must_change_password) return renderForcePassword();
     if (!S.project && !isAdmin()) { shell(null, `<div class="card">${t('Your account is ready. The administrator will give you access to a project.')}</div>`); return; }
     const h = location.hash.split('?')[0] || '#/overview';
+    if (h !== '#/model' && S.m3v) { try { S.m3v.dispose(); } catch (e) {} S.m3v = null; if (S.m3play) { clearInterval(S.m3play); S.m3play = null; } }
     if (/[?&]n=1/.test(location.search)) { S.goNew = true; history.replaceState(null, '', location.pathname + location.hash); }   // opened from a phone notification
     await loadNew().catch(() => {});
     try { await (routes[h] || renderHome)();
