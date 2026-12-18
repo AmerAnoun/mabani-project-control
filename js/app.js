@@ -3,6 +3,8 @@
   const api = window.API, CFG = window.PC_CONFIG, t = window.I18N.t;
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  // 2.17.1: Arabic wording for a specific place (job titles, chart) without changing the same English word elsewhere
+  const tp = (pre, x) => { if (!x || !isAr()) return x ? t(x) : x; const k = pre + ': ' + x, v = t(k); return v === k ? t(x) : v; };
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const fmt = d => { if (!d) return '–'; const [y, m, dd] = String(d).slice(0, 10).split('-'); return '\u2066' + dd + '-' + MON[+m - 1] + '-' + y.slice(2) + '\u2069'; };
@@ -391,7 +393,7 @@
     const groupsHtml = GROUPS.map(([g, l]) => { const list = tiles.filter(x => x.g === g); return list.length ? `<div class="hgroup"><h2>${t(l)}</h2><div class="tiles">${list.map(tileHtml).join('')}</div></div>` : ''; }).join('');
     shell(null, `
       <div class="hello"><div class="date">${dateTxt}</div><h1>${t(greet)}، ${esc(displayName(S.me))}</h1>
-      <div class="muted small">${esc(t(S.me.designation || ''))}${S.access?.preset && S.access.preset !== S.me.designation ? ' · ' + t(S.access.preset) : ''}</div></div>
+      <div class="muted small">${esc(tp('job', S.me.designation || ''))}${S.access?.preset && S.access.preset !== S.me.designation ? ' · ' + t(S.access.preset) : ''}</div></div>
       ${!S.perms.length ? `<div class="card">${t('Your account is ready. The administrator will give you access to a project.')}</div>` : ''}
       ${isAdmin() && window.Backup ? `<div class="card ${window.Backup.due() ? 'warn-card' : 'flat'}" id="bkc" style="margin-bottom:12px"><div class="kvrow"><span><b>${t('Backup to this computer')}</b><div class="small muted">${window.Backup.supported()
         ? (window.Backup.last() ? t('Last backup {d}', { d: fmt(window.Backup.last().slice(0, 10)) }) + (window.Backup.due() ? ' · ' + t('weekly backup due') : '') : t('No backup yet – choose a folder on this computer once.'))
@@ -554,7 +556,7 @@
     let grid = '';
     for (let v = step; v <= ymax + 1e-9; v += step) grid += `<line x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" class="g"/><text x="${W - R + 5}" y="${(Y(v) + 3).toFixed(1)}" text-anchor="start" class="ax">${Math.round(v * 100)}%</text>`;
     for (let v = bstep; v <= bmax + 1e-9; v += bstep) grid += `<text x="${L - 5}" y="${(YB(v) + 3).toFixed(1)}" text-anchor="end" class="ax axb">${(v * 100).toFixed(bdec)}%</text>`;
-    grid += `<text x="${L - 5}" y="${T - 10}" text-anchor="end" class="axt">${t(mode === 'full' ? 'Month' : 'Week')}</text><text x="${W - R + 5}" y="${T - 10}" text-anchor="start" class="axt">${t('Cum.')}</text>`;
+    grid += `<text x="${L - 5}" y="${T - 10}" text-anchor="end" class="axt">${isAr() ? t(mode === 'full' ? 'chart: Month' : 'chart: Week') : (mode === 'full' ? 'Month' : 'Week')}</text><text x="${W - R + 5}" y="${T - 10}" text-anchor="start" class="axt">${t('Cum.')}</text>`;
     const pw = (X(isoD(periods[0] ? periods[0][1] : t1)) - X(isoD(periods[0] ? periods[0][0] : t0))) || 6;
     const bw = Math.max(1.5, Math.min(9, (W - L - R) / Math.max(1, periods.length) * 0.36));
     const barsSvg = bars.map(x => { const cx = (X(isoD(x.a)) + X(isoD(x.b))) / 2;
@@ -572,10 +574,10 @@
       return `<g class="${cls}"><rect x="${xx.toFixed(1)}" y="${yy.toFixed(1)}" width="${w.toFixed(1)}" height="16" rx="8"/><text x="${(xx + w / 2).toFixed(1)}" y="${(yy + 11.5).toFixed(1)}" text-anchor="middle">${txt}</text></g>`; };
     const aboveA = last && last[1] >= pAt;
     const noRoomBelow = Y(Math.min(pAt, last ? last[1] : pAt)) + 26 > Y(0);
-    const tagA = last ? tag(X(last[0]), Y(Math.max(last[1], pAt)), t('Actual') + ' \u2066' + (last[1] * 100).toFixed(1) + '%\u2069', 'tga', true) : '';
-    const tagP = noRoomBelow ? tag(xd, Y(Math.max(last ? last[1] : 0, pAt)) - 20, t('Planned') + ' \u2066' + (pAt * 100).toFixed(1) + '%\u2069', 'tgp', true)
-                             : tag(xd, Y(pAt), t('Planned') + ' \u2066' + (pAt * 100).toFixed(1) + '%\u2069', 'tgp', !aboveA);
-    const tagA2 = noRoomBelow ? tagA : (last ? tag(X(last[0]), Y(last[1]), t('Actual') + ' \u2066' + (last[1] * 100).toFixed(1) + '%\u2069', 'tga', aboveA) : '');
+    const tagA = last ? tag(X(last[0]), Y(Math.max(last[1], pAt)), (isAr() ? t('tag: Actual') : 'Actual') + ' \u2066' + (last[1] * 100).toFixed(1) + '%\u2069', 'tga', true) : '';
+    const tagP = noRoomBelow ? tag(xd, Y(Math.max(last ? last[1] : 0, pAt)) - 20, (isAr() ? t('tag: Planned') : 'Planned') + ' \u2066' + (pAt * 100).toFixed(1) + '%\u2069', 'tgp', true)
+                             : tag(xd, Y(pAt), (isAr() ? t('tag: Planned') : 'Planned') + ' \u2066' + (pAt * 100).toFixed(1) + '%\u2069', 'tgp', !aboveA);
+    const tagA2 = noRoomBelow ? tagA : (last ? tag(X(last[0]), Y(last[1]), (isAr() ? t('tag: Actual') : 'Actual') + ' \u2066' + (last[1] * 100).toFixed(1) + '%\u2069', 'tga', aboveA) : '');
     return `<svg viewBox="0 0 ${W} ${H}" class="sc" role="img" aria-label="S-curve" direction="ltr">
       <defs><linearGradient id="scg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2F6DB5" stop-opacity=".14"/><stop offset="1" stop-color="#2F6DB5" stop-opacity="0"/></linearGradient></defs>
       ${grid}${xl}
@@ -4225,7 +4227,7 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
     const row = (k, v, ltr) => `<div class="kvrow"><span>${t(k)}</span><b ${ltr ? 'dir="ltr"' : ''}>${esc(v || '–')}</b></div>`;
     shell('Account', `
       <div class="card"><h3 class="card-h">${t('My details')}</h3>
-        ${row('Employee ID', u.employee_id, true)}${row('Name', isAr() && u.full_name_ar ? u.full_name_ar : u.full_name)}${row('Designation', t(u.designation || ''))}${row('Department', t(u.department || ''))}${row('Work email', u.email, true)}</div>
+        ${row('Employee ID', u.employee_id, true)}${row('Name', isAr() && u.full_name_ar ? u.full_name_ar : u.full_name)}${row('Designation', tp('job', u.designation || ''))}${row('Department', t(u.department || ''))}${row('Work email', u.email, true)}</div>
       <div class="card"><h3 class="card-h">${t('Email signature')}</h3>
         <p class="small muted" style="margin:0 0 8px">${t('Added at the end of emails the app prepares for you (e.g. daily reports to the consultant).')}</p>
         ${u.email_sig ? `<img src="${esc(u.email_sig)}" alt="" style="max-width:100%;border:1px solid var(--line,#ddd);border-radius:6px;margin-bottom:8px">` : ''}
@@ -4313,7 +4315,7 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
       <button class="btn block mb" id="add">+ ${t('Add user')}</button>
       <div class="list">${users.map(u => `<div class="item" data-u="${u.id}"><div class="main">
         <div class="nm">${esc(displayName(u))} ${u.status === 'inactive' ? `<span class="badge late">${t('Inactive')}</span>` : ''}</div>
-        <div class="id">${esc(t(u.designation || ''))} · <span dir="ltr">${esc(u.email || '')}</span></div>
+        <div class="id">${esc(tp('job', u.designation || ''))} · <span dir="ltr">${esc(u.email || '')}</span></div>
         ${act?.length ? `<div class="meta" style="${seen[u.id] ? '' : 'color:var(--late)'}">${ago(seen[u.id])}</div>` : ''}
         <div class="meta">${u.is_admin ? `<b>${t('Administrator')}</b>` : (u.access || []).length ? (u.access || []).map(a => `${esc(projName(a.project_id))}: ${esc(t(a.preset || 'Custom'))}`).join(' · ') : t('No access yet')}</div></div>${I.chev}</div>`).join('')}</div>`, { back: true });
     $('#add').onclick = () => userSheet(null);
