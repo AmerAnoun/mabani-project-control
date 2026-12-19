@@ -3572,7 +3572,8 @@ Document Controller – MABANI`;
       <div class="m3-time"><button class="btn ghost sm" id="m3play" aria-label="${t('Play')}">▶</button><input type="range" id="m3w" min="0" max="${weeks.length - 1}" value="${MS.wi}" ${weeks.length < 2 ? 'disabled' : ''}><b id="m3dt"></b></div>
       <div class="chips" style="margin:10px 0 6px"><button class="chip ${!MS.area ? 'on' : ''}" data-ma="">${t('All')}</button>${areas.map(a => `<button class="chip ${MS.area === a ? 'on' : ''}" data-ma="${a}">${t(M3.AREAS[a])}</button>`).join('')}
         <button class="chip ${MS.showNs ? 'on' : ''}" id="m3ns">${t('Show not started')}</button></div>
-      ${model.el.some(e => M3.ARCH && M3.ARCH.has(e.g)) ? `<div class="chips" style="margin:0 0 6px">${[['all', 'Structure & architecture'], ['str', 'Structure'], ['arc', 'Architecture']].map(([k, l]) => `<button class="chip ${(MS.layer || 'all') === k ? 'on' : ''}" data-ml="${k}">${t(l)}</button>`).join('')}</div>` : ''}
+      ${(() => { const has = new Set(model.el.map(e => M3.LAYER ? M3.LAYER(e.g) : 'str')); if (has.size < 2) return ''; const L = [['all', has.has('mep') ? 'All layers' : 'Structure & architecture'], ['str', 'Structure'], ['arc', 'Architecture'], ['mep', 'MEP']].filter(([k]) => k === 'all' || has.has(k));
+        return `<div class="chips" style="margin:0 0 6px">${L.map(([k, l]) => `<button class="chip ${(MS.layer || 'all') === k ? 'on' : ''}" data-ml="${k}">${t(l)}</button>`).join('')}</div>`; })()}
       <div class="card" style="padding:6px 10px"><table class="m3t" id="m3tab"></table></div>
       <p class="small muted" style="margin:8px 2px">${t('Tap an element to see its P6 activities. Tap a line in the table to show only that part.')} ${t('Status as on the Progress page (P6 update + site entries); earlier weeks from the actual dates.')}</p>
       <button class="btn ghost block" id="m3ifc">${t('Download IFC model')}</button>
@@ -3584,7 +3585,7 @@ Document Controller – MABANI`;
     const table = cnt => {
       const rows = [];
       for (const a of areas) { if (MS.area && MS.area !== a) continue;
-        const gs = M3.ORDER.filter(g => cnt[a + '|' + g] && ((MS.layer || 'all') === 'all' || ((MS.layer === 'arc') === !!(M3.ARCH && M3.ARCH.has(g))))); if (!gs.length) continue;
+        const gs = M3.ORDER.filter(g => cnt[a + '|' + g] && ((MS.layer || 'all') === 'all' || MS.layer === (M3.LAYER ? M3.LAYER(g) : 'str'))); if (!gs.length) continue;
         rows.push(`<tr class="m3a"><td colspan="3">${t(M3.AREAS[a])}</td></tr>`);
         for (const g of gs) { const c = cnt[a + '|' + g], w = k => (c[k] / c.n * 100).toFixed(1) + '%';
           rows.push(`<tr data-mg="${g}" data-mga="${a}" class="${MS.group === g && MS.garea === a ? 'on' : ''}"><td>${t(M3.GROUPS[g])}</td><td class="m3bar"><div><span style="width:${w('done')};background:var(--ok)"></span><span style="width:${w('prog')};background:var(--plan)"></span><span style="width:${w('late')};background:var(--late)"></span></div></td><td class="num">\u2066${c.done}/${c.n}\u2069</td></tr>`); } }

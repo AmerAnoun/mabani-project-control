@@ -9,9 +9,14 @@
 
   const COL = { done: 0x2E7D5B, prog: 0x2F6DB5, late: 0xB3412E, ns: 0xFFFFFF, nl: 0xB9C0C9 };
   const GROUPS = { PIL: 'Piles', FDN: 'Pile caps & ground beams', GS: 'Ground floor slab', COL: 'Columns', RF: 'Roof slab', TR: 'Top roof slab', PAR: 'Parapets', MIN: 'Minaret', BLK: 'Blockwork',
-    DW: 'Doors & windows', CLD: 'Stone cladding', WFN: 'Wall finishes', FLR: 'Floor finishes', CLG: 'False ceilings', GRD: 'Site grading', PAV: 'Paving', KRB: 'Kerbs', LSC: 'Landscaping', SHD: 'Car sheds' };
-  const ORDER = ['PIL', 'FDN', 'GS', 'COL', 'RF', 'TR', 'PAR', 'MIN', 'BLK', 'DW', 'CLD', 'WFN', 'FLR', 'CLG', 'GRD', 'PAV', 'KRB', 'LSC', 'SHD'];
+    DW: 'Doors & windows', CLD: 'Stone cladding', WFN: 'Wall finishes', FLR: 'Floor finishes', CLG: 'False ceilings',
+    HVC: 'HVAC', PLB: 'Plumbing & drainage', ELE: 'Electrical', FAL: 'Fire alarm', FFG: 'Fire fighting', LPS: 'Lightning protection',
+    GRD: 'Site grading', PAV: 'Paving', KRB: 'Kerbs', LSC: 'Landscaping', SHD: 'Car sheds' };
+  const ORDER = ['PIL', 'FDN', 'GS', 'COL', 'RF', 'TR', 'PAR', 'MIN', 'BLK', 'DW', 'CLD', 'WFN', 'FLR', 'CLG', 'HVC', 'PLB', 'ELE', 'FAL', 'FFG', 'LPS', 'GRD', 'PAV', 'KRB', 'LSC', 'SHD'];
   const ARCH = new Set(['DW', 'CLD', 'WFN', 'FLR', 'CLG']);   // 2.19.0 architecture layer
+  const MEP = new Set(['HVC', 'PLB', 'ELE', 'FAL', 'FFG', 'LPS']);   // 2.20.0 MEP layer
+  const LAYER = g => MEP.has(g) ? 'mep' : ARCH.has(g) ? 'arc' : 'str';
+  const CONTEXT = { arc: new Set(['GS', 'RF', 'TR']), mep: new Set(['GS', 'RF', 'TR', 'BLK', 'COL', 'DW']) };   // shown faint as context
   const AREAS = { MSQ: 'Mosque', RES: 'Residence', EXT: 'External works' };
 
   // status of one activity at date d (d >= today: live status as on the Progress page)
@@ -63,9 +68,9 @@
       const h = Math.max(0.02, e.z[1] - e.z[0]);
       if (e.c) { g = new T.CylinderGeometry(e.r, e.r, h, 12); g.translate(e.c[0], e.z[0] + h / 2, -e.c[1]); }
       else {
-        const sh = new T.Shape(e.p.map(p => new T.Vector2(p[0], p[1])));
-        for (const hl of e.hl || []) sh.holes.push(new T.Path(hl.map(p => new T.Vector2(p[0], p[1]))));
-        g = new T.ExtrudeGeometry(sh, { depth: h, bevelEnabled: false, curveSegments: 6 });
+        const shp = (e.pp || [e.p]).map(pp => new T.Shape(pp.map(p => new T.Vector2(p[0], p[1]))));
+        if (!e.pp) for (const hl of e.hl || []) shp[0].holes.push(new T.Path(hl.map(p => new T.Vector2(p[0], p[1]))));
+        g = new T.ExtrudeGeometry(shp, { depth: h, bevelEnabled: false, curveSegments: 6 });
         g.rotateX(-Math.PI / 2); g.translate(0, e.z[0], 0);
       }
       const m = new T.Mesh(g, M.ns); m.userData.e = e;
@@ -97,13 +102,13 @@
         m.userData.s = s;
         const inA = !state.area || e.a === state.area, inG = !state.group || e.g === state.group;
         const k = e.a + '|' + e.g; (cnt[k] = cnt[k] || { done: 0, prog: 0, late: 0, ns: 0, nl: 0, n: 0 })[s]++; cnt[k].n++;
-        const isArc = ARCH.has(e.g);
-        const inL = state.layer === 'all' || (state.layer === 'arc') === isArc || (state.layer === 'arc' && (e.g === 'GS' || e.g === 'RF' || e.g === 'TR'));
+        const ly = LAYER(e.g), own = state.layer === 'all' || state.layer === ly;
+        const inL = own || (CONTEXT[state.layer] && CONTEXT[state.layer].has(e.g));
         let mat = M[s];
         if (!inA || !inG || !inL) mat = M.off;
         else if (s === 'ns' && !state.showNs) mat = M.off;
-        else if (s === 'ns' && state.layer !== 'arc' && !state.group && (e.g === 'CLG' || e.g === 'WFN' || e.g === 'FLR')) mat = M.off;   // keep the view readable
-        else if (state.layer === 'arc' && !isArc && s !== 'ns') mat = M.ns;   // structure as faint context
+        else if (s === 'ns' && state.layer === 'all' && !state.group && (e.g === 'CLG' || e.g === 'WFN' || e.g === 'FLR' || ly === 'mep')) mat = M.off;   // keep the view readable
+        else if (!own && s !== 'ns') mat = M.ns;   // other layers as faint context
         if (state.sel === m) mat = M.sel;
         m.material = mat;
         m.visible = !(mat === M.off && (e.g === 'GRD' || e.g === 'PAV' || e.g === 'LSC'));
@@ -136,5 +141,5 @@
     };
   }
 
-  window.Model3D = { mount, actAt, elAt, GROUPS, ORDER, AREAS, COL, lib, ARCH };
+  window.Model3D = { mount, actAt, elAt, GROUPS, ORDER, AREAS, COL, lib, ARCH, MEP, LAYER };
 })();
