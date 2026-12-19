@@ -58,9 +58,11 @@
       },
       async progressEntries(pid) { return chk(await sb.from('progress_entries').select('*').eq('project_id', pid).order('entered_at')); },
       // 3D progress model (private storage: reports/<project>/model/)
-      async model3d(pid) { const d = await sb.storage.from('reports').download(`${pid}/model/model.json`); if (d.error) return null; return JSON.parse(await d.data.text()); },
-      async model3dPut(pid, file, kind) { const path = `${pid}/model/${kind === 'ifc' ? 'model.ifc' : 'model.json'}`; chk(await sb.storage.from('reports').upload(path, file, { upsert: true, contentType: kind === 'ifc' ? 'application/octet-stream' : 'application/json' })); return path; },
-      async model3dIfc(pid) { const d = await sb.storage.from('reports').download(`${pid}/model/model.ifc`); if (d.error) throw new Error(d.error.message); return d.data; },
+      // signed link + no-store: a replaced file is never served from the browser's cache (2.18.1)
+      async model3d(pid) { const u = await sb.storage.from('reports').createSignedUrl(`${pid}/model/model.json`, 120); if (u.error || !u.data) return null; const r = await fetch(u.data.signedUrl, { cache: 'no-store' }); if (!r.ok) return null; return r.json(); },
+      // storage rules allow add and delete but not overwrite: remove the old file, then add the new one (2.18.1)
+      async model3dPut(pid, file, kind) { const path = `${pid}/model/${kind === 'ifc' ? 'model.ifc' : 'model.json'}`; await sb.storage.from('reports').remove([path]); chk(await sb.storage.from('reports').upload(path, file, { cacheControl: '0', contentType: kind === 'ifc' ? 'application/octet-stream' : 'application/json' })); return path; },
+      async model3dIfc(pid) { const u = await sb.storage.from('reports').createSignedUrl(`${pid}/model/model.ifc`, 120); if (u.error || !u.data) throw new Error(u.error ? u.error.message : 'not found'); const r = await fetch(u.data.signedUrl, { cache: 'no-store' }); if (!r.ok) throw new Error('not found'); return r.blob(); },
       async saveProgress(e) { return chk(await sb.from('progress_entries').insert(e).select().single()); },
       async daily(pid, day) {
         const m = chk(await sb.from('daily_manpower').select('*').eq('project_id', pid).eq('day', day));
