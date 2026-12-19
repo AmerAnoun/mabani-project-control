@@ -3540,7 +3540,7 @@ Document Controller – MABANI`;
   // ------------------------------------------------------------ 3D MODEL (18-Dec-2026: replaces Progress in the bottom bar; Progress stays on Home)
   async function renderModel(keep) {
     const pid = S.project.id; S.memo = S.memo || {};
-    const MS = S.m3 = S.m3 || { area: '', group: '', showNs: true, wi: null };
+    const MS = S.m3 = S.m3 || { area: '', group: '', showNs: true, wi: null, layer: 'all' };
     if (S.m3v) { try { S.m3v.dispose(); } catch (e) {} S.m3v = null; }
     if (S.m3play) { clearInterval(S.m3play); S.m3play = null; }
     shell('3D progress model', `<div class="empty">${t('Loading…')}</div>`);
@@ -3572,6 +3572,7 @@ Document Controller – MABANI`;
       <div class="m3-time"><button class="btn ghost sm" id="m3play" aria-label="${t('Play')}">▶</button><input type="range" id="m3w" min="0" max="${weeks.length - 1}" value="${MS.wi}" ${weeks.length < 2 ? 'disabled' : ''}><b id="m3dt"></b></div>
       <div class="chips" style="margin:10px 0 6px"><button class="chip ${!MS.area ? 'on' : ''}" data-ma="">${t('All')}</button>${areas.map(a => `<button class="chip ${MS.area === a ? 'on' : ''}" data-ma="${a}">${t(M3.AREAS[a])}</button>`).join('')}
         <button class="chip ${MS.showNs ? 'on' : ''}" id="m3ns">${t('Show not started')}</button></div>
+      ${model.el.some(e => M3.ARCH && M3.ARCH.has(e.g)) ? `<div class="chips" style="margin:0 0 6px">${[['all', 'Structure & architecture'], ['str', 'Structure'], ['arc', 'Architecture']].map(([k, l]) => `<button class="chip ${(MS.layer || 'all') === k ? 'on' : ''}" data-ml="${k}">${t(l)}</button>`).join('')}</div>` : ''}
       <div class="card" style="padding:6px 10px"><table class="m3t" id="m3tab"></table></div>
       <p class="small muted" style="margin:8px 2px">${t('Tap an element to see its P6 activities. Tap a line in the table to show only that part.')} ${t('Status as on the Progress page (P6 update + site entries); earlier weeks from the actual dates.')}</p>
       <button class="btn ghost block" id="m3ifc">${t('Download IFC model')}</button>
@@ -3583,7 +3584,7 @@ Document Controller – MABANI`;
     const table = cnt => {
       const rows = [];
       for (const a of areas) { if (MS.area && MS.area !== a) continue;
-        const gs = M3.ORDER.filter(g => cnt[a + '|' + g]); if (!gs.length) continue;
+        const gs = M3.ORDER.filter(g => cnt[a + '|' + g] && ((MS.layer || 'all') === 'all' || ((MS.layer === 'arc') === !!(M3.ARCH && M3.ARCH.has(g))))); if (!gs.length) continue;
         rows.push(`<tr class="m3a"><td colspan="3">${t(M3.AREAS[a])}</td></tr>`);
         for (const g of gs) { const c = cnt[a + '|' + g], w = k => (c[k] / c.n * 100).toFixed(1) + '%';
           rows.push(`<tr data-mg="${g}" data-mga="${a}" class="${MS.group === g && MS.garea === a ? 'on' : ''}"><td>${t(M3.GROUPS[g])}</td><td class="m3bar"><div><span style="width:${w('done')};background:var(--ok)"></span><span style="width:${w('prog')};background:var(--plan)"></span><span style="width:${w('late')};background:var(--late)"></span></div></td><td class="num">\u2066${c.done}/${c.n}\u2069</td></tr>`); } }
@@ -3591,14 +3592,14 @@ Document Controller – MABANI`;
       $$('[data-mg]', $('#m3tab')).forEach(r => r.onclick = () => { const same = MS.group === r.dataset.mg && MS.garea === r.dataset.mga; MS.group = same ? '' : r.dataset.mg; MS.garea = same ? '' : r.dataset.mga; apply(); });
     };
     let V = null;
-    const apply = () => { if (!V) return; Object.assign(V.state, { date: weeks[MS.wi], area: MS.garea || MS.area, group: MS.group, showNs: MS.showNs }); table(V.paint()); dt(); };
+    const apply = () => { if (!V) return; Object.assign(V.state, { date: weeks[MS.wi], area: MS.garea || MS.area, group: MS.group, showNs: MS.showNs, layer: MS.layer || 'all' }); table(V.paint()); dt(); };
     const stTxt = { done: 'Complete', prog: 'In progress', late: 'Late', ns: 'Not started', nl: 'Not linked to P6' };
     const pick = (e, s) => { if (!e) return;
       const rows = (e.act || []).map(c => { const a = V.A[c], st = a ? M3.actAt(a, weeks[MS.wi], td) : null;
         const k = !a ? 'nl' : st.done ? 'done' : st.late ? 'late' : st.started ? 'prog' : 'ns';
         return `<div class="m3act"><div><b>${esc(c)}</b> <span class="m3st ${k}">${t(stTxt[k])}</span></div><div class="small">${esc(a ? a.name : t('Not in the current programme'))}</div>
           ${a ? `<div class="small muted">${t('Start')}: ${fmt(a.entry?.act_start || a.act_start || a.bl_start)}${a.entry?.act_start || a.act_start ? '' : ' (' + t('planned') + ')'} · ${t('Finish')}: ${fmt(a.entry?.act_finish || a.act_finish || a.bl_finish)}${a.entry?.act_finish || a.act_finish ? '' : ' (' + t('planned') + ')'}${weeks[MS.wi] === td && a.started && !a.done ? ` · ${a.pct}%` : ''}</div>` : ''}</div>`; }).join('');
-      sheet(`<h2 style="margin:0 0 2px">${t(e.n)}${e.lv ? ` <span class="small muted">\u2066${esc(e.lv)}\u2069</span>` : ''}</h2><div class="small muted" style="margin-bottom:10px">${t(M3.AREAS[e.a])} · ${t(M3.GROUPS[e.g])} · <span class="m3st ${s}">${t(stTxt[s])}</span></div>${rows}
+      sheet(`<h2 style="margin:0 0 2px">${t(e.n)}${e.lv ? ` <span class="small muted">\u2066${esc(e.lv)}\u2069</span>` : ''}</h2><div class="small muted" style="margin-bottom:10px">${t(M3.AREAS[e.a])}${e.room ? ` · ${esc(tp('room', e.room))}` : ''} · ${t(M3.GROUPS[e.g])} · <span class="m3st ${s}">${t(stTxt[s])}</span></div>${rows}
         ${can('site_progress') || can('view_progress') ? `<button class="btn ghost block" id="m3prog" style="margin-top:10px">${t('Open Construction progress')}</button>` : ''}`, sh => { const b = $('#m3prog', sh); if (b) b.onclick = () => { $$('.sheet-bg').forEach(x => x.remove()); location.hash = '#/progress'; }; });
     };
     $('#m3w').oninput = e => { MS.wi = +e.target.value; apply(); };
@@ -3607,6 +3608,7 @@ Document Controller – MABANI`;
       S.m3play = setInterval(() => { if (!$('#m3w')) { clearInterval(S.m3play); S.m3play = null; return; } MS.wi++; $('#m3w').value = MS.wi; apply(); if (MS.wi >= weeks.length - 1) { clearInterval(S.m3play); S.m3play = null; $('#m3play').textContent = '▶'; } }, 700); };
     $$('[data-ma]').forEach(b => b.onclick = () => { MS.area = b.dataset.ma; MS.group = ''; MS.garea = ''; $$('[data-ma]').forEach(x => x.classList.toggle('on', x === b)); apply(); });
     $('#m3ns').onclick = () => { MS.showNs = !MS.showNs; $('#m3ns').classList.toggle('on', MS.showNs); apply(); };
+    $$('[data-ml]').forEach(b => b.onclick = () => { MS.layer = b.dataset.ml; MS.group = ''; MS.garea = ''; $$('[data-ml]').forEach(x => x.classList.toggle('on', x === b)); apply(); });
     try {
       V = await M3.mount($('#m3'), model, acts, { t, today: td, onPick: pick });
       if (location.hash.split('?')[0] !== '#/model' || !$('#m3')) { V.dispose(); return; }

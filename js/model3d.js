@@ -8,8 +8,10 @@
     .then(([T, O]) => ({ T, OrbitControls: O.OrbitControls })).catch(e => { libP = null; throw e; }));
 
   const COL = { done: 0x2E7D5B, prog: 0x2F6DB5, late: 0xB3412E, ns: 0xFFFFFF, nl: 0xB9C0C9 };
-  const GROUPS = { PIL: 'Piles', FDN: 'Pile caps & ground beams', GS: 'Ground floor slab', COL: 'Columns', RF: 'Roof slab', TR: 'Top roof slab', PAR: 'Parapets', MIN: 'Minaret', BLK: 'Blockwork', GRD: 'Site grading', PAV: 'Paving', KRB: 'Kerbs', LSC: 'Landscaping', SHD: 'Car sheds' };
-  const ORDER = ['PIL', 'FDN', 'GS', 'COL', 'RF', 'TR', 'PAR', 'MIN', 'BLK', 'GRD', 'PAV', 'KRB', 'LSC', 'SHD'];
+  const GROUPS = { PIL: 'Piles', FDN: 'Pile caps & ground beams', GS: 'Ground floor slab', COL: 'Columns', RF: 'Roof slab', TR: 'Top roof slab', PAR: 'Parapets', MIN: 'Minaret', BLK: 'Blockwork',
+    DW: 'Doors & windows', CLD: 'Stone cladding', WFN: 'Wall finishes', FLR: 'Floor finishes', CLG: 'False ceilings', GRD: 'Site grading', PAV: 'Paving', KRB: 'Kerbs', LSC: 'Landscaping', SHD: 'Car sheds' };
+  const ORDER = ['PIL', 'FDN', 'GS', 'COL', 'RF', 'TR', 'PAR', 'MIN', 'BLK', 'DW', 'CLD', 'WFN', 'FLR', 'CLG', 'GRD', 'PAV', 'KRB', 'LSC', 'SHD'];
+  const ARCH = new Set(['DW', 'CLD', 'WFN', 'FLR', 'CLG']);   // 2.19.0 architecture layer
   const AREAS = { MSQ: 'Mosque', RES: 'Residence', EXT: 'External works' };
 
   // status of one activity at date d (d >= today: live status as on the Progress page)
@@ -87,7 +89,7 @@
     const ro = new ResizeObserver(() => { renderer.setSize(W(), H()); camera.aspect = W() / H(); camera.updateProjectionMatrix(); draw(); });
     ro.observe(box);
 
-    const state = { date: td, area: '', group: '', showNs: true, sel: null };
+    const state = { date: td, area: '', group: '', showNs: true, sel: null, layer: 'all' };
     function paint() {
       const cnt = {};
       for (const m of meshes) {
@@ -95,8 +97,13 @@
         m.userData.s = s;
         const inA = !state.area || e.a === state.area, inG = !state.group || e.g === state.group;
         const k = e.a + '|' + e.g; (cnt[k] = cnt[k] || { done: 0, prog: 0, late: 0, ns: 0, nl: 0, n: 0 })[s]++; cnt[k].n++;
+        const isArc = ARCH.has(e.g);
+        const inL = state.layer === 'all' || (state.layer === 'arc') === isArc || (state.layer === 'arc' && (e.g === 'GS' || e.g === 'RF' || e.g === 'TR'));
         let mat = M[s];
-        if (!inA || !inG) mat = M.off; else if (s === 'ns' && !state.showNs) mat = M.off;
+        if (!inA || !inG || !inL) mat = M.off;
+        else if (s === 'ns' && !state.showNs) mat = M.off;
+        else if (s === 'ns' && state.layer !== 'arc' && !state.group && (e.g === 'CLG' || e.g === 'WFN' || e.g === 'FLR')) mat = M.off;   // keep the view readable
+        else if (state.layer === 'arc' && !isArc && s !== 'ns') mat = M.ns;   // structure as faint context
         if (state.sel === m) mat = M.sel;
         m.material = mat;
         m.visible = !(mat === M.off && (e.g === 'GRD' || e.g === 'PAV' || e.g === 'LSC'));
@@ -129,5 +136,5 @@
     };
   }
 
-  window.Model3D = { mount, actAt, elAt, GROUPS, ORDER, AREAS, COL, lib };
+  window.Model3D = { mount, actAt, elAt, GROUPS, ORDER, AREAS, COL, lib, ARCH };
 })();
