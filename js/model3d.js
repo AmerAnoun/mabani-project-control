@@ -60,6 +60,7 @@
       off: new T.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.05, depthWrite: false }),
       sel: new T.MeshLambertMaterial({ color: 0xF2C200, emissive: 0x332800 })
     };
+    const nsc = {}; const NSC = c => nsc[c] || (nsc[c] = new T.MeshLambertMaterial({ color: new T.Color(c), transparent: true, opacity: 0.38, depthWrite: false }));
     const lineM = new T.LineBasicMaterial({ color: 0x1d2a3a, transparent: true, opacity: 0.28 });
     const lineG = new T.LineBasicMaterial({ color: 0x4a5866, transparent: true, opacity: 0.13, depthWrite: false });
     const meshes = [];
@@ -104,7 +105,7 @@
         const k = e.a + '|' + e.g; (cnt[k] = cnt[k] || { done: 0, prog: 0, late: 0, ns: 0, nl: 0, n: 0 })[s]++; cnt[k].n++;
         const ly = LAYER(e.g), own = state.layer === 'all' || state.layer === ly;
         const inL = own || (CONTEXT[state.layer] && CONTEXT[state.layer].has(e.g));
-        let mat = M[s];
+        let mat = s === 'ns' && e.col ? NSC(e.col) : M[s];   // not started: faint finish colour (2.21.0)
         if (!inA || !inG || !inL) mat = M.off;
         else if (s === 'ns' && !state.showNs) mat = M.off;
         else if (s === 'ns' && state.layer === 'all' && !state.group && (e.g === 'CLG' || e.g === 'WFN' || e.g === 'FLR' || ly === 'mep')) mat = M.off;   // keep the view readable

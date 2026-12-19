@@ -62,6 +62,9 @@
       async model3d(pid) { const u = await sb.storage.from('reports').createSignedUrl(`${pid}/model/model.json`, 120); if (u.error || !u.data) return null; const r = await fetch(u.data.signedUrl, { cache: 'no-store' }); if (!r.ok) return null; return r.json(); },
       // storage rules allow add and delete but not overwrite: remove the old file, then add the new one (2.18.1)
       async model3dPut(pid, file, kind) { const path = `${pid}/model/${kind === 'ifc' ? 'model.ifc' : 'model.json'}`; await sb.storage.from('reports').remove([path]); chk(await sb.storage.from('reports').upload(path, file, { cacheControl: '0', contentType: kind === 'ifc' ? 'application/octet-stream' : 'application/json' })); return path; },
+      // project picture (perspective render) – private storage reports/<project>/model/perspective.jpg (2.21.0)
+      async projPic(pid) { const u = await sb.storage.from('reports').createSignedUrl(`${pid}/model/perspective.jpg`, 3600); return u.error || !u.data ? null : u.data.signedUrl; },
+      async projPicPut(pid, file) { const path = `${pid}/model/perspective.jpg`; await sb.storage.from('reports').remove([path]); chk(await sb.storage.from('reports').upload(path, file, { cacheControl: '0', contentType: file.type || 'image/jpeg' })); return path; },
       async model3dIfc(pid) { const u = await sb.storage.from('reports').createSignedUrl(`${pid}/model/model.ifc`, 120); if (u.error || !u.data) throw new Error(u.error ? u.error.message : 'not found'); const r = await fetch(u.data.signedUrl, { cache: 'no-store' }); if (!r.ok) throw new Error('not found'); return r.blob(); },
       async saveProgress(e) { return chk(await sb.from('progress_entries').insert(e).select().single()); },
       async daily(pid, day) {

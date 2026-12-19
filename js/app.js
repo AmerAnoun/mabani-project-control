@@ -3945,6 +3945,7 @@ Document Controller – MABANI`;
       <div class="pj-hero"><div class="code">${esc(p.code)}</div><div class="ttl">${esc(inf.title || p.name)}</div>
         ${inf.location ? `<div class="loc">${I.pin}<span>${esc(inf.location)}</span></div>` : ''}
         <div class="tags">${(inf.tags || []).map(x => `<span>${esc(x)}</span>`).join('')}</div></div>
+      <div id="pjpic"></div>${isAdmin() ? `<div style="margin:-4px 0 12px"><label class="btn ghost sm">${t('Replace project picture')}<input type="file" id="pjpicup" accept="image/*" hidden></label></div>` : ''}
       ${inf.description ? `<div class="card"><div class="ov-h">${t('About the project')}</div>${isAr() && inf.description_ar ? `<p class="pj-desc">${esc(inf.description_ar)}</p>` : `<p class="pj-desc" dir="ltr">${esc(inf.description)}</p>`}
         ${(inf.facts || []).length ? `<div class="facts">${inf.facts.map(f => `<div><b>${esc(isAr() && f.v_ar ? f.v_ar : f.v)}</b><span>${esc(t(f.l))}</span></div>`).join('')}</div>` : ''}</div>` : ''}
       <div class="card"><div class="ov-h">${t('Key dates')}</div>
@@ -3972,6 +3973,8 @@ Document Controller – MABANI`;
       ${(inf.contacts || []).length ? `<div class="card"><div class="ov-h">${t('Consultant contact')}</div>${inf.contacts.map(c => person(c.name, c.title + ' · ' + c.company, c.phone, c.email)).join('')}</div>` : ''}
       ${team.length ? `<div class="card"><div class="ov-h">${t('Project team')}</div>${team.map(m => person(m.name, t(m.role), m.mobile, m.email)).join('')}</div>` : ''}
       ${inf.map_url ? `<a class="card maplink" href="${esc(inf.map_url)}" target="_blank" rel="noopener">${I.pin}<span>${t('Site location')}</span><b>${t('Open in Maps')} ›</b></a>` : ''}`);
+    api.projPic(p.id).then(u => { const el = $('#pjpic'); if (u && el) el.innerHTML = `<img src="${u}" alt="${esc(inf.title || p.name)}" style="width:100%;border-radius:14px;display:block;margin:0 0 12px">`; }).catch(() => {});
+    const pu = $('#pjpicup'); if (pu) pu.onchange = async () => { const f = pu.files[0]; if (!f) return; try { await api.projPicPut(p.id, f); toast(t('Saved')); renderProject(); } catch (e) { toast(e.message, true); } };
   }
 
   // ------------------------------------------------------------ PAYMENTS (Finance Manager uploads the Finance Update workbook)
