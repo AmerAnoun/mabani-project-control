@@ -14,6 +14,7 @@
 
   const I = {
     home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
+    sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
     cube: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M12 22V12M21 7l-9 5-9-5"/></svg>',
     prog: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
     crew: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="7" r="3.5"/><path d="M2 21c0-4 3-6.5 7-6.5s7 2.5 7 6.5"/><path d="M16 4a3.5 3.5 0 0 1 0 7M18 14.5c2.4.8 4 2.9 4 6.5"/></svg>',
@@ -346,10 +347,11 @@
     const d = new Date(), h = d.getHours();
     const greet = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
     const dateTxt = d.toLocaleDateString(isAr() ? 'ar-AE-u-nu-latn' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-    // tiles are grouped: Your tasks (what this person enters) · Site · Engineering & commercial · Reports · Planner
+    // 2.25.0 (Amer 20-Dec): six hubs – Progress · Site · HSE · Commercial · Documents · Reports – and a personal "Today" strip on top:
+    // the person's own entries for the day and anything with a count waiting. Every tile also stays in its hub. Users & permissions is on the Account page.
     const tiles = [];
     const ns = s => `<span class="s">${t(s)}</span>`;
-    const T = (g, h, ic, tt, sub) => tiles.push({ g, h, ic, tt, sub });
+    const T = (g, h, ic, tt, sub, mineTask) => tiles.push({ g, h, ic, tt, sub, mine: !!mineTask });
     const mine = k => can(k) && !isAdmin();
     const seeProg = can('site_progress') || can('view_progress');
     let acts = [], days = [];
@@ -364,35 +366,40 @@
     if (can('daily') || seeProg) [acts, days] = await Promise.all([seeProg ? loadActs() : [], (can('daily') || seeProg) ? api.dailyDays(S.project.id).catch(() => []) : []]);
     await liveP;
     const cnt = (n, txt, cls = 'due') => n ? `<span class="s ${cls}">${t(txt, { n })}</span>` : null;
-    if (can('daily') || seeProg) T(mine('daily') ? 'task' : 'site', '#/daily', I.crew, 'Daily manpower', days.includes(today()) ? `<span class="s done">${t('✓ Entered today')}</span>` : mine('daily') ? `<span class="s due">${t('Due today')}</span>` : ns('Not entered yet today'));
+    if (can('daily') || seeProg) T('site', '#/daily', I.crew, 'Daily manpower', days.includes(today()) ? `<span class="s done">${t('✓ Entered today')}</span>` : mine('daily') ? `<span class="s due">${t('Due today')}</span>` : ns('Not entered yet today'), mine('daily'));
     if (seeProg) { const late = acts.filter(a => a.late).length, inprog = acts.filter(a => a.started && !a.done).length;
-      T(mine('site_progress') ? 'task' : 'site', '#/progress', I.prog, 'Construction progress', `<span class="s">${t('{n} in progress', { n: inprog })}${late ? ` · <b style="color:var(--late)">${t('{n} late', { n: late })}</b>` : ''}</span>`); }
-    T('site', '#/model', I.cube, '3D model', ns('Model coloured by P6 progress'));
-    if (can('photos')) T(mine('photos') ? 'task' : 'site', '#/photos', I.cam, 'Site photos', ns('Upload today’s photos'));
+      T('prog', '#/progress', I.prog, 'Construction progress', `<span class="s">${t('{n} in progress', { n: inprog })}${late ? ` · <b style="color:var(--late)">${t('{n} late', { n: late })}</b>` : ''}</span>`, mine('site_progress')); }
+    T('prog', '#/model', I.cube, '3D model', ns('Model coloured by P6 progress'));
+    if (can('photos')) T('site', '#/photos', I.cam, 'Site photos', ns('Upload today’s photos'), mine('photos'));
     else if (can('view_progress')) T('site', '#/gallery', I.cam, 'Site photos', ns('View and download'));
-    if (can('daily') || isAdmin()) T(mine('daily') ? 'task' : 'site', '#/dsr', I.rep, 'Daily site report', live.dsrToday ? `<span class="s done">${t('✓ Issued today')}</span>` : mine('daily') ? `<span class="s due">${t('Issue today’s report')}</span>` : ns('Signed by contractor and consultant'));
+    if (can('daily') || isAdmin()) T('site', '#/dsr', I.rep, 'Daily site report', live.dsrToday ? `<span class="s done">${t('✓ Issued today')}</span>` : mine('daily') ? `<span class="s due">${t('Issue today’s report')}</span>` : ns('Signed by contractor and consultant'), mine('daily'));
     else if (can('view_progress') || can('view_reports')) T('site', '#/dsr', I.rep, 'Daily site reports', ns('Signed daily reports'));
-    if (can('daily') || isAdmin() || can('view_reports')) T(mine('daily') ? 'task' : 'site', '#/hselog', I.check, 'HSE log', ns('Incidents, observations, toolbox talks'));
-    if (can('daily') || isAdmin()) T(mine('daily') ? 'task' : 'site', '#/makereports', I.rep, mine('daily') ? 'Create reports' : 'HSE reports', ns('Weekly HSE report'));
-    else if (can('view_reports')) T('site', '#/makereports', I.rep, 'HSE reports', ns('Issued weekly HSE reports'));
-    if (can('submittal_upload') || can('view_status')) T(mine('submittal_upload') ? 'task' : 'eng', '#/engineering', I.doc, 'Engineering', cnt(live.engOverdue, '{n} not submitted by the baseline date') || ns(mine('submittal_upload') ? 'Upload the updated log' : 'Submittals and approvals'));
-    T('eng', '#/boq', I.doc, 'BOQ', ns('Bills, quantities, rates – linked to procurement'));
-    if (can('submittal_upload') || can('view_status')) T('eng', '#/qaqc', I.check, 'QA/QC', cnt(live.qaOpen, '{n} NCR / SOR open') || ns('WIR, MIR, NCR and SOR'));
-    if (can('po_dates') || can('delivery_notes') || can('view_status')) T(mine('po_dates') || mine('delivery_notes') ? 'task' : 'eng', '#/procurement', I.cart, 'Procurement', ns(mine('po_dates') || mine('delivery_notes') ? 'LPOs and delivery notes' : 'LPOs and deliveries'));
-    if (can('payments') || isAdmin() || can('view_commercial')) T(mine('payments') ? 'task' : 'eng', '#/payments', I.money, 'Payments', ns(mine('payments') ? 'Upload finance file' : 'Finance updates'));
-    T('rep', '#/overview', I.donut, 'Project overview', ns('Latest issued update'));
+    if (can('daily') || isAdmin() || can('view_progress') || can('view_reports')) T('site', '#/weather', I.sun, 'Weather register', ns('Daily site weather'));
+    if (can('daily') || isAdmin() || can('view_reports')) T('hse', '#/hselog', I.check, 'HSE log', ns('Incidents, observations, toolbox talks'), mine('daily'));
+    if (can('daily') || isAdmin()) T('hse', '#/makereports', I.rep, 'HSE reports', ns('Weekly HSE report'), mine('daily'));
+    else if (can('view_reports')) T('hse', '#/makereports', I.rep, 'HSE reports', ns('Issued weekly HSE reports'));
+    if (can('submittal_upload') || can('view_status')) T('doc', '#/engineering', I.doc, 'Engineering', cnt(live.engOverdue, '{n} not submitted by the baseline date') || ns(mine('submittal_upload') ? 'Upload the updated log' : 'Submittals and approvals'), mine('submittal_upload'));
+    T('com', '#/boq', I.doc, 'BOQ', ns('Bills, quantities, rates – linked to procurement'));
+    if (can('submittal_upload') || can('view_status')) T('doc', '#/qaqc', I.check, 'QA/QC', cnt(live.qaOpen, '{n} NCR / SOR open') || ns('WIR, MIR, NCR and SOR'));
+    if (can('po_dates') || can('delivery_notes') || can('view_status')) T('com', '#/procurement', I.cart, 'Procurement', ns(mine('po_dates') || mine('delivery_notes') ? 'LPOs and delivery notes' : 'LPOs and deliveries'), mine('po_dates') || mine('delivery_notes'));
+    if (can('payments') || isAdmin() || can('view_commercial')) T('com', '#/payments', I.money, 'Payments', ns(mine('payments') ? 'Upload finance file' : 'Finance updates'), mine('payments'));
+    T('prog', '#/overview', I.donut, 'Project overview', ns('Latest issued update'));
     if (can('view_reports')) { T('rep', '#/reports', I.rep, 'Issued reports', ns('Weekly and monthly')); T('rep', '#/compare', I.chart, 'Compare reports', ns('Two periods side by side')); }
     if (can('review')) { const since = (S.entries || []).filter(e => S.project.data_date && String(e.entered_at).slice(0, 10) > S.project.data_date).length;
-      T('task', '#/review', I.check, 'Review & approve', cnt(since, '{n} site updates since the last P6 update', 'info') || ns('Weekly P6 update')); }
-    if (can('review')) T('task', '#/issue', I.rep, 'Issue the report', ns('PDF, Excel backup and Overview'));
-    if (can('authority') || can('review')) T('task', '#/authorities', I.doc, 'Authorities', cnt(live.nocOverdue, '{n} NOC / permit stages overdue') || ns('Upload the Authority Matrix'));
-    else T('eng', '#/authorities', I.doc, 'Authorities', cnt(live.nocOverdue, '{n} NOC / permit stages overdue') || ns('NOC / permits – download the matrix'));
-    if (can('site_progress') || can('review') || can('view_progress')) T(mine('site_progress') ? 'task' : 'site', '#/issues', I.info, 'Key issues', cnt(rv0 ? live.issuesWaiting : 0, '{n} waiting for your approval') || cnt(live.issuesOpen, '{n} open', 'info') || ns(mine('site_progress') ? 'Raise issues for the report' : can('review') ? 'Issues and risks' : 'Raised by the site'));
-    if (isAdmin()) { T('task', '#/admin/import', I.upload, 'Programme (P6)', ns('Import XER')); T('task', '#/admin/users', I.users, 'Users & permissions', ns('Give access')); }
-    const GROUPS = [['task', 'Your tasks'], ['site', 'Site'], ['eng', 'Engineering & commercial'], ['rep', 'Reports']];
+      T('prog', '#/review', I.check, 'Review & approve', cnt(since, '{n} site updates since the last P6 update', 'info') || ns('Weekly P6 update')); }
+    if (can('review')) T('rep', '#/issue', I.rep, 'Issue the report', ns('PDF, Excel backup and Overview'));
+    if (can('authority') || can('review')) T('doc', '#/authorities', I.doc, 'Authorities', cnt(live.nocOverdue, '{n} NOC / permit stages overdue') || ns('Upload the Authority Matrix'), mine('authority'));
+    else T('doc', '#/authorities', I.doc, 'Authorities', cnt(live.nocOverdue, '{n} NOC / permit stages overdue') || ns('NOC / permits – download the matrix'));
+    if (can('site_progress') || can('review') || can('view_progress')) T('prog', '#/issues', I.info, 'Key issues', cnt(rv0 ? live.issuesWaiting : 0, '{n} waiting for your approval') || cnt(live.issuesOpen, '{n} open', 'info') || ns(mine('site_progress') ? 'Raise issues for the report' : can('review') ? 'Issues and risks' : 'Raised by the site'), mine('site_progress'));
+    if (isAdmin()) T('prog', '#/admin/import', I.upload, 'Programme (P6)', ns('Import XER'));
+    const GROUPS = [['prog', 'Progress'], ['site', 'Site'], ['hse', 'HSE'], ['com', 'Commercial', 'الشؤون التجارية'], ['doc', 'Documents'], ['rep', 'Reports']];   // 3rd item: Arabic for the hub name where the dictionary word means something else
     const tileHtml = x => { const n = NEWK[x.h] ? newCount(NEWK[x.h]) : 0;
       return `<button class="tile" onclick="location.hash='${x.h}'">${n ? `<b class="tdot" title="${t('{n} new', { n })}">${n > 99 ? '99+' : n}</b>` : ''}<div class="ic">${x.ic}</div><div class="t">${t(x.tt)}</div>${x.sub}</button>`; };
-    const groupsHtml = GROUPS.map(([g, l]) => { const list = tiles.filter(x => x.g === g); return list.length ? `<div class="hgroup"><h2>${t(l)}</h2><div class="tiles">${list.map(tileHtml).join('')}</div></div>` : ''; }).join('');
+    // Today: due first, then counts waiting, then the person's own entries not done yet, then the ones done
+    const rank = x => /class="s due"/.test(x.sub) ? 0 : /class="s info"/.test(x.sub) ? 1 : /class="s done"/.test(x.sub) ? 3 : 2;
+    const todayList = tiles.filter(x => x.mine || rank(x) < 2).sort((a, b) => rank(a) - rank(b));
+    const todayHtml = S.perms.length ? `<div class="today"><h2>${t('Today')}</h2>${todayList.length ? `<div class="trows">${todayList.map(x => `<button class="trow" onclick="location.hash='${x.h}'"><span class="ic">${x.ic}</span><span class="t">${t(x.tt)}</span>${x.sub}</button>`).join('')}</div>` : `<div class="small muted">${t('Nothing is waiting for you today.')}</div>`}</div>` : '';
+    const groupsHtml = GROUPS.map(([g, l, ar]) => { const list = tiles.filter(x => x.g === g); return list.length ? `<div class="hgroup"><h2>${isAr() && ar ? ar : t(l)}</h2><div class="tiles">${list.map(tileHtml).join('')}</div></div>` : ''; }).join('');
     shell(null, `
       <div class="hello"><div class="date">${dateTxt}</div><h1>${t(greet)}، ${esc(displayName(S.me))}</h1>
       <div class="muted small">${esc(tp('job', S.me.designation || ''))}${S.access?.preset && S.access.preset !== S.me.designation ? ' · ' + t(S.access.preset) : ''}</div></div>
@@ -400,7 +407,7 @@
       ${isAdmin() && window.Backup ? `<div class="card ${window.Backup.due() ? 'warn-card' : 'flat'}" id="bkc" style="margin-bottom:12px"><div class="kvrow"><span><b>${t('Backup to this computer')}</b><div class="small muted">${window.Backup.supported()
         ? (window.Backup.last() ? t('Last backup {d}', { d: fmt(window.Backup.last().slice(0, 10)) }) + (window.Backup.due() ? ' · ' + t('weekly backup due') : '') : t('No backup yet – choose a folder on this computer once.'))
         : t('Open the app in Chrome or Edge on your laptop to back up.')}</div><div class="small" id="bkst"></div></span>${window.Backup.supported() ? `<button class="btn ${window.Backup.due() ? '' : 'ghost'}" id="bkgo" style="flex:none">${t('Back up now')}</button>` : ''}</div></div>` : ''}
-      ${groupsHtml}`);
+      ${todayHtml}${groupsHtml}`);
     if ($('#bkgo')) $('#bkgo').onclick = async () => { const b = $('#bkgo'), st = $('#bkst'); b.disabled = true;
       try { const r = await window.Backup.run(api.sb, x => { st.textContent = x; });
         st.textContent = t('Done: {a} tables, {b} new files ({c} MB) in "{f}"', { a: r.tables, b: r.files, c: (r.bytes / 1048576).toFixed(1), f: r.folder }) + (r.skipped.length ? ' · ' + t('skipped: {s}', { s: r.skipped.join(', ') }) : '');
@@ -4557,6 +4564,7 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
       <button class="btn ghost block mb" id="lang">${isAr() ? 'English' : 'العربية'}</button>
       <button class="btn ghost block mb" id="cpw">${t('Change password')}</button>
       <button class="btn ghost block mb" onclick="location.hash='#/settings'">${t('Settings')}</button>
+      ${isAdmin() ? `<button class="btn ghost block mb" onclick="location.hash='#/admin/users'">${t('Users & permissions')}</button>` : ''}
       <a class="btn ghost block mb" href="mailto:${esc(CFG.adminEmail || '')}?subject=${encodeURIComponent('MABANI Project Control')}">${t('Contact administrator')}</a>
       ${!standalone ? `<div class="card flat"><h3>${t('Install on this device')}</h3><p class="small muted" style="margin:6px 0 0">${/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? `${t('iPhone: open in Safari → Share → Add to Home Screen.')}<br>${t('Android: open in Chrome → ⋮ menu → Install app.')}` : t('Laptop / PC: in Chrome or Edge, click the install icon at the right of the address bar → Install. Then right-click the PMCS icon on the taskbar → Pin to taskbar.')}</p></div>` : ''}
       <button class="btn dark block" id="so">${t('Sign out')}</button>

@@ -1268,6 +1268,7 @@
     'Daily site report': 'التقرير اليومي للموقع',
     'Daily site reports': 'التقارير اليومية للموقع',
     'HSE log': 'سجل السلامة',
+    'HSE': 'السلامة', 'Nothing is waiting for you today.': 'لا يوجد ما ينتظرك اليوم.', 'Daily site weather': 'طقس الموقع اليومي',
     'Incidents': 'الحوادث',
     'Observations': 'الملاحظات',
     'Toolbox talks': 'محاضرات السلامة',
