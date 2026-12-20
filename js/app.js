@@ -2130,6 +2130,8 @@ Kindly sign and return the signed copies at your earliest convenience.
         P.plan = (P.plan || []).map(text => ({ text }));
         const cons = (S.project.info?.contacts || []).find(c => /consult/i.test(c.company || ''))?.name;
         H.sec = P; H.names = { ...(prev.names || {}), ...(cons ? { consultant: cons } : {}) }; H.secFor = prev.report_no + H.cutoff;
+        // 2.24.1 (Amer 20-Dec): a person whose signature is kept with the project is written as in the app (e.g. "Eng. Tareef Alhadad", not the workbook's older spelling)
+        for (const [k, use] of [['prepared', 'hse_prepared'], ['approved', 'hse_approved']]) { const ps = H.names[k] ? preSign(use, H.names[k]) : null; if (ps && ps.match && ps.name) H.names[k] = ps.name; }
       }
       EN = await hseWeekEntries(H.cutoff);
     }
