@@ -1522,9 +1522,10 @@
     // 2.23.1: Roma emails an issued HSE report to the consultant – tap Email, then Prepare the email
     $$('main [data-hsem]').forEach(b => b.onclick = ev => { ev.stopPropagation(); const r = list.find(x => String(x.id) === b.dataset.hsem), p = S.project, pdf = r.summary?.pdf_path;
       const nm = pdf ? (r.summary.pdf_name || r.report_no + '.pdf') : (r.file_name || r.report_no + '.xlsx');
-      consEmailSheet({ sub: `<span dir="ltr">${esc(r.report_no)}</span> · ${t('Cut-off {d}', { d: fmt(r.cutoff) })}`,
-        subject: `${p.code} ${p.name} – Weekly HSE Report ${r.report_no} for signature – cut-off ${DashFmt(r.cutoff)}`,
-        body: name => `Dear Eng. ${name || 'Sir'},\n\nGood day.\n\nPlease find attached Weekly HSE Report ${r.report_no} of ${p.code} ${p.name} (cut-off ${DashFmt(r.cutoff)}), for your review and signature.\n\nKindly sign and return the signed copy at your earliest convenience.\n\n`,
+      // 2.23.2 (Amer 20-Dec): the consultant reviews the HSE report, he does not sign it – "for your review and record"
+      consEmailSheet({ title: 'Email to the consultant', sub: `<span dir="ltr">${esc(r.report_no)}</span> · ${t('Cut-off {d}', { d: fmt(r.cutoff) })}`,
+        subject: `${p.code} ${p.name} – Weekly HSE Report ${r.report_no} – cut-off ${DashFmt(r.cutoff)}`,
+        body: name => `Dear Eng. ${name || 'Sir'},\n\nGood day.\n\nPlease find attached Weekly HSE Report ${r.report_no} of ${p.code} ${p.name} (cut-off ${DashFmt(r.cutoff)}), for your review and record.\n\n`,
         files: async () => [{ name: nm, mime: pdf ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', bytes: new Uint8Array(await (await api.fileBlob('reports', pdf || r.file_path)).arrayBuffer()) }],
         eml: `${p.code} - Email to consultant - ${r.report_no}.eml` }); });
     $$('main [data-hse]').forEach(b => b.onclick = () => { const r = list.find(x => String(x.id) === b.dataset.hse);
@@ -3110,7 +3111,7 @@ Document Controller – MABANI`;
   function consEmailSheet(o) {
     const info = S.project.info || {}, cons = (info.contacts || []).filter(c => /consult/i.test(c.company || '') && c.email);
     const cc = [...new Set((info.team || []).filter(m => /project manager|planning/i.test(m.role || '') && m.email).map(m => m.email).filter(e => e !== S.me.email))];
-    sheet(`<h2 style="margin:0 0 4px">${t('Email to the consultant for signature')}</h2><div class="small muted">${esc(info.consultant || '')} · ${o.sub}</div>
+    sheet(`<h2 style="margin:0 0 4px">${t(o.title || 'Email to the consultant for signature')}</h2><div class="small muted">${esc(info.consultant || '')} · ${o.sub}</div>
       <div class="field" style="margin-top:10px"><label>${t('To')}</label><input class="input" id="cmto" dir="ltr" value="${esc(cons.map(c => c.email).join('; '))}"></div>
       <div class="field"><label>${t('Cc')}</label><input class="input" id="cmcc" dir="ltr" value="${esc(cc.join('; '))}"></div>
       <p class="small muted">${t(S.me.email_sig ? 'The app prepares the email with this report attached. Open the downloaded email file – Outlook shows it ready, with the attachment. Check it and press Send.' : 'The app prepares the email with this report attached. Open the downloaded email file – Outlook shows it ready, with the attachment. Add your signature (Insert › Signature) and press Send.')}</p>
