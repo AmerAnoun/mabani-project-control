@@ -347,6 +347,7 @@
     const d = new Date(), h = d.getHours();
     const greet = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
     const dateTxt = d.toLocaleDateString(isAr() ? 'ar-AE-u-nu-latn' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    // 2.25.2 (Amer 20-Dec 13:48): Construction progress and Key issues are under Site, Procurement under Documents
     // 2.25.0 (Amer 20-Dec): six hubs – Progress · Site · HSE · Commercial · Documents · Reports – and a personal "Today" strip on top:
     // the person's own entries for the day and anything with a count waiting. Every tile also stays in its hub. Users & permissions is on the Account page.
     const tiles = [];
@@ -368,7 +369,7 @@
     const cnt = (n, txt, cls = 'due') => n ? `<span class="s ${cls}">${t(txt, { n })}</span>` : null;
     if (can('daily') || seeProg) T('site', '#/daily', I.crew, 'Daily manpower', days.includes(today()) ? `<span class="s done">${t('✓ Entered today')}</span>` : mine('daily') ? `<span class="s due">${t('Due today')}</span>` : ns('Not entered yet today'), mine('daily'));
     if (seeProg) { const late = acts.filter(a => a.late).length, inprog = acts.filter(a => a.started && !a.done).length;
-      T('prog', '#/progress', I.prog, 'Construction progress', `<span class="s">${t('{n} in progress', { n: inprog })}${late ? ` · <b style="color:var(--late)">${t('{n} late', { n: late })}</b>` : ''}</span>`, mine('site_progress')); }
+      T('site', '#/progress', I.prog, 'Construction progress', `<span class="s">${t('{n} in progress', { n: inprog })}${late ? ` · <b style="color:var(--late)">${t('{n} late', { n: late })}</b>` : ''}</span>`, mine('site_progress')); }
     T('prog', '#/model', I.cube, '3D model', ns('Model coloured by P6 progress'));
     if (can('photos')) T('site', '#/photos', I.cam, 'Site photos', ns('Upload today’s photos'), mine('photos'));
     else if (can('view_progress')) T('site', '#/gallery', I.cam, 'Site photos', ns('View and download'));
@@ -381,7 +382,7 @@
     if (can('submittal_upload') || can('view_status')) T('doc', '#/engineering', I.doc, 'Engineering', cnt(live.engOverdue, '{n} not submitted by the baseline date') || ns(mine('submittal_upload') ? 'Upload the updated log' : 'Submittals and approvals'), mine('submittal_upload'));
     T('com', '#/boq', I.doc, 'BOQ', ns('Bills, quantities, rates – linked to procurement'));
     if (can('submittal_upload') || can('view_status')) T('doc', '#/qaqc', I.check, 'QA/QC', cnt(live.qaOpen, '{n} NCR / SOR open') || ns('WIR, MIR, NCR and SOR'));
-    if (can('po_dates') || can('delivery_notes') || can('view_status')) T('com', '#/procurement', I.cart, 'Procurement', ns(mine('po_dates') || mine('delivery_notes') ? 'LPOs and delivery notes' : 'LPOs and deliveries'), mine('po_dates') || mine('delivery_notes'));
+    if (can('po_dates') || can('delivery_notes') || can('view_status')) T('doc', '#/procurement', I.cart, 'Procurement', ns(mine('po_dates') || mine('delivery_notes') ? 'LPOs and delivery notes' : 'LPOs and deliveries'), mine('po_dates') || mine('delivery_notes'));
     if (can('payments') || isAdmin() || can('view_commercial')) T('com', '#/payments', I.money, 'Payments', ns(mine('payments') ? 'Upload finance file' : 'Finance updates'), mine('payments'));
     T('prog', '#/overview', I.donut, 'Project overview', ns('Latest issued update'));
     if (can('view_reports')) { T('rep', '#/reports', I.rep, 'Issued reports', ns('Weekly and monthly')); T('rep', '#/compare', I.chart, 'Compare reports', ns('Two periods side by side')); }
@@ -390,7 +391,7 @@
     if (can('review')) T('rep', '#/issue', I.rep, 'Issue the report', ns('PDF, Excel backup and Overview'));
     if (can('authority') || can('review')) T('doc', '#/authorities', I.doc, 'Authorities', cnt(live.nocOverdue, '{n} NOC / permit stages overdue') || ns('Upload the Authority Matrix'), mine('authority'));
     else T('doc', '#/authorities', I.doc, 'Authorities', cnt(live.nocOverdue, '{n} NOC / permit stages overdue') || ns('NOC / permits – download the matrix'));
-    if (can('site_progress') || can('review') || can('view_progress')) T('prog', '#/issues', I.info, 'Key issues', cnt(rv0 ? live.issuesWaiting : 0, '{n} waiting for your approval') || cnt(live.issuesOpen, '{n} open', 'info') || ns(mine('site_progress') ? 'Raise issues for the report' : can('review') ? 'Issues and risks' : 'Raised by the site'), mine('site_progress'));
+    if (can('site_progress') || can('review') || can('view_progress')) T('site', '#/issues', I.info, 'Key issues', cnt(rv0 ? live.issuesWaiting : 0, '{n} waiting for your approval') || cnt(live.issuesOpen, '{n} open', 'info') || ns(mine('site_progress') ? 'Raise issues for the report' : can('review') ? 'Issues and risks' : 'Raised by the site'), mine('site_progress'));
     if (isAdmin()) T('prog', '#/admin/import', I.upload, 'Programme (P6)', ns('Import XER'));
     const GROUPS = [['prog', 'Progress'], ['site', 'Site'], ['hse', 'HSE'], ['com', 'Commercial', 'الشؤون المالية'], ['doc', 'Documents'], ['rep', 'Reports']];   // 3rd item: Arabic for the hub name where the dictionary word means something else
     const tileHtml = x => { const n = NEWK[x.h] ? newCount(NEWK[x.h]) : 0;
