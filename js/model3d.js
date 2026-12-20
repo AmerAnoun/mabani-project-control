@@ -139,13 +139,21 @@
           parts.push(primDet(new T.BoxGeometry(0.18, 0.5, D * 0.8), new T.Vector3(r.cx + r.dx * s * r.L * 0.28, z + 0.25, -(r.cy + r.dy * s * r.L * 0.28)), new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.atan2(r.dy, r.dx)))); }
         parts.push(primDet(new T.CylinderGeometry(0.22, 0.22, 0.12, 16), new T.Vector3(r.cx, z + 0.22 + D + 0.04, -r.cy)));
         return mergeDet(parts, MAT.tank); }
-      if (e.g === 'HVC' && e.p && e.p.length >= 3 && /outdoor|package/i.test(n)) { const r = rectOf(e), k = Math.max(1, Math.round(r.L / Math.max(0.5, r.W))), rad = Math.min(r.W, r.L / k) * 0.4, parts = [];
-        for (let i = 0; i < k; i++) { const t = (i + 0.5) / k - 0.5; parts.push(primDet(new T.CylinderGeometry(rad, rad, 0.06, 24), new T.Vector3(r.cx + r.dx * t * r.L, e.z[1] + 0.03, -(r.cy + r.dy * t * r.L)))); }
-        const qy = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.atan2(r.dy, r.dx)), H = e.z[1] - e.z[0];
-        for (let j = 1; j <= 5; j++) for (const s of [-1, 1]) parts.push(primDet(new T.BoxGeometry(r.L * 0.9, 0.03, 0.02), new T.Vector3(r.cx - r.dy * s * (r.W / 2 + 0.01), e.z[0] + H * j / 6, -(r.cy + r.dx * s * (r.W / 2 + 0.01))), qy));
+      if (e.horn && e.p && e.p.length >= 3) { const r = rectOf(e), z = (e.z[0] + e.z[1]) / 2, ax = new T.Vector3(e.horn[0], -0.25, -e.horn[1]).normalize(), q = new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), ax);      // 2.28.2: horn speaker, mouth facing out and slightly down
+        const c = new T.Vector3(r.cx, z, -r.cy);
+        return mergeDet([primDet(new T.CylinderGeometry(0.24, 0.05, 0.42, 20, 1, true), c.clone().addScaledVector(ax, 0.16), q), primDet(new T.CylinderGeometry(0.07, 0.07, 0.2, 12), c.clone().addScaledVector(ax, -0.12), q),
+          primDet(new T.BoxGeometry(0.06, 0.3, 0.06), new T.Vector3(r.cx - e.horn[0] * 0.14, z - 0.05, -(r.cy - e.horn[1] * 0.14)))], MAT.grille); }
+      const PP = e.pp || (e.p && e.p.length >= 3 ? [e.p] : []);      // 2.28.2: an element may hold several units (pp)
+      if (e.g === 'HVC' && PP.length && /outdoor|package/i.test(n)) { const parts = [], H = e.z[1] - e.z[0];
+        for (const pl of PP) { const r = rectOf({ p: pl }), k = Math.max(1, Math.round(r.L / Math.max(0.5, r.W))), rad = Math.min(r.W, r.L / k) * 0.4;
+          for (let i = 0; i < k; i++) { const t = (i + 0.5) / k - 0.5; parts.push(primDet(new T.CylinderGeometry(rad, rad, 0.06, 24), new T.Vector3(r.cx + r.dx * t * r.L, e.z[1] + 0.03, -(r.cy + r.dy * t * r.L)))); }
+          const qy = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.atan2(r.dy, r.dx));
+          for (let j = 1; j <= 5; j++) for (const s of [-1, 1]) parts.push(primDet(new T.BoxGeometry(r.L * 0.9, 0.03, 0.02), new T.Vector3(r.cx - r.dy * s * (r.W / 2 + 0.01), e.z[0] + H * j / 6, -(r.cy + r.dx * s * (r.W / 2 + 0.01))), qy)); }
         return mergeDet(parts, MAT.grille); }
-      if (e.g === 'HVC' && e.p && e.p.length >= 3 && /exhaust fan/i.test(n)) { const r = rectOf(e), rad = Math.min(r.W, r.L) * 0.5, z = e.z[1];
-        return mergeDet([primDet(new T.CylinderGeometry(rad * 0.55, rad * 0.55, 0.22, 20), new T.Vector3(r.cx, z + 0.11, -r.cy)), primDet(new T.CylinderGeometry(rad * 0.35, rad * 1.05, 0.16, 24), new T.Vector3(r.cx, z + 0.30, -r.cy))], MAT.steel); }
+      if (e.g === 'HVC' && PP.length && /exhaust fan/i.test(n)) { const parts = [], z = e.z[1];
+        for (const pl of PP) { const r = rectOf({ p: pl }), rad = Math.min(r.W, r.L) * 0.5;
+          parts.push(primDet(new T.CylinderGeometry(rad * 0.55, rad * 0.55, 0.22, 20), new T.Vector3(r.cx, z + 0.11, -r.cy))); parts.push(primDet(new T.CylinderGeometry(rad * 0.35, rad * 1.05, 0.16, 24), new T.Vector3(r.cx, z + 0.30, -r.cy))); }
+        return mergeDet(parts, MAT.steel); }
       return detailBase(e); };
     const detMat = () => MAT.frame;
     // trees: round-crown shade trees and date palms on a jittered grid inside the landscape areas
@@ -198,6 +206,7 @@
     Object.values(MAT).forEach(m => { if (m !== MAT.glass) m.side = T.DoubleSide; });   // so a section cut does not look hollow
     const mat0 = mat;
     mat = function (e) {
+      if (e.g === 'HVC' && /outdoor|package units/i.test(e.n || '')) return MAT.tank;      // 2.28.2: light casing for the roof AC units
       if (e.g === 'FLR') return /carpet/i.test(e.n) ? MAT.carpet : /travertine/i.test(e.n) ? MAT.trav : /granite/i.test(e.n) ? MAT.granite : /wet|tiling/i.test(e.n) ? MAT.tile : /porcelain/i.test(e.n) ? MAT.porc : /terrazzo/i.test(e.n) ? MAT.terr : MAT.floor;
       if (e.g === 'CLG') return /crystal/i.test(e.n) ? MAT.cryst : /hidden light/i.test(e.n) ? MAT.cove : /gold/i.test(e.n) ? MAT.gold : /travertine/i.test(e.n) ? MAT.trav : MAT.clg;
       if (e.g === 'GS' && /^Entrance/.test(e.n || '')) return MAT.granite;
@@ -480,7 +489,7 @@
       let show = inA && inG && (own || (CONTEXT[state.layer] && CONTEXT[state.layer].has(e.g)));
       if (state.inside) return show && ly !== 'mep';
       if (md === 'build' || state.explode > 0 || state.cut) return show && (md === 'build' || state.explode > 0 || state.layer === 'mep' || ly !== 'mep');
-      if (show && !state.group && state.layer !== 'mep' && (ly === 'mep' && !/outdoor|package units|exhaust fan|roof water tank|ductwork on roof|air terminal/i.test(e.n || '') || e.g === 'CLG' || e.g === 'WFN')) show = false;   // hidden inside (2.28.1: roof equipment stays visible)
+      if (show && !state.group && state.layer !== 'mep' && (ly === 'mep' && !/outdoor|package units|exhaust fan|roof water tank|ductwork on roof|air terminal|horn speaker/i.test(e.n || '') || e.g === 'CLG' || e.g === 'WFN')) show = false;   // hidden inside (2.28.1: roof equipment stays visible)
       if (show && !state.group && state.layer !== 'str' && (e.z[1] < -0.25 || e.g === 'FDN' || e.g === 'PIL')) show = false;   // below ground
       return show;
     };
