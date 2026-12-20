@@ -1517,8 +1517,16 @@
       </div>` : ''}
       <div class="section-h"><h2>${t('Issued HSE reports')}</h2><span class="muted small">${list.length}</span></div>
       <div class="list">${list.length ? list.map(r => `<div class="item" data-hse="${r.id}" style="cursor:pointer"><div class="main"><div class="nm" dir="ltr">${esc(r.report_no)}</div>
-        <div class="meta">${t('Cut-off {d}', { d: fmt(r.cutoff) })}${r.summary?.manhours_to_date != null ? ' · ' + t('{n} man-hours to date', { n: Math.round(r.summary.manhours_to_date).toLocaleString('en-US') }) : ''}${r.summary?.lti_to_date != null ? ' · LTI ' + r.summary.lti_to_date : ''}</div></div><span class="chev">›</span></div>`).join('')
+        <div class="meta">${t('Cut-off {d}', { d: fmt(r.cutoff) })}${r.summary?.manhours_to_date != null ? ' · ' + t('{n} man-hours to date', { n: Math.round(r.summary.manhours_to_date).toLocaleString('en-US') }) : ''}${r.summary?.lti_to_date != null ? ' · LTI ' + r.summary.lti_to_date : ''}</div></div><button class="btn ghost sm" data-hsem="${r.id}" aria-label="${t('Email to the consultant')}" title="${t('Email to the consultant')}" style="flex:none;margin-inline-end:6px">${I.mail || ''} ${t('Email')}</button><span class="chev">›</span></div>`).join('')
         : `<div class="empty">${t('No HSE report issued yet.')}</div>`}</div>`, { back: true });
+    // 2.23.1: Roma emails an issued HSE report to the consultant – tap Email, then Prepare the email
+    $$('main [data-hsem]').forEach(b => b.onclick = ev => { ev.stopPropagation(); const r = list.find(x => String(x.id) === b.dataset.hsem), p = S.project, pdf = r.summary?.pdf_path;
+      const nm = pdf ? (r.summary.pdf_name || r.report_no + '.pdf') : (r.file_name || r.report_no + '.xlsx');
+      consEmailSheet({ sub: `<span dir="ltr">${esc(r.report_no)}</span> · ${t('Cut-off {d}', { d: fmt(r.cutoff) })}`,
+        subject: `${p.code} ${p.name} – Weekly HSE Report ${r.report_no} for signature – cut-off ${DashFmt(r.cutoff)}`,
+        body: name => `Dear Eng. ${name || 'Sir'},\n\nGood day.\n\nPlease find attached Weekly HSE Report ${r.report_no} of ${p.code} ${p.name} (cut-off ${DashFmt(r.cutoff)}), for your review and signature.\n\nKindly sign and return the signed copy at your earliest convenience.\n\n`,
+        files: async () => [{ name: nm, mime: pdf ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', bytes: new Uint8Array(await (await api.fileBlob('reports', pdf || r.file_path)).arrayBuffer()) }],
+        eml: `${p.code} - Email to consultant - ${r.report_no}.eml` }); });
     $$('main [data-hse]').forEach(b => b.onclick = () => { const r = list.find(x => String(x.id) === b.dataset.hse);
       fileSheet({ title: r.report_no, sub: t('Cut-off {d}', { d: fmt(r.cutoff).replace(/[⁦⁩]/g, '') }), bucket: 'reports', path: r.summary?.pdf_path || r.file_path, name: r.summary?.pdf_name || r.file_name || r.report_no + '.xlsx', by: r.issued_by,
         extra: r.summary?.pdf_path ? { label: t('Download the Excel'), run: () => openFile('reports', r.file_path, r.file_name || r.report_no + '.xlsx') } : null,
@@ -3097,6 +3105,40 @@ Document Controller – MABANI`;
 
   // ------------------------------------------------------------ UPLOADS: open, replace or delete (the person who uploaded it, or the administrator)
   const canProcFiles = () => can('po_dates') || can('delivery_notes') || isAdmin();
+  // 2.23.1 (Amer 20-Dec): one Outlook email (.eml, unsent) to the consultant with the given files attached – weekly HSE report.
+  // The daily report keeps its own version (2.16.11 / 2.22.4). o = { sub (html), subject, body(name), files: async () => [{ name, mime, bytes }], eml }
+  function consEmailSheet(o) {
+    const info = S.project.info || {}, cons = (info.contacts || []).filter(c => /consult/i.test(c.company || '') && c.email);
+    const cc = [...new Set((info.team || []).filter(m => /project manager|planning/i.test(m.role || '') && m.email).map(m => m.email).filter(e => e !== S.me.email))];
+    sheet(`<h2 style="margin:0 0 4px">${t('Email to the consultant for signature')}</h2><div class="small muted">${esc(info.consultant || '')} · ${o.sub}</div>
+      <div class="field" style="margin-top:10px"><label>${t('To')}</label><input class="input" id="cmto" dir="ltr" value="${esc(cons.map(c => c.email).join('; '))}"></div>
+      <div class="field"><label>${t('Cc')}</label><input class="input" id="cmcc" dir="ltr" value="${esc(cc.join('; '))}"></div>
+      <p class="small muted">${t(S.me.email_sig ? 'The app prepares the email with this report attached. Open the downloaded email file – Outlook shows it ready, with the attachment. Check it and press Send.' : 'The app prepares the email with this report attached. Open the downloaded email file – Outlook shows it ready, with the attachment. Add your signature (Insert › Signature) and press Send.')}</p>
+      ${S.me.email_sig ? `<div class="small muted">${t('Your email signature (Account page) is added at the end:')}</div><img src="${esc(S.me.email_sig)}" alt="" style="max-width:100%;border:1px solid var(--line,#ddd);border-radius:6px;margin:4px 0 10px">` : ''}
+      <button class="btn block" id="cmgo">${t('Prepare the email')}</button>`, (el, close) => {
+      $('#cmgo', el).onclick = async () => {
+        const to = $('#cmto', el).value.trim(); if (!to) return toast(t('Enter the consultant’s email.'), true);
+        const b = $('#cmgo', el); b.disabled = true; b.textContent = t('Preparing email {i} of {n}…', { i: 1, n: 1 });
+        try {
+          const files = await o.files(), body = o.body((cons[0]?.name || '').replace(/^Eng\.\s*/, ''));
+          const enc = str => '=?UTF-8?B?' + btoa(unescape(encodeURIComponent(str))) + '?=';
+          const b64 = u8 => { let x = ''; for (let i = 0; i < u8.length; i += 0x8000) x += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(x).replace(/.{76}/g, '$&\r\n'); };
+          const u64 = str => btoa(unescape(encodeURIComponent(str))).replace(/.{76}/g, '$&\r\n');
+          const bd = '----=_PMCS_' + Math.random().toString(36).slice(2), bd2 = bd + '_r', sig = /^data:image\/(png|jpeg);base64,/.exec(S.me.email_sig || '');
+          const textPart = sig ? [`Content-Type: multipart/related; boundary="${bd2}"`, '', `--${bd2}`, 'Content-Type: text/html; charset="utf-8"', 'Content-Transfer-Encoding: base64', '',
+              u64(`<html><body style="font-family:Calibri,Arial,sans-serif;font-size:11pt">${esc(body).replace(/\n/g, '<br>')}Best regards,<br><br><img src="cid:pmcs-sig" alt="" style="max-width:624px"></body></html>`), '',
+              `--${bd2}`, `Content-Type: image/${sig[1]}; name="signature.${sig[1] === 'png' ? 'png' : 'jpg'}"`, 'Content-Transfer-Encoding: base64', 'Content-ID: <pmcs-sig>', `Content-Disposition: inline; filename="signature.${sig[1] === 'png' ? 'png' : 'jpg'}"`, '',
+              S.me.email_sig.slice(sig[0].length).replace(/.{76}/g, '$&\r\n'), '', `--${bd2}--`, '']
+            : ['Content-Type: text/plain; charset="utf-8"', 'Content-Transfer-Encoding: base64', '', u64(body.replace(/\n/g, '\r\n')), ''];
+          const eml = [`To: ${to.replace(/;\s*/g, ', ')}`, $('#cmcc', el).value.trim() ? `Cc: ${$('#cmcc', el).value.trim().replace(/;\s*/g, ', ')}` : '', `Subject: ${enc(o.subject)}`, 'X-Unsent: 1', 'MIME-Version: 1.0', `Content-Type: multipart/mixed; boundary="${bd}"`, '',
+            `--${bd}`, ...textPart,
+            ...files.flatMap(f => [`--${bd}`, `Content-Type: ${f.mime}; name="${f.name}"`, 'Content-Transfer-Encoding: base64', `Content-Disposition: attachment; filename="${f.name}"`, '', b64(f.bytes), '']), `--${bd}--`, ''].filter((x, i) => x !== '' || i > 4).join('\r\n');
+          const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([eml], { type: 'message/rfc822' })); a.download = o.eml; document.body.appendChild(a); a.click(); a.remove();
+          toast(t('Email ready – open the downloaded email and press Send')); close();
+        } catch (err) { toast(err.message, true); b.disabled = false; b.textContent = t('Prepare the email'); }
+      };
+    });
+  }
   function fileSheet(o) {
     const own = o.shared ? canProcFiles() : mine(o.by), acc = o.accept || 'application/pdf,image/*';   // LPOs, subcontracts and delivery notes: the whole procurement team (2.8.4)
     sheet(`<h2 style="margin:0 0 4px" dir="auto">${esc(o.title)}</h2>${o.sub ? `<div class="small muted">${esc(o.sub)}</div>` : ''}
