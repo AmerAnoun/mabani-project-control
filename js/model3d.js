@@ -548,9 +548,13 @@
     });
 
     // 3D file for AR (USDZ on iPhone / iPad) or other viewers (GLB): the outside of the buildings and the site, flat finish colours, light trees, 1:100 for AR
-    async function exportFile(kind) {
-      const keep = new Set(['CLD', 'DW', 'PAR', 'RF', 'TR', 'MIN', 'GS', 'COL', 'PAV', 'LSC', 'KRB', 'SHD']), sc = kind === 'usdz' ? 0.01 : 1, buf = new Map();
-      const ctr = wp([B.all.cx, B.all.cy, 0]), v = new T.Vector3(), nrm = new T.Vector3(), nm = new T.Matrix3();
+    // opt.snap = { m: [a, b, tx, c, d, ty], w, img }: the model is locked onto a printed drawing used as an image marker.
+    //   m maps model metres to the sheet, in sheet widths from the sheet centre (u to the right, v down); w = printed sheet width in metres;
+    //   img = the sheet as JPEG bytes. The paving and planting are left out: the drawing shows them.
+    async function exportFile(kind, opt) {
+      const snap = opt && opt.snap;
+      const keep = new Set(snap ? ['CLD', 'DW', 'PAR', 'RF', 'TR', 'MIN', 'GS', 'COL', 'SHD'] : ['CLD', 'DW', 'PAR', 'RF', 'TR', 'MIN', 'GS', 'COL', 'PAV', 'LSC', 'KRB', 'SHD']), sc = snap ? 1 : kind === 'usdz' ? 0.01 : 1, buf = new Map();
+      const ctr = snap ? new T.Vector3() : wp([B.all.cx, B.all.cy, 0]), v = new T.Vector3(), nrm = new T.Vector3(), nm = new T.Matrix3();
       const put = (geo, mw, mat) => { const g = geo.index ? geo.toNonIndexed() : geo, P = g.attributes.position, N = g.attributes.normal; if (!P || !N) return;
         const key = mat.uuid; let b = buf.get(key); if (!b) buf.set(key, b = { mat, p: [], n: [] }); nm.getNormalMatrix(mw);
         for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(mw).sub(ctr).multiplyScalar(sc); b.p.push(v.x, v.y, v.z); nrm.fromBufferAttribute(N, i).applyMatrix3(nm).normalize(); b.n.push(nrm.x, nrm.y, nrm.z); } };
@@ -559,7 +563,9 @@
       const PAL = new Map([[R.MAT.trav, 0xC6AB80], [R.MAT.white, 0xF3EFE6], [R.MAT.roof, 0x9D9B95], [R.MAT.coping, 0xEAE4D6], [R.MAT.fabric, 0xE2D6BC], [R.MAT.steel, 0x5E656C],
         [R.MAT.grass, 0x6F9B49], [R.MAT.sand, 0xE5D5AD], [R.MAT.pavP, 0xC9B79C], [R.MAT.pavV, 0x7E7A74], [R.MAT.kerb, 0xB5B2AB], [R.MAT.floor, 0xDDD3BF]]);
       if (trees) [0x6E573F, 0x4B7632, 0x5C8A38].forEach((c, k) => trees.children[k] && PAL.set(trees.children[k].material, c));
-      const rm = root.matrixWorld;
+      let rm = root.matrixWorld;
+      if (snap) { const [a, b, tx, c, d, ty] = snap.m, w = snap.w, k = Math.hypot(a, b);   // root-local (X = east, Y = up, Z = −north) → marker frame (X right, Y out of the sheet, Z down the sheet)
+        rm = new T.Matrix4().set(w * a, 0, -w * b, w * tx, 0, w * k, 0, 0, w * c, 0, -w * d, w * ty, 0, 0, 0, 1); }
       for (const m of meshes) { const e = m.userData.e; if (!keep.has(e.g) || e.z[1] < -0.25) continue; put(m.geometry, rm, R.mat(e));
         const d = m.userData.det; if (d) { if (d.isInstancedMesh) inst(d, rm); else put(d.geometry, rm, d.userData.own || d.material); } }
       // trees: low-polygon copies of the viewer's trees (30 triangles each), so the file stays light enough to build on a phone.
@@ -572,7 +578,7 @@
         const s = b.mat, glass = s === R.MAT.glass;
         out.add(new T.Mesh(g, new T.MeshStandardMaterial({ color: PAL.get(s) ?? s.userData.flat ?? (s.color ? s.color.getHex() : 0xcccccc), metalness: glass ? 0.85 : Math.min(0.6, s.metalness || 0), roughness: glass ? 0.12 : s.roughness ?? 0.85 }))); }
       out.updateMatrixWorld(true);
-      if (kind === 'usdz') { const X = await libX('USDZExporter.js'); const u8 = await new X.USDZExporter().parse(out, { quickLookCompatible: true }); return { blob: new Blob([u8], { type: 'model/vnd.usdz+zip' }), tris }; }
+      if (kind === 'usdz') { const X = await libX('USDZExporter.js'); const u8 = await new X.USDZExporter().parse(out, snap ? { quickLookCompatible: true, ar: { anchoring: { type: 'image' }, planeAnchoring: { alignment: 'horizontal' }, image: { name: 'sheet.jpg', data: snap.img, widthCm: Math.round(snap.w * 1000) / 10 } } } : { quickLookCompatible: true }); return { blob: new Blob([u8], { type: 'model/vnd.usdz+zip' }), tris }; }
       const X = await libX('GLTFExporter.js'); const ab = await new Promise((res, rej) => new X.GLTFExporter().parse(out, res, rej, { binary: true }));
       return { blob: new Blob([ab], { type: 'model/gltf-binary' }), tris };
     }

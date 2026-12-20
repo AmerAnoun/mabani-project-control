@@ -3592,16 +3592,17 @@ Document Controller – MABANI`;
     S.memo.m3d = { pid, m: model };
     if (location.hash.split('?')[0] !== '#/model') return;
     const up = isAdmin() ? `<div class="card"><h2 style="margin:0 0 6px">${t('Model files')}</h2><p class="small muted" style="margin:0 0 8px">${t('Built from the project drawings. Kept in private storage, visible to signed-in project users only.')}</p>
-      <div class="row" style="gap:8px;flex-wrap:wrap"><label class="btn ghost sm">${t('Replace model (.json)')}<input type="file" id="m3upj" accept=".json,application/json" hidden></label><label class="btn ghost sm">${t('Replace IFC file')}<input type="file" id="m3upi" accept=".ifc" hidden></label></div></div>` : '';
+      <div class="row" style="gap:8px;flex-wrap:wrap"><label class="btn ghost sm">${t('Replace model (.json)')}<input type="file" id="m3upj" accept=".json,application/json" hidden></label><label class="btn ghost sm">${t('Replace IFC file')}<input type="file" id="m3upi" accept=".ifc" hidden></label><label class="btn ghost sm">${t('Replace site layout sheet (.jpg)')}<input type="file" id="m3ups" accept="image/jpeg" hidden></label></div></div>` : '';
     const bindUp = () => {
       const go = async (inp, kind) => { const f = inp.files[0]; if (!f) return;
         try { if (kind === 'json') { const m = JSON.parse(await f.text()); if (!m || !Array.isArray(m.el)) throw new Error(t('This is not a 3D model file.')); }
           await api.model3dPut(pid, f, kind); toast(t('Saved')); if (kind === 'json') { S.memo.m3d = null; renderModel(); } } catch (e) { toast(e.message, true); } };
       if ($('#m3upj')) $('#m3upj').onchange = e => go(e.target, 'json');
       if ($('#m3upi')) $('#m3upi').onchange = e => go(e.target, 'ifc');
+      if ($('#m3ups')) $('#m3ups').onchange = e => go(e.target, 'sheet');
     };
     if (!model) { shell('3D progress model', `<div class="empty">${t('No 3D model for this project yet.')}</div>${up}`); bindUp(); return; }
-    const M3 = window.Model3D, td = today();
+    const M3 = window.Model3D, td = today(), PAPER = { A4: 29.7, A3: 42, A2: 59.4, A1: 84.1, A0: 118.9 };   // long side of the sheet, cm
     const linked = new Set(model.el.flatMap(e => e.act || []));
     const first = acts.filter(a => linked.has(a.activity_id)).map(a => a.entry?.act_start || a.act_start).filter(Boolean).sort()[0] || td;
     const weeks = []; for (let d = td; d >= addDays(first, -7); d = addDays(d, -7)) weeks.unshift(d);
@@ -3643,6 +3644,10 @@ Document Controller – MABANI`;
           <div class="small muted" style="margin-top:8px">${t('On the table in AR')}</div>
           <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:4px"><button class="btn ghost sm" id="m3ar">${t('View in AR (iPhone / iPad)')}</button><button class="btn ghost sm" id="m3glb">${t('Download 3D file (.glb)')}</button></div>
           <p class="small muted" style="margin:6px 0 0">${t('AR shows the outside of the buildings at 1:100 on a table. It opens on iPhone and iPad; other devices save the file.')}</p>
+          ${model.sheet && isAdmin() ? `<div class="small muted" style="margin-top:12px">${t('On the printed drawing in AR (test)')}</div>
+          <div class="chips" style="margin:4px 0 6px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Paper size of the print')}</span>${Object.keys(PAPER).map(k => `<button class="chip ${(MS.paper || 'A3') === k ? 'on' : ''}" data-ps="${k}">${k}</button>`).join('')}</div>
+          <button class="btn ghost sm" id="m3snap">${t('Snap to the printed site layout')}</button>
+          <p class="small muted" style="margin:6px 0 0">${t('Point the iPhone at the printed {n}. The buildings stand on the drawing at its scale.', { n: esc(model.sheet.title || '') })}</p>` : ''}
         </details></div>
       <div class="chips" style="margin:10px 0 6px"><button class="chip ${!MS.area ? 'on' : ''}" data-ma="">${t('All')}</button>${areas.map(a => `<button class="chip ${MS.area === a ? 'on' : ''}" data-ma="${a}">${t(M3.AREAS[a])}</button>`).join('')}
         <button class="chip ${MS.showNs ? 'on' : ''}" id="m3ns">${t('Show not started')}</button></div>
@@ -3759,6 +3764,14 @@ Document Controller – MABANI`;
       if (MS.mode === 'build') { MS.bd = null; playBuild(recStop); } else tour(recStop); };
     $('#m3cmp').onclick = () => { const im = $('#m3ren'); im.hidden = !im.hidden; $('#m3cmp').classList.toggle('on', !im.hidden); };
     const arBusy = (b, on) => { b.disabled = on; b.classList.toggle('busy', on); };
+    // 2.23.0 (test, admin): the model locked onto the printed site layout – the sheet is the AR marker
+    $$('[data-ps]').forEach(b => b.onclick = () => { MS.paper = b.dataset.ps; $$('[data-ps]').forEach(x => x.classList.toggle('on', x === b)); });
+    if ($('#m3snap')) $('#m3snap').onclick = async ev => { const b = ev.currentTarget, ps = MS.paper || 'A3'; arBusy(b, true);
+      try { const img = await api.model3dSheet(S.project.id); if (!img) throw new Error(t('The site layout sheet is not uploaded yet.'));
+        const r = await V.exportFile('usdz', { snap: { m: model.sheet.m, w: PAPER[ps] / 100, img } }), a = document.createElement('a'), ios = a.relList && a.relList.supports && a.relList.supports('ar');
+        if (ios) { a.rel = 'ar'; a.href = URL.createObjectURL(r.blob); a.appendChild(document.createElement('img')); document.body.appendChild(a); a.click(); a.remove(); }
+        else { save(r.blob, `${S.project.code} - 3D model on the site layout (${ps}).usdz`); toast(t('Saved. Open the file on an iPhone or iPad to see it in AR.')); } }
+      catch (e) { toast(e && e.message && /sheet/i.test(e.message) ? e.message : t('The 3D file could not be made on this device.'), true); } arBusy(b, false); };
     $('#m3ar').onclick = async ev => { const b = ev.currentTarget; arBusy(b, true);
       try { const r = await V.exportFile('usdz'), a = document.createElement('a'), ios = a.relList && a.relList.supports && a.relList.supports('ar');
         if (ios) { a.rel = 'ar'; a.href = URL.createObjectURL(r.blob); a.appendChild(document.createElement('img')); document.body.appendChild(a); a.click(); a.remove(); }
