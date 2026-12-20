@@ -1268,7 +1268,7 @@
     'Daily site report': 'التقرير اليومي للموقع',
     'Daily site reports': 'التقارير اليومية للموقع',
     'HSE log': 'سجل السلامة',
-    'HSE': 'السلامة', 'Nothing is waiting for you today.': 'لا يوجد ما ينتظرك اليوم.', 'Daily site weather': 'طقس الموقع اليومي',
+    'HSE': 'السلامة', 'Nothing is waiting for you today.': 'لا يوجد ما ينتظرك اليوم.', 'Daily site weather': 'طقس الموقع اليومي', 'High Management (PowerPoint)': 'تقرير الإدارة العليا (PowerPoint)', 'Detailed (PowerPoint)': 'التقرير التفصيلي (PowerPoint)', 'Monthly (PowerPoint)': 'التقرير الشهري (PowerPoint)', 'Email – High Management': 'بريد – تقرير الإدارة العليا', 'Email – Detailed + dashboard': 'بريد – التقرير التفصيلي ولوحة المتابعة', 'Email – High Management report': 'بريد – تقرير الإدارة العليا', 'Email – Detailed report and dashboard': 'بريد – التقرير التفصيلي ولوحة المتابعة', 'Add the logs PDF to the email in Outlook before you send it.': 'أضف ملف السجلات (PDF) إلى البريد في Outlook قبل الإرسال.',
     'Incidents': 'الحوادث',
     'Observations': 'الملاحظات',
     'Toolbox talks': 'محاضرات السلامة',

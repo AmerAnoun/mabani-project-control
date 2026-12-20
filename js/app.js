@@ -645,7 +645,8 @@
         <button class="mid" id="dpick"><span class="l">${esc(label)}${!nextR ? ` <span class="badge ok">${t('Latest')}</span>` : ''}</span><span class="d">${t('Data date')} ${fmt(pick.data_date)} ▾</span></button>
         <button class="nav nx" ${nextR ? `data-go="${nextR.id}"` : 'disabled'} aria-label="${t('Next report')}">${I.chev}</button></div>
       ${(seeCom || can('review')) && (pick.pdf_path || pick.xlsm_path || can('review')) ? `<div class="ovfiles">
-        ${pick.pdf_path ? `<button class="btn ghost" data-iss="pdf">${I.doc} PDF</button>` : ''}${pick.xlsm_path ? `<button class="btn ghost" data-iss="xlsm">${I.doc} ${t('Excel (dashboard)')}</button>` : ''}
+        ${pick.pdf_path ? `<button class="btn ghost" data-iss="pdf">${I.doc} PDF</button>` : ''}${pick.xlsm_path ? `<button class="btn ghost" data-iss="xlsm">${I.doc} ${t('Excel (dashboard)')}</button>` : ''}${[['hm', 'High Management (PowerPoint)'], ['det', 'Detailed (PowerPoint)'], ['mon', 'Monthly (PowerPoint)']].filter(([k]) => pick['pptx_' + k + '_path']).map(([k, l]) => `<button class="btn ghost" data-dk="${k}">${I.doc} ${t(l)}</button>`).join('')}
+        ${pick.pptx_hm_path ? `<button class="btn ghost" data-em="hm">${I.mail} ${t('Email – High Management')}</button>` : ''}${pick.report_type !== 'Monthly' && (pick.pptx_det_path || pick.pdf_path) ? `<button class="btn ghost" data-em="det">${I.mail} ${t('Email – Detailed + dashboard')}</button>` : ''}
         ${can('review') ? `<label class="linkbtn" for="isspdf">${t(pick.pdf_path ? 'Replace PDF' : 'Attach the issued PDF')}</label><input type="file" id="isspdf" accept=".pdf" class="hidden">` : ''}</div>` : ''}
       <div class="card ov-main has-tip">${tip('ov_progress', 'abs')}${ring(d.planned, d.actual)}
         <div class="kv2">
@@ -690,6 +691,24 @@
     engQaCards(pick).then(h => { const box = $('#ovEng'); if (box) box.outerHTML = h; $$('tr[data-href]').forEach(r => r.onclick = () => { location.hash = r.dataset.href; }); }).catch(() => {});
     $$('[data-go]').forEach(b => b.onclick = () => { location.hash = '#/overview?id=' + b.dataset.go; });
     $$('[data-iss]').forEach(b => b.onclick = () => { const k = b.dataset.iss; openFile('reports', k === 'pdf' ? pick.pdf_path : pick.xlsm_path, issuedName(pick, k)); });
+    // 2.27.0 (Amer 20-Dec): the issued PowerPoints can be downloaded from the report, and two ready emails for the document controller:
+    // (1) High Management report – she adds the logs PDF in Outlook; (2) Detailed report + the dashboard PDF.
+    $$('[data-dk]').forEach(b => b.onclick = () => { const fp = pick['pptx_' + b.dataset.dk + '_path']; openFile('reports', fp, fp.split('/').pop()); });
+    $$('[data-em]').forEach(b => b.onclick = () => { const p = S.project, hm = b.dataset.em === 'hm', no = String(pick.report_no ?? '').padStart(2, '0'), dd = DashFmt(pick.data_date);
+      const PP = 'application/vnd.openxmlformats-officedocument.presentationml.presentation', short = (p.name || '').split(' with ')[0];
+      const ML = (p.info?.mail_lists || {})[hm ? 'weekly_hm' : 'weekly_det'] || {};
+      // "dated" = the day the report was issued (Amer 20-Dec: report 09, data date 13-Dec, is "dated 14 December 2026")
+      const issued = new Date(pick.updated_at || pick.data_date + 'T08:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Dubai' });
+      const get = async (path, name, mime) => ({ name, mime, bytes: new Uint8Array(await (await api.fileBlob('reports', path)).arrayBuffer()) });
+      consEmailSheet({ title: hm ? 'Email – High Management report' : 'Email – Detailed report and dashboard', sub: `${esc(label)} · ${t('Data date')} ${fmt(pick.data_date)}`,
+        to: ML.to, cc: ML.cc, remember: hm ? 'weekly_hm' : 'weekly_det',
+        note: hm ? 'Add the logs PDF to the email in Outlook before you send it.' : '',
+        subject: hm ? `RE: ${short.toUpperCase()} - Site Weekly Report-${no}` : `${p.code} ${p.name} – Detailed Weekly Progress Report ${no} and Progress Dashboard – data date ${dd}`,
+        body: name => hm ? `Dear Sir/Ma’am,\n\nGood Day!\n\nPlease find attached the Site Weekly Report-${no} dated ${issued}.\n\n`
+          : `Dear Eng. ${name || 'Sir'},\n\nGood day.\n\nPlease find attached the Detailed Weekly Progress Report ${no} and the Progress Dashboard of ${p.code} ${p.name} (data date ${dd}), for your review and record.\n\n`,
+        files: async () => hm ? [await get(pick.pptx_hm_path, pick.pptx_hm_path.split('/').pop(), PP)]
+          : [pick.pptx_det_path ? await get(pick.pptx_det_path, pick.pptx_det_path.split('/').pop(), PP) : null, pick.pdf_path ? await get(pick.pdf_path, issuedName(pick, 'pdf'), 'application/pdf') : null].filter(Boolean),
+        eml: hm ? `${p.code} - Email - Site Weekly Report-${no}.eml` : `${p.code} - Email - Detailed Weekly Report and Dashboard ${no}.eml` }); });
     if ($('#isspdf')) $('#isspdf').onchange = async e => { const f = e.target.files[0]; if (!f) return;
       try { const ids = reps.filter(r => r.data_date === pick.data_date && r.report_type === pick.report_type).map(r => r.id);
         await api.saveIssuedFile(S.project.id, ids, 'pdf', f, issuedName(pick, 'pdf')); S.reports = null; toast(t('PDF attached')); renderOverview(); } catch (err) { toast(err.message, true); } };
@@ -3134,8 +3153,9 @@ Document Controller – MABANI`;
     const info = S.project.info || {}, cons = (info.contacts || []).filter(c => /consult/i.test(c.company || '') && c.email);
     const cc = [...new Set((info.team || []).filter(m => /project manager|planning/i.test(m.role || '') && m.email).map(m => m.email).filter(e => e !== S.me.email))];
     sheet(`<h2 style="margin:0 0 4px">${t(o.title || 'Email to the consultant for signature')}</h2><div class="small muted">${esc(info.consultant || '')} · ${o.sub}</div>
-      <div class="field" style="margin-top:10px"><label>${t('To')}</label><input class="input" id="cmto" dir="ltr" value="${esc(cons.map(c => c.email).join('; '))}"></div>
-      <div class="field"><label>${t('Cc')}</label><input class="input" id="cmcc" dir="ltr" value="${esc(cc.join('; '))}"></div>
+      <div class="field" style="margin-top:10px"><label>${t('To')}</label><input class="input" id="cmto" dir="ltr" value="${esc(o.to != null ? o.to : cons.map(c => c.email).join('; '))}"></div>
+      <div class="field"><label>${t('Cc')}</label><input class="input" id="cmcc" dir="ltr" value="${esc(o.cc != null ? o.cc : cc.join('; '))}"></div>
+      ${o.note ? `<div class="warnline" style="margin-bottom:8px">${t(o.note)}</div>` : ''}
       <p class="small muted">${t(S.me.email_sig ? 'The app prepares the email with this report attached. Open the downloaded email file – Outlook shows it ready, with the attachment. Check it and press Send.' : 'The app prepares the email with this report attached. Open the downloaded email file – Outlook shows it ready, with the attachment. Add your signature (Insert › Signature) and press Send.')}</p>
       ${S.me.email_sig ? `<div class="small muted">${t('Your email signature (Account page) is added at the end:')}</div><img src="${esc(S.me.email_sig)}" alt="" style="max-width:100%;border:1px solid var(--line,#ddd);border-radius:6px;margin:4px 0 10px">` : ''}
       <button class="btn block" id="cmgo">${t('Prepare the email')}</button>`, (el, close) => {
@@ -3157,6 +3177,9 @@ Document Controller – MABANI`;
             `--${bd}`, ...textPart,
             ...files.flatMap(f => [`--${bd}`, `Content-Type: ${f.mime}; name="${f.name}"`, 'Content-Transfer-Encoding: base64', `Content-Disposition: attachment; filename="${f.name}"`, '', b64(f.bytes), '']), `--${bd}--`, ''].filter((x, i) => x !== '' || i > 4).join('\r\n');
           const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([eml], { type: 'message/rfc822' })); a.download = o.eml; document.body.appendChild(a); a.click(); a.remove();
+          // 2.27.0: the administrator's To / Cc for this kind of email are kept with the project (not in the code) and offered to everyone next time
+          if (o.remember && isAdmin()) { const v = { to, cc: $('#cmcc', el).value.trim() }, cur = (info.mail_lists || {})[o.remember] || {};
+            if (v.to !== cur.to || v.cc !== cur.cc) { try { await api.saveMailList(S.project.id, o.remember, v); S.project.info = { ...info, mail_lists: { ...(info.mail_lists || {}), [o.remember]: v } }; } catch (e) { console.warn(e); } } }
           toast(t('Email ready – open the downloaded email and press Send')); close();
         } catch (err) { toast(err.message, true); b.disabled = false; b.textContent = t('Prepare the email'); }
       };

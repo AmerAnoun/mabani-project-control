@@ -123,6 +123,11 @@
           chk(await sb.from('photos').update({ archived: true }).in('id', part.map(r => r.id)));
         }
       },
+      // 2.27.0: To / Cc lists for the report emails, kept with the project (key e.g. 'weekly_hm')
+      async saveMailList(pid, key, v) {
+        const p = chk(await sb.from('projects').select('info').eq('id', pid).single());
+        chk(await sb.from('projects').update({ info: { ...(p.info || {}), mail_lists: { ...((p.info || {}).mail_lists || {}), [key]: v } } }).eq('id', pid));
+      },
       async saveFrames(pid, frames) {
         const p = chk(await sb.from('projects').select('info').eq('id', pid).single());
         chk(await sb.from('projects').update({ info: { ...(p.info || {}), photo_frames: frames } }).eq('id', pid));
