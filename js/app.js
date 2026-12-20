@@ -3869,6 +3869,8 @@ Document Controller – MABANI`;
     $('#m3glb').onclick = async ev => { const b = ev.currentTarget; arBusy(b, true); try { const r = await V.exportFile('glb'); save(r.blob, `${S.project.code} - 3D model.glb`); toast(t('Saved')); } catch (e) { toast(t('The 3D file could not be made on this device.'), true); } arBusy(b, false); };
     try {
       V = await M3.mount($('#m3'), model, acts, { t, today: td, onPick: pick, lat: +S.project.info?.lat || undefined, lon: +S.project.info?.lon || undefined, onFrame: () => { if (REC.frame) REC.frame(); } });
+      // 2.28.0: baked lighting for the realistic outside view, loaded after the model is on screen (the view works without it)
+      if (api.modelBaked && localStorage.getItem('pc-hq') !== '0') api.modelBaked(pid).then(pk => { if (pk && V && V.setBaked) V.setBaked(pk); }).catch(e => console.warn('baked', e));
       if (location.hash.split('?')[0] !== '#/model' || !$('#m3')) { V.dispose(); return; }
       S.m3v = V; $('#m3home').onclick = () => { MS.inside = false; MS.view = ''; V.reset(); ui(); }; $('#m3top').onclick = () => { MS.inside = false; MS.view = ''; V.top(); ui(); };
       $('#m3vw').innerHTML = Object.keys(VN).filter(k => V.views[k]).map(k => chip('data-vw', k, VN[k], false)).join('') + chip('data-vw', 'inside', 'Inside the prayer hall', false);

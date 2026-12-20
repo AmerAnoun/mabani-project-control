@@ -316,6 +316,45 @@
     const camera = new T.PerspectiveCamera(40, W() / H(), 0.5, 2000);
     const root = new T.Group(); root.rotation.y = Math.PI / 2 - (model.north || 0) * Math.PI / 180; scene.add(root);
     root.updateMatrixWorld(true);
+    // 2.28.0: baked lighting. The ray-traced light of the building (sun, sky, soft shadows, stone joints) is calculated once in Blender and kept in textures;
+    // the realistic outside view draws these surfaces instead of the live-lit elements. Glass, gold and steel stay live. Progress, build and inside views are unchanged.
+    let bakedG = null; const bakedKeys = new Set();
+    const bkKey = e => { const g = e.g, l = (e.n || '').toLowerCase();
+      if (g === 'CLD') return (e.col || '').toUpperCase() === '#D8C8A8' ? 'trav' : 'white';
+      if (g === 'MIN') return l.includes('crescent') ? 'gold' : 'white';
+      if (g === 'DW') return l.includes('decorative') ? 'lattice' : (l.includes('wooden') || l.includes('external door')) ? 'wood' : l.includes('handrail') ? 'rail' : l.includes('ladder') ? 'steel' : 'glass';
+      if (g === 'PAR') return e.z[1] > 11 ? 'trav' : 'white';
+      if (g === 'RF' || g === 'TR') return 'roof';
+      if (g === 'WFN') return l.includes('gold') ? 'gold' : (l.includes('kufic') || l.includes('wallpaper')) ? 'kufw' : l.includes('travertine') ? 'trav' : l.includes('porcelain') ? 'tile' : 'plaster';
+      if (g === 'CLG') return l.includes('crystal') ? 'cryst' : l.includes('hidden light') ? 'cove' : l.includes('gold') ? 'gold' : l.includes('travertine') ? 'trav' : 'ceil';
+      if (g === 'BLK' || g === 'COL') return 'plaster';
+      if (g === 'FLR') return l.includes('carpet') ? 'carpet' : l.includes('granite') ? 'granite' : 'tile';
+      if (g === 'GS') return l.startsWith('entrance') ? 'granite' : 'conc';
+      if (g === 'LSC') return 'grass'; if (g === 'GRD') return 'sand'; if (g === 'KRB') return 'kerb';
+      if (g === 'PAV') return l.includes('vehicular') ? 'pavV' : 'pavP';
+      if (g === 'SHD') return l.includes('column') ? 'steel' : 'fabric';
+      return null; };
+    function setBaked(pack) {   // pack = { man: { meshes: [{ k, n, img }] }, bin: ArrayBuffer (per mesh: n × xyz then n × uv, float32, model axes), urls: { img: url } }
+      if (bakedG) { root.remove(bakedG); bakedG.traverse(o => { if (o.isMesh) { o.geometry.dispose(); if (o.material.lightMap) o.material.lightMap.dispose(); else if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }); bakedG = null; bakedKeys.clear(); }
+      if (!pack || !pack.man || !pack.bin) return;
+      const G = new T.Group(), f = new Float32Array(pack.bin), TL = new T.TextureLoader(); let o = 0;
+      for (const m of pack.man.meshes) { const n = m.n, P = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) { P[i * 3] = f[o + i * 3]; P[i * 3 + 1] = f[o + i * 3 + 2]; P[i * 3 + 2] = -f[o + i * 3 + 1]; }
+        const U = f.slice(o + n * 3, o + n * 5); o += n * 5;
+        if (m.k === 'ground' || m.k === 'lattice' || !pack.urls[m.img]) continue;
+        const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(P, 3));
+        const tx = TL.load(pack.urls[m.img], () => draw()); tx.colorSpace = T.SRGBColorSpace; tx.anisotropy = 4; let mt;
+        if (pack.man.light) {   // light only: the picture holds sun + sky + bounced light; the surface keeps its own sharp tile texture, laid out in metres on each face
+          const UV0 = new Float32Array(n * 2);
+          for (let t = 0; t + 2 < n; t += 3) { const a = t * 3, ex = P[a + 3] - P[a], ey = P[a + 4] - P[a + 1], ez = P[a + 5] - P[a + 2], fx = P[a + 6] - P[a], fy = P[a + 7] - P[a + 1], fz = P[a + 8] - P[a + 2];
+            let nx = ey * fz - ez * fy, ny = ez * fx - ex * fz, nz = ex * fy - ey * fx; const L = Math.hypot(nx, ny, nz) || 1; nx /= L; ny /= L; nz /= L; const hz = Math.hypot(nx, nz);
+            for (let j = 0; j < 3; j++) { const q = (t + j) * 3, x = P[q], y = P[q + 1], z = P[q + 2];
+              if (Math.abs(ny) > 0.7 || hz < 1e-6) { UV0[(t + j) * 2] = x; UV0[(t + j) * 2 + 1] = z; } else { UV0[(t + j) * 2] = (z * nx - x * nz) / hz; UV0[(t + j) * 2 + 1] = y; } } }
+          g.setAttribute('uv', new T.BufferAttribute(UV0, 2)); g.setAttribute('uv1', new T.BufferAttribute(U, 2)); tx.channel = 1;
+          const b = R.MAT[m.k]; mt = new T.MeshBasicMaterial({ color: b ? b.color : 0xffffff, map: b && b.map || null, lightMap: tx, lightMapIntensity: Math.PI * (pack.man.gain || 1.3), side: T.DoubleSide });
+        } else { g.setAttribute('uv', new T.BufferAttribute(U, 2)); mt = new T.MeshBasicMaterial({ map: tx, side: T.DoubleSide }); }
+        const mesh = new T.Mesh(g, mt); mesh.userData.baked = m.k; G.add(mesh); bakedKeys.add(m.k); }
+      G.visible = false; root.add(G); bakedG = G; }
     const wp = a => root.localToWorld(new T.Vector3(a[0], a[2], -a[1]));                                // model [x, y, z] → world point
     const wd = a => wp(a).sub(root.localToWorld(new T.Vector3(0, 0, 0))).normalize();                   // model direction → world
     const wdir = (az, el) => { const r = Math.PI / 180, n = (model.north || 0) * r; return wd([Math.sin(az * r - n) * Math.cos(el * r), Math.cos(az * r - n) * Math.cos(el * r), Math.sin(el * r)]); };
@@ -471,6 +510,8 @@
     let late = 0, info = null;
     function paint() {
       const cnt = {}, md = mode(); late = 0;
+      const hqOn = !!bakedG && md === 'real' && !state.inside && state.hq !== false && !state.area && !state.group && state.layer === 'all' && !(state.explode > 0) && !state.cut;
+      if (bakedG) bakedG.visible = hqOn;
       info = R.light({ mode: md, date: td, hour: state.hour, lat: o.lat ?? 24.45, lon: o.lon ?? 54.38, c, wdir, inside: state.inside, ghost: md === 'build', hideGround: state.explode > 0 || state.cut === 'z' && false, phone });
       applyCut();
       const ext = (!state.area || state.area === 'EXT') && !state.inside && state.explode === 0;
@@ -484,7 +525,7 @@
         if (md !== 'prog') {   // realistic / build: the building as designed, finish materials, shadows
           const show = m.userData.bs = baseShow(e, md);
           if (md === 'build') continue;
-          m.visible = show; m.material = state.sel === m ? M.sel : R.mat(e); place(m, 1, lift(m));
+          m.visible = show && !(hqOn && bakedKeys.has(bkKey(e))); m.material = state.sel === m ? M.sel : R.mat(e); place(m, 1, lift(m));
           if (m.userData.ln) m.userData.ln.visible = false;
           if (m.userData.det) { m.userData.det.visible = show; m.userData.det.material = m.userData.det.userData.own || R.detMat(e); }
           continue;
@@ -639,6 +680,7 @@
     return {
       state, paint, A, range, iso, dn, views: VIEWS, canvas: renderer.domElement, phone,
       info: () => info, stats: () => stats, splitDir,
+      setBaked(pack) { setBaked(pack); paint(); }, hasBaked: () => !!bakedG,
       look(p, t) { setInside(false); camera.position.copy(wp(p)); controls.target.copy(wp(t)); controls.update(); draw(); },
       view(k, ms) { const v = VIEWS[k]; if (!v) return; if (state.inside) { setInside(false); paint(); } fly(wp(v.p), wp(v.t), ms ?? 1400, null, v.fov); },
       tour(keys, opt) { const list = keys.filter(k => VIEWS[k]); let i = 0; opt = opt || {}; if (state.inside) { setInside(false); paint(); }

@@ -61,6 +61,14 @@
       // signed link + no-store: a replaced file is never served from the browser's cache (2.18.1)
       async model3d(pid) { const u = await sb.storage.from('reports').createSignedUrl(`${pid}/model/model.json`, 120); if (u.error || !u.data) return null; const r = await fetch(u.data.signedUrl, { cache: 'no-store' }); if (!r.ok) return null; return r.json(); },
       // storage rules allow add and delete but not overwrite: remove the old file, then add the new one (2.18.1)
+      // 2.28.0: baked lighting package for the realistic 3D view – private storage reports/<project>/model/baked/ (baked.json, baked.bin, one picture per surface)
+      async modelBaked(pid) {
+        const dir = `${pid}/model/baked/`, u = await sb.storage.from('reports').createSignedUrl(dir + 'baked.json', 300); if (u.error || !u.data) return null;
+        const r = await fetch(u.data.signedUrl, { cache: 'no-store' }); if (!r.ok) return null; const man = await r.json();
+        const names = ['baked.bin', ...man.meshes.map(m => m.img)], s = await sb.storage.from('reports').createSignedUrls(names.map(n => dir + n), 900); if (s.error || !s.data) return null;
+        const urls = {}; s.data.forEach((x, i) => { if (x.signedUrl) urls[names[i]] = x.signedUrl; }); if (!urls['baked.bin']) return null;
+        const b = await fetch(urls['baked.bin']); if (!b.ok) return null; return { man, bin: await b.arrayBuffer(), urls };
+      },
       async model3dPut(pid, file, kind) { const path = `${pid}/model/${kind === 'ifc' ? 'model.ifc' : kind === 'sheet' ? 'sheet.jpg' : 'model.json'}`; await sb.storage.from('reports').remove([path]); chk(await sb.storage.from('reports').upload(path, file, { cacheControl: '0', contentType: kind === 'ifc' ? 'application/octet-stream' : kind === 'sheet' ? 'image/jpeg' : 'application/json' })); return path; },
       // the printed drawing used as the AR marker (project data: private storage only)
       async model3dSheet(pid) { const u = await sb.storage.from('reports').createSignedUrl(`${pid}/model/sheet.jpg`, 120); if (u.error || !u.data) return null; const r = await fetch(u.data.signedUrl, { cache: 'no-store' }); if (!r.ok) return null; return new Uint8Array(await r.arrayBuffer()); },
