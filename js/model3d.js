@@ -146,14 +146,37 @@
       return G;
     }
     // ---- 2.23.0: finer detail -------------------------------------------------------------------------------------------
-    MAT.carpet = S({ color: 0x4F7F86, roughness: 1 }); MAT.clg = S({ color: 0xF7F6F2, roughness: 1 }); MAT.tile = S({ color: 0xDADDDD, roughness: 0.5 });
+    // interior finishes (15-FINISHING SCHEDULE, 06-INTERIOR DETAILS). Floor textures repeat in plan metres.
+    const gridC = (px, col, joint, speck) => cv(256, 256, (x, w) => { x.fillStyle = col; x.fillRect(0, 0, w, w);
+      for (let i = 0; i < speck; i++) { x.fillStyle = `rgba(${rand() < .5 ? '255,255,255' : '0,0,0'},${0.04 + rand() * 0.08})`; x.fillRect(rand() * w, rand() * w, 1 + rand() * 2, 1 + rand() * 2); }
+      x.strokeStyle = joint; x.lineWidth = px; x.strokeRect(0, 0, w, w); });
+    // carpet: one prayer place 0.60 m wide in a row 1.20 m deep (rows across the qibla direction), a light band between rows and a small arch
+    const carpetC = cv(128, 256, (x, w, h) => { x.fillStyle = '#4d7c83'; x.fillRect(0, 0, w, h);
+      for (let i = 0; i < 2600; i++) { x.fillStyle = `rgba(${rand() < .5 ? '255,255,255' : '0,0,0'},${rand() * 0.05})`; x.fillRect(rand() * w, rand() * h, 1, 1); }
+      x.fillStyle = '#c9b98a'; x.fillRect(0, 0, w, 10); x.fillStyle = '#3d666c'; x.fillRect(0, 10, w, 4);
+      x.strokeStyle = 'rgba(214,198,150,.55)'; x.lineWidth = 3; x.beginPath(); x.moveTo(18, h - 16); x.lineTo(18, 96); x.quadraticCurveTo(18, 50, w / 2, 34); x.quadraticCurveTo(w - 18, 50, w - 18, 96); x.lineTo(w - 18, h - 16); x.stroke(); });
+    // square-kufic style meander (a geometric texture, not a text), tile 0.65 m
+    const kuficC = (bg, fg) => cv(256, 256, (x, w) => { x.fillStyle = bg; x.fillRect(0, 0, w, w); x.strokeStyle = fg; x.lineWidth = 12; x.lineCap = 'square'; const u = w / 8;
+      const L = (...p) => { x.beginPath(); x.moveTo(p[0] * u, p[1] * u); for (let i = 2; i < p.length; i += 2) x.lineTo(p[i] * u, p[i + 1] * u); x.stroke(); };
+      L(0.5, 0.5, 7.5, 0.5, 7.5, 7.5, 0.5, 7.5, 0.5, 2); L(2, 2, 6, 2, 6, 6, 2, 6, 2, 3.5); L(3.5, 3.5, 4.5, 3.5, 4.5, 4.5); L(0.5, 2, 0.5, 0.5); L(2, 7.5, 2, 6); L(6, 0.5, 6, 2); });
+    MAT.carpet = S({ color: 0xffffff, map: tex(carpetC, 1 / 0.6, 1 / 1.2), roughness: 1 }); MAT.clg = S({ color: 0xF7F6F2, roughness: 1 });
+    MAT.tile = S({ color: 0xffffff, map: tex(gridC(3, '#dfe2e2', 'rgba(120,125,125,.7)', 300), 1 / 0.6, 1 / 0.6), roughness: 0.45 });
+    MAT.granite = S({ color: 0xffffff, map: tex(gridC(2, '#cfcac0', 'rgba(95,90,82,.6)', 2600), 1 / 1.2, 1 / 1.2), roughness: 0.4 });
+    MAT.porc = S({ color: 0xffffff, map: tex(gridC(3, '#e6dfd0', 'rgba(140,130,112,.6)', 200), 1 / 0.6, 1 / 0.6), roughness: 0.4 });
+    MAT.terr = S({ color: 0xffffff, map: tex(gridC(4, '#d9d5cb', 'rgba(120,115,105,.5)', 3200), 1 / 0.6, 1 / 0.6), roughness: 0.55 });
+    MAT.stucco = S({ color: 0xF3EEE2, roughness: 0.95 });
+    MAT.kufic = S({ color: 0xffffff, map: tex(kuficC('#b8923d', '#f0d68a'), 1 / 0.65, 1 / 0.65), metalness: 0.7, roughness: 0.35, emissive: 0x2a1f06 });
+    MAT.kufw = S({ color: 0xffffff, map: tex(kuficC('#e4dccb', '#cfc5ae'), 1 / 0.65, 1 / 0.65), roughness: 0.9 });
+    MAT.cove = S({ color: 0xFFF1CF, emissive: 0xFFE2A6, emissiveIntensity: 1.6, roughness: 1 });
     MAT.coping = S({ color: 0xCFC7B6, roughness: 0.8 }); MAT.rail = S({ color: 0xCFE3EA, metalness: 0.3, roughness: 0.08, transparent: true, opacity: 0.38 });   // clear glass handrails MAT.behind = new T.MeshLambertMaterial({ color: 0xB3412E, transparent: true, opacity: 0.3, depthWrite: false });
     MAT.pavV.userData.flat = 0x8f8b84; MAT.pavP.userData.flat = 0xd6c7a8;
     Object.values(MAT).forEach(m => { if (m !== MAT.glass) m.side = T.DoubleSide; });   // so a section cut does not look hollow
     const mat0 = mat;
     mat = function (e) {
-      if (e.g === 'FLR') return /carpet/i.test(e.n) ? MAT.carpet : /travertine/i.test(e.n) ? MAT.trav : /wet|tiling/i.test(e.n) ? MAT.tile : MAT.floor;
-      if (e.g === 'CLG') return MAT.clg;
+      if (e.g === 'FLR') return /carpet/i.test(e.n) ? MAT.carpet : /travertine/i.test(e.n) ? MAT.trav : /granite/i.test(e.n) ? MAT.granite : /wet|tiling/i.test(e.n) ? MAT.tile : /porcelain/i.test(e.n) ? MAT.porc : /terrazzo/i.test(e.n) ? MAT.terr : MAT.floor;
+      if (e.g === 'CLG') return /hidden light/i.test(e.n) ? MAT.cove : MAT.clg;
+      if (e.g === 'GS' && /^Entrance/.test(e.n || '')) return MAT.granite;
+      if (e.g === 'WFN') return /gold/i.test(e.n) ? MAT.kufic : /kufic|wallpaper/i.test(e.n) ? MAT.kufw : /travertine/i.test(e.n) ? MAT.trav : /stucco|inner frame/i.test(e.n) ? MAT.stucco : mat0(e);
       return mat0(e);
     };
     const frameOf = e => {   // long side, thickness and extents of a wall-like element
@@ -522,11 +545,32 @@
       else { camera.fov = 40; camera.near = 0.5; camera.updateProjectionMatrix(); controls.minDistance = 5; controls.maxDistance = 600; controls.maxPolarAngle = Math.PI * 0.495; controls.minPolarAngle = 0;
         controls.rotateSpeed = 1; controls.enableZoom = true; controls.enablePan = true; camera.position.copy(home.p); controls.target.copy(home.t); controls.update(); }
     }
-    function walk(dist) {   // inside: step forward / back at eye height, stopped by the hall walls
+    // walking (2.26.0): anywhere a floor is, through doors and the open riwaq, stopped by walls, columns, stone and glazing; the eye follows the floor level
+    const BLOCK = model.el.filter(e => e.p && !e.sl && (e.g === 'BLK' || e.g === 'COL' || e.g === 'CLD' || e.g === 'MIN' || (e.g === 'WFN' && /mihrab wall/i.test(e.n || '')) || (e.g === 'DW' && /curtain wall|window|decorative/i.test(e.n || ''))));
+    const FLOORS = model.el.filter(e => e.p && (e.g === 'FLR' || e.g === 'GS' || e.g === 'PAV'));
+    const inPoly = (P, x, y) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+    const floorAt = (x, y, feet) => { let best = null;
+      for (const e of FLOORS) { if (!inPoly(e.p, x, y)) continue; let z = e.z[1];
+        if (e.sl) { const ux = e.sl[2] - e.sl[0], uy = e.sl[3] - e.sl[1]; z += e.sl[4] * Math.max(0, Math.min(1, ((x - e.sl[0]) * ux + (y - e.sl[1]) * uy) / (ux * ux + uy * uy || 1))); }
+        if (z <= feet + 0.6 && (best === null || z > best)) best = z; }
+      return best; };
+    const hitT = (ax, ay, bx, by, feet) => { let t = 1; const dx = bx - ax, dy = by - ay;      // first wall crossed on the way, as a share of the step
+      for (const e of BLOCK) { if (e.z[0] > feet + 1.5 || e.z[1] < feet + 0.45) continue; const P = e.p;
+        for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const cx = P[j][0], cy = P[j][1], ex = P[i][0] - cx, ey = P[i][1] - cy, den = dx * ey - dy * ex; if (Math.abs(den) < 1e-12) continue;
+          const u = ((cx - ax) * ey - (cy - ay) * ex) / den, v = ((cx - ax) * dy - (cy - ay) * dx) / den; if (u > 0 && u < t && v >= 0 && v <= 1) t = u; } }
+      return t; };
+    const EYE = 1.62;
+    function stepTo(wx, wz, keepDir) {   // walk towards a point given in world x / z
+      const a = root.worldToLocal(camera.position.clone()), b = root.worldToLocal(new T.Vector3(wx, camera.position.y, wz)), feet = a.y - EYE;
+      const L = Math.hypot(b.x - a.x, b.z - a.z); if (L < 0.05) return; let t = hitT(a.x, -a.z, b.x, -b.z, feet);
+      if (t < 1) t = Math.max(0, t - 0.4 / L); if (t <= 0.02) return;
+      const nx = a.x + (b.x - a.x) * t, nz = a.z + (b.z - a.z) * t, f = floorAt(nx, -nz, feet); if (f === null) return;
+      const p = root.localToWorld(new T.Vector3(nx, f + EYE, nz)), d = keepDir || new T.Vector3().subVectors(controls.target, camera.position);
+      fly(p, p.clone().add(d), Math.min(1400, 250 + 180 * L * t));
+    }
+    function walk(dist) {   // inside: step forward / back at eye height
       if (!state.inside) return; const f = new T.Vector3().subVectors(controls.target, camera.position); f.y = 0; if (f.lengthSq() < 1e-9) return; f.normalize();
-      const p = camera.position.clone().addScaledVector(f, dist), tg = controls.target.clone().addScaledVector(f, dist), lim = B.hall, q = root.worldToLocal(p.clone());
-      if (lim && (q.x < lim.x0 + 0.9 || q.x > lim.x1 - 0.9 || -q.z < lim.y0 + 0.9 || -q.z > lim.y1 - 0.9)) return;
-      fly(p, tg, 450);
+      stepTo(camera.position.x + f.x * dist, camera.position.z + f.z * dist);
     }
 
     // tap an element → details
@@ -541,7 +585,7 @@
       const cut = h => !state.cut || !h.object.material.clippingPlanes || plane.distanceToPoint(h.point) >= 0;
       if (state.inside) {   // tap the floor to walk there
         const h = ray.intersectObjects(meshes.filter(m => m.visible), false).filter(cut)[0]; if (!h) return; const g = h.object.userData.e.g;
-        if (g === 'FLR' || g === 'GS') { const d = new T.Vector3().subVectors(controls.target, camera.position), p = new T.Vector3(h.point.x, camera.position.y, h.point.z); fly(p, p.clone().add(d), 700); }
+        if (g === 'FLR' || g === 'GS' || g === 'PAV') stepTo(h.point.x, h.point.z);
         return;
       }
       if (md !== 'prog') { const h = ray.intersectObjects(meshes.filter(m => m.visible && m.material !== R.MAT.behind), false).filter(cut)[0]; state.sel = h ? h.object : null; paint(); o.onPick && o.onPick(state.sel ? state.sel.userData.e : null, state.sel ? state.sel.userData.s : null); return; }
@@ -566,7 +610,7 @@
       const inst = (im, base, geo) => { const m4 = new T.Matrix4(), w = new T.Matrix4(); for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, m4); w.multiplyMatrices(base, m4); put(geo || im.geometry, w, im.material); } };
       // no textures and no sun in these files: stronger flat colours, so roofs, stone, sheds, paving and planting read apart
       const PAL = new Map([[R.MAT.trav, 0xC6AB80], [R.MAT.white, 0xF3EFE6], [R.MAT.roof, 0x9D9B95], [R.MAT.coping, 0xEAE4D6], [R.MAT.fabric, 0xE2D6BC], [R.MAT.steel, 0x5E656C],
-        [R.MAT.grass, 0x6F9B49], [R.MAT.sand, 0xE5D5AD], [R.MAT.pavP, 0xC9B79C], [R.MAT.pavV, 0x7E7A74], [R.MAT.kerb, 0xB5B2AB], [R.MAT.floor, 0xDDD3BF], [R.MAT.rail, 0xD5E6EC]]);
+        [R.MAT.grass, 0x6F9B49], [R.MAT.sand, 0xE5D5AD], [R.MAT.pavP, 0xC9B79C], [R.MAT.pavV, 0x7E7A74], [R.MAT.kerb, 0xB5B2AB], [R.MAT.floor, 0xDDD3BF], [R.MAT.rail, 0xD5E6EC], [R.MAT.granite, 0xD3CEC4]]);
       if (trees) [0x6E573F, 0x4B7632, 0x5C8A38].forEach((c, k) => trees.children[k] && PAL.set(trees.children[k].material, c));
       let rm = root.matrixWorld;
       if (snap) { const [a, b, tx, c, d, ty] = snap.m, w = snap.w, k = Math.hypot(a, b);
@@ -601,6 +645,8 @@
         next(); },
       stop: stopAnim, moving: () => !!anim,
       inside(on) { setInside(on); paint(); }, walk,
+      turn(deg) { if (!state.inside) return; const d = new T.Vector3().subVectors(controls.target, camera.position).applyAxisAngle(new T.Vector3(0, 1, 0), deg * Math.PI / 180); controls.target.copy(camera.position).add(d); controls.update(); paint(); },
+      pos() { const q = root.worldToLocal(camera.position.clone()); return [+q.x.toFixed(2), +(-q.z).toFixed(2), +q.y.toFixed(2)]; },
       frame() { render(); },
       buildTo(d) { state.bdate = d; if (!(state.basis === 'split')) applyBuild(state.basis); render(); },
       exportFile,
