@@ -47,11 +47,14 @@
     const cv = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d'), w, h); return c; };
     const tex = (c, rx, ry) => { const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(rx, ry); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; return t; };
     let rnd = 12345; const rand = () => (rnd = (rnd * 16807) % 2147483647) / 2147483647;
-    // stone: 1.20 x 0.60 m panels with thin joints (one tile = 2.4 x 1.2 m); travertine gets soft horizontal veins
+    // stone (one tile = 2.4 x 1.2 m): travertine in 1.20 x 0.60 m panels with soft horizontal veins; white stone in large 2.40 x 1.20 m panels, stack bond,
+    // with faint joints and a slight tone difference from panel to panel (ADM perspective: plain white planes, not coursed masonry)
     const stoneC = vein => cv(512, 256, (x, w, h) => { x.fillStyle = '#fff'; x.fillRect(0, 0, w, h);
       if (vein) for (let i = 0; i < 90; i++) { x.strokeStyle = `rgba(150,120,80,${0.05 + rand() * 0.09})`; x.lineWidth = 1 + rand() * 2.5; const y = rand() * h; x.beginPath(); x.moveTo(0, y); x.bezierCurveTo(w * .3, y + (rand() - .5) * 8, w * .6, y + (rand() - .5) * 8, w, y + (rand() - .5) * 6); x.stroke(); }
       else for (let i = 0; i < 1400; i++) { x.fillStyle = `rgba(0,0,0,${rand() * 0.035})`; x.fillRect(rand() * w, rand() * h, 2, 2); }
-      x.strokeStyle = 'rgba(90,80,65,.45)'; x.lineWidth = 2;
+      if (!vein) { for (let i = 0; i < 26; i++) { x.fillStyle = `rgba(120,112,100,${0.012 + rand() * 0.02})`; x.beginPath(); x.ellipse(rand() * w, rand() * h, 30 + rand() * 90, 14 + rand() * 40, 0, 0, 6.3); x.fill(); }
+        x.strokeStyle = 'rgba(105,100,92,.20)'; x.lineWidth = 1.5; x.strokeRect(0, 0, w, h); return; }
+      x.strokeStyle = 'rgba(90,80,65,.32)'; x.lineWidth = 2;
       for (let r = 0; r <= 2; r++) { x.beginPath(); x.moveTo(0, r * h / 2); x.lineTo(w, r * h / 2); x.stroke(); }
       for (let r = 0; r < 2; r++) for (let k = 0; k <= 2; k++) { const xx = k * w / 2 + (r % 2) * w / 4; x.beginPath(); x.moveTo(xx, r * h / 2); x.lineTo(xx, (r + 1) * h / 2); x.stroke(); } });
     const tTrav = tex(stoneC(true), 1 / 2.4, 1 / 1.2), tWhite = tex(stoneC(false), 1 / 2.4, 1 / 1.2);
