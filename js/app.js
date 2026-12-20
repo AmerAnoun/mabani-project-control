@@ -3819,10 +3819,11 @@ Document Controller – MABANI`;
     $$('[data-ps]').forEach(b => b.onclick = () => { MS.paper = b.dataset.ps; $$('[data-ps]').forEach(x => x.classList.toggle('on', x === b)); });
     if ($('#m3snap')) $('#m3snap').onclick = async ev => { const b = ev.currentTarget, ps = MS.paper || 'A3'; arBusy(b, true);
       try { const img = await api.model3dSheet(S.project.id); if (!img) throw new Error(t('The site layout sheet is not uploaded yet.'));
-        const r = await V.exportFile('usdz', { snap: { m: model.sheet.m, w: PAPER[ps] / 100 * (model.sheet.wf || 1), img } })   // wf = the marker's share of the sheet's long side, a = document.createElement('a'), ios = a.relList && a.relList.supports && a.relList.supports('ar');
+        // wf = the marker's share of the sheet's long side
+        const r = await V.exportFile('usdz', { snap: { m: model.sheet.m, w: PAPER[ps] / 100 * (model.sheet.wf || 1), img } }), a = document.createElement('a'), ios = a.relList && a.relList.supports && a.relList.supports('ar');
         if (ios) { a.rel = 'ar'; a.href = URL.createObjectURL(r.blob); a.appendChild(document.createElement('img')); document.body.appendChild(a); a.click(); a.remove(); }
         else { save(r.blob, `${S.project.code} - 3D model on the site layout (${ps}).usdz`); toast(t('Saved. Open the file on an iPhone or iPad to see it in AR.')); } }
-      catch (e) { toast(e && e.message && /sheet/i.test(e.message) ? e.message : t('The 3D file could not be made on this device.'), true); } arBusy(b, false); };
+      catch (e) { toast(e && e.message && /sheet/i.test(e.message) ? e.message : t('The 3D file could not be made on this device.') + (e && e.message ? ' (' + String(e.message).slice(0, 120) + ')' : ''), true); } arBusy(b, false); };
     $('#m3ar').onclick = async ev => { const b = ev.currentTarget; arBusy(b, true);
       try { const r = await V.exportFile('usdz'), a = document.createElement('a'), ios = a.relList && a.relList.supports && a.relList.supports('ar');
         if (ios) { a.rel = 'ar'; a.href = URL.createObjectURL(r.blob); a.appendChild(document.createElement('img')); document.body.appendChild(a); a.click(); a.remove(); }
