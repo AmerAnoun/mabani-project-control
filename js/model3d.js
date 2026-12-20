@@ -89,7 +89,7 @@
       const g = e.g, n = e.n || '';
       if (g === 'CLD') return isTrav(e) ? MAT.trav : MAT.white;
       if (g === 'MIN') return /crescent/i.test(n) ? MAT.gold : MAT.white;
-      if (g === 'DW') return /decorative/i.test(n) ? MAT.screen : /wooden|external door/i.test(n) ? MAT.wood : MAT.glass;
+      if (g === 'DW') return /decorative/i.test(n) ? MAT.screen : /wooden|external door/i.test(n) ? MAT.wood : /handrail/i.test(n) ? MAT.rail : MAT.glass;
       if (g === 'PAR') return e.z[1] > 11 ? MAT.trav : MAT.white;
       if (g === 'RF' || g === 'TR') return MAT.roof;
       if (g === 'BLK' || g === 'COL' || g === 'WFN' || g === 'CLG') return MAT.plaster;
@@ -103,7 +103,7 @@
     // mullions / frames: boxes along the long side of a glazing element (curtain wall 1.25 m x 1.60 m grid, windows / screens frame + one transom)
     const unit = new T.BoxGeometry(1, 1, 1);
     let detail = function (e) {
-      if (e.g !== 'DW' || !e.p || /decorative|wooden|external door/i.test(e.n || '')) return null;
+      if (e.g !== 'DW' || !e.p || /decorative|wooden|external door|handrail/i.test(e.n || '')) return null;
       const P = e.p; let best = null;
       for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!best || L > best.L) best = { a, b, L }; }
       if (!best || best.L < 0.4) return null;
@@ -147,7 +147,7 @@
     }
     // ---- 2.23.0: finer detail -------------------------------------------------------------------------------------------
     MAT.carpet = S({ color: 0x4F7F86, roughness: 1 }); MAT.clg = S({ color: 0xF7F6F2, roughness: 1 }); MAT.tile = S({ color: 0xDADDDD, roughness: 0.5 });
-    MAT.coping = S({ color: 0xCFC7B6, roughness: 0.8 }); MAT.behind = new T.MeshLambertMaterial({ color: 0xB3412E, transparent: true, opacity: 0.3, depthWrite: false });
+    MAT.coping = S({ color: 0xCFC7B6, roughness: 0.8 }); MAT.rail = S({ color: 0xCFE3EA, metalness: 0.3, roughness: 0.08, transparent: true, opacity: 0.38 });   // clear glass handrails MAT.behind = new T.MeshLambertMaterial({ color: 0xB3412E, transparent: true, opacity: 0.3, depthWrite: false });
     MAT.pavV.userData.flat = 0x8f8b84; MAT.pavP.userData.flat = 0xd6c7a8;
     Object.values(MAT).forEach(m => { if (m !== MAT.glass) m.side = T.DoubleSide; });   // so a section cut does not look hollow
     const mat0 = mat;
@@ -168,7 +168,7 @@
     };
     // glazing drawn as a thin pane in the middle of the wall, so the frames and the wall give it a reveal
     function pane(e) {
-      if (e.g !== 'DW' || e.pp || e.hl && e.hl.length || /decorative|wooden|external door/i.test(e.n || '')) return null;
+      if (e.g !== 'DW' || e.pp || e.hl && e.hl.length || /decorative|wooden|external door|handrail/i.test(e.n || '')) return null;
       const f = frameOf(e); if (!f || !f.rect || f.th < 0.12) return null;
       const h = Math.max(0.02, e.z[1] - e.z[0]), g = new T.BoxGeometry(f.L, h, 0.05), tm = (f.t0 + f.t1) / 2, sm = (f.s0 + f.s1) / 2;
       g.rotateY(Math.atan2(f.dy, f.dx)); g.translate(f.a[0] + f.dx * sm + f.nx * tm, e.z[0] + h / 2, -(f.a[1] + f.dy * sm + f.ny * tm));
@@ -335,6 +335,11 @@
         if (!e.pp) for (const hl of e.hl || []) shp[0].holes.push(new T.Path(hl.map(p => new T.Vector2(p[0], p[1]))));
         g = new T.ExtrudeGeometry(shp, { depth: h, bevelEnabled: false, curveSegments: 6 });
         g.rotateX(-Math.PI / 2); g.translate(0, e.z[0], 0);
+      }
+      if (e.sl) {   // sloped solid (ramp, handrail on a ramp): rises by sl[4] from plan point (sl[0], sl[1]) to (sl[2], sl[3])
+        const ax = e.sl[0], ay = e.sl[1], ux = e.sl[2] - ax, uy = e.sl[3] - ay, L2 = ux * ux + uy * uy || 1, P = g.attributes.position;
+        for (let i = 0; i < P.count; i++) P.setY(i, P.getY(i) + e.sl[4] * Math.max(0, Math.min(1, ((P.getX(i) - ax) * ux + (-P.getZ(i) - ay) * uy) / L2)));
+        P.needsUpdate = true; g.computeVertexNormals();
       }
       const m = new T.Mesh(g, M.ns); m.userData.e = e; m.userData.d = dates(e); m.userData.tier = e.a === 'EXT' ? 0 : TIER(e.g);
       const glassy = e.g === 'DW' && !/decorative|wooden|external door/i.test(e.n || '');
@@ -561,7 +566,7 @@
       const inst = (im, base, geo) => { const m4 = new T.Matrix4(), w = new T.Matrix4(); for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, m4); w.multiplyMatrices(base, m4); put(geo || im.geometry, w, im.material); } };
       // no textures and no sun in these files: stronger flat colours, so roofs, stone, sheds, paving and planting read apart
       const PAL = new Map([[R.MAT.trav, 0xC6AB80], [R.MAT.white, 0xF3EFE6], [R.MAT.roof, 0x9D9B95], [R.MAT.coping, 0xEAE4D6], [R.MAT.fabric, 0xE2D6BC], [R.MAT.steel, 0x5E656C],
-        [R.MAT.grass, 0x6F9B49], [R.MAT.sand, 0xE5D5AD], [R.MAT.pavP, 0xC9B79C], [R.MAT.pavV, 0x7E7A74], [R.MAT.kerb, 0xB5B2AB], [R.MAT.floor, 0xDDD3BF]]);
+        [R.MAT.grass, 0x6F9B49], [R.MAT.sand, 0xE5D5AD], [R.MAT.pavP, 0xC9B79C], [R.MAT.pavV, 0x7E7A74], [R.MAT.kerb, 0xB5B2AB], [R.MAT.floor, 0xDDD3BF], [R.MAT.rail, 0xD5E6EC]]);
       if (trees) [0x6E573F, 0x4B7632, 0x5C8A38].forEach((c, k) => trees.children[k] && PAL.set(trees.children[k].material, c));
       let rm = root.matrixWorld;
       if (snap) { const [a, b, tx, c, d, ty] = snap.m, w = snap.w, k = Math.hypot(a, b);
