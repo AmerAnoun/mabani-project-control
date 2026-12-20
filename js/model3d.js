@@ -547,23 +547,30 @@
       o.onPick && o.onPick(state.sel ? state.sel.userData.e : null, state.sel ? state.sel.userData.s : null);
     });
 
-    // 3D file for AR (USDZ on iPhone / iPad) or other viewers (GLB): the outside of the buildings and the site, plain colours, 1:100 for AR
+    // 3D file for AR (USDZ on iPhone / iPad) or other viewers (GLB): the outside of the buildings and the site, flat finish colours, light trees, 1:100 for AR
     async function exportFile(kind) {
       const keep = new Set(['CLD', 'DW', 'PAR', 'RF', 'TR', 'MIN', 'GS', 'COL', 'PAV', 'LSC', 'KRB', 'SHD']), sc = kind === 'usdz' ? 0.01 : 1, buf = new Map();
       const ctr = wp([B.all.cx, B.all.cy, 0]), v = new T.Vector3(), nrm = new T.Vector3(), nm = new T.Matrix3();
       const put = (geo, mw, mat) => { const g = geo.index ? geo.toNonIndexed() : geo, P = g.attributes.position, N = g.attributes.normal; if (!P || !N) return;
         const key = mat.uuid; let b = buf.get(key); if (!b) buf.set(key, b = { mat, p: [], n: [] }); nm.getNormalMatrix(mw);
         for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(mw).sub(ctr).multiplyScalar(sc); b.p.push(v.x, v.y, v.z); nrm.fromBufferAttribute(N, i).applyMatrix3(nm).normalize(); b.n.push(nrm.x, nrm.y, nrm.z); } };
-      const inst = (im, base) => { const m4 = new T.Matrix4(), w = new T.Matrix4(); for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, m4); w.multiplyMatrices(base, m4); put(im.geometry, w, im.material); } };
+      const inst = (im, base, geo) => { const m4 = new T.Matrix4(), w = new T.Matrix4(); for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, m4); w.multiplyMatrices(base, m4); put(geo || im.geometry, w, im.material); } };
+      // no textures and no sun in these files: stronger flat colours, so roofs, stone, sheds, paving and planting read apart
+      const PAL = new Map([[R.MAT.trav, 0xC6AB80], [R.MAT.white, 0xF3EFE6], [R.MAT.roof, 0x9D9B95], [R.MAT.coping, 0xEAE4D6], [R.MAT.fabric, 0xE2D6BC], [R.MAT.steel, 0x5E656C],
+        [R.MAT.grass, 0x6F9B49], [R.MAT.sand, 0xE5D5AD], [R.MAT.pavP, 0xC9B79C], [R.MAT.pavV, 0x7E7A74], [R.MAT.kerb, 0xB5B2AB], [R.MAT.floor, 0xDDD3BF]]);
+      if (trees) [0x6E573F, 0x4B7632, 0x5C8A38].forEach((c, k) => trees.children[k] && PAL.set(trees.children[k].material, c));
       const rm = root.matrixWorld;
       for (const m of meshes) { const e = m.userData.e; if (!keep.has(e.g) || e.z[1] < -0.25) continue; put(m.geometry, rm, R.mat(e));
         const d = m.userData.det; if (d) { if (d.isInstancedMesh) inst(d, rm); else put(d.geometry, rm, d.userData.own || d.material); } }
-      if (trees && kind !== 'usdz') trees.children.forEach(im => inst(im, rm));
+      // trees: low-polygon copies of the viewer's trees (30 triangles each), so the file stays light enough to build on a phone.
+      // Palm crowns become closed shapes: these files have no double-sided surfaces, and an open crown would vanish from above.
+      if (trees) { const lite = [new T.CylinderGeometry(0.12, 0.2, 1, 5, 1, true), new T.IcosahedronGeometry(1, 0), new T.IcosahedronGeometry(1, 0)];
+        trees.children.forEach((im, k) => inst(im, rm, lite[k])); lite.forEach(g => g.dispose()); }
       props.children.forEach(im => inst(im, rm));
       const out = new T.Scene(); let tris = 0;
       for (const b of buf.values()) { const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(b.p, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(b.n, 3)); tris += b.p.length / 9;
         const s = b.mat, glass = s === R.MAT.glass;
-        out.add(new T.Mesh(g, new T.MeshStandardMaterial({ color: s.userData.flat ?? (s.color ? s.color.getHex() : 0xcccccc), metalness: glass ? 0.85 : Math.min(0.6, s.metalness || 0), roughness: glass ? 0.12 : s.roughness ?? 0.85 }))); }
+        out.add(new T.Mesh(g, new T.MeshStandardMaterial({ color: PAL.get(s) ?? s.userData.flat ?? (s.color ? s.color.getHex() : 0xcccccc), metalness: glass ? 0.85 : Math.min(0.6, s.metalness || 0), roughness: glass ? 0.12 : s.roughness ?? 0.85 }))); }
       out.updateMatrixWorld(true);
       if (kind === 'usdz') { const X = await libX('USDZExporter.js'); const u8 = await new X.USDZExporter().parse(out, { quickLookCompatible: true }); return { blob: new Blob([u8], { type: 'model/vnd.usdz+zip' }), tris }; }
       const X = await libX('GLTFExporter.js'); const ab = await new Promise((res, rej) => new X.GLTFExporter().parse(out, res, rej, { binary: true }));
