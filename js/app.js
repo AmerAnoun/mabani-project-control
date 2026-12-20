@@ -3316,7 +3316,7 @@ Document Controller – MABANI`;
         if (dt > today()) return toast(t('The date cannot be in the future.'), true);
         if (isSC(type)) { const other = D.rows.filter(r => pick.has(r.id) && r.sc); if (other.length && !confirm(t('{m} is already under a subcontract. Move it to this one?', { m: other.map(r => r.material).join(', ') }))) return; }
         if (!pick.size) return toast(t('Tick at least one item.'), true);
-        if (D.lpos.some(l => l.po_number.toLowerCase() === no.toLowerCase()) && !confirm(t('LPO {n} was already entered. Add it again?', { n: no }))) return;
+        if (D.lpos.some(l => (l.po_number || '').toLowerCase() === no.toLowerCase()) && !confirm(t('LPO {n} was already entered. Add it again?', { n: no }))) return;
         const b = $('#lgo', el); b.disabled = true; b.textContent = t('Saving…');
         try { const doc = await docFromFiles(files); const ext = /pdf$/i.test(doc.type) || /\.pdf$/i.test(doc.name || '') ? 'pdf' : 'pdf';
           await api.saveLpo(S.project.id, doc, ext, { po_number: no, po_date: dt, supplier: su || null, remarks: $('#lre', el).value.trim() || null, doc_type: type, ...(isSC(type) ? { details: scRead(el) } : Object.keys(readQty()).length ? { details: { qty: readQty() } } : {}), parent_id: pre.parent || (!isSC(type) ? [...new Set(D.rows.filter(r => pick.has(r.id)).map(r => r.sc?.id || 0))].filter((x, k, A) => A.length === 1 && x)[0] || null : null), by: S.me.id }, [...pick]);
