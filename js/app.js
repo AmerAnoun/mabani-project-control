@@ -703,12 +703,11 @@
       consEmailSheet({ title: hm ? 'Email – High Management report' : 'Email – Detailed report and dashboard', sub: `${esc(label)} · ${t('Data date')} ${fmt(pick.data_date)}`,
         to: ML.to, cc: ML.cc, remember: hm ? 'weekly_hm' : 'weekly_det',
         note: hm ? 'Add the logs PDF to the email in Outlook before you send it.' : '',
-        subject: hm ? `RE: ${short.toUpperCase()} - Site Weekly Report-${no}` : `${p.code} ${p.name} – Detailed Weekly Progress Report ${no} and Progress Dashboard – data date ${dd}`,
-        body: name => hm ? `Dear Sir/Ma’am,\n\nGood Day!\n\nPlease find attached the Site Weekly Report-${no} dated ${issued}.\n\n`
-          : `Dear Eng. ${name || 'Sir'},\n\nGood day.\n\nPlease find attached the Detailed Weekly Progress Report ${no} and the Progress Dashboard of ${p.code} ${p.name} (data date ${dd}), for your review and record.\n\n`,
+        subject: `RE: ${short.toUpperCase()} - ${hm ? '' : 'Detailed '}Site Weekly Report-${no}`,      // wording given by Amer 20-Dec (as Roma's emails of report 09)
+        body: () => `Dear ${hm ? 'Sir/Ma’am' : 'Sir'},\n\nGood Day!\n\nPlease find attached the ${hm ? '' : 'Detailed '}Site Weekly Report-${no} dated ${issued}.\n\n`,
         files: async () => hm ? [await get(pick.pptx_hm_path, pick.pptx_hm_path.split('/').pop(), PP)]
           : [pick.pptx_det_path ? await get(pick.pptx_det_path, pick.pptx_det_path.split('/').pop(), PP) : null, pick.pdf_path ? await get(pick.pdf_path, issuedName(pick, 'pdf'), 'application/pdf') : null].filter(Boolean),
-        eml: hm ? `${p.code} - Email - Site Weekly Report-${no}.eml` : `${p.code} - Email - Detailed Weekly Report and Dashboard ${no}.eml` }); });
+        eml: `${p.code} - Email - ${hm ? '' : 'Detailed '}Site Weekly Report-${no}.eml` }); });
     if ($('#isspdf')) $('#isspdf').onchange = async e => { const f = e.target.files[0]; if (!f) return;
       try { const ids = reps.filter(r => r.data_date === pick.data_date && r.report_type === pick.report_type).map(r => r.id);
         await api.saveIssuedFile(S.project.id, ids, 'pdf', f, issuedName(pick, 'pdf')); S.reports = null; toast(t('PDF attached')); renderOverview(); } catch (err) { toast(err.message, true); } };
