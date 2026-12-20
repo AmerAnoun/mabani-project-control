@@ -56,10 +56,10 @@
       for (let r = 0; r < 2; r++) for (let k = 0; k <= 2; k++) { const xx = k * w / 2 + (r % 2) * w / 4; x.beginPath(); x.moveTo(xx, r * h / 2); x.lineTo(xx, (r + 1) * h / 2); x.stroke(); } });
     const tTrav = tex(stoneC(true), 1 / 2.4, 1 / 1.2), tWhite = tex(stoneC(false), 1 / 2.4, 1 / 1.2);
     // mashrabiya: interlocking diamonds / chevrons cut out (alpha), tile 0.60 m
-    const mashC = cv(256, 256, (x, w) => { x.fillStyle = '#000'; x.fillRect(0, 0, w, w); x.fillStyle = '#fff'; x.strokeStyle = '#fff';
-      x.lineWidth = 18; x.lineJoin = 'miter';
-      for (const [a, b] of [[0, 0], [w / 2, w / 2], [w, 0], [0, w], [w, w]]) { x.beginPath(); x.moveTo(a, b - w / 2); x.lineTo(a + w / 2, b); x.lineTo(a, b + w / 2); x.lineTo(a - w / 2, b); x.closePath(); x.stroke(); }
-      x.lineWidth = 8; for (const [a, b] of [[w / 2, 0], [0, w / 2], [w, w / 2], [w / 2, w]]) { x.beginPath(); x.moveTo(a, b - w / 5); x.lineTo(a + w / 5, b); x.lineTo(a, b + w / 5); x.lineTo(a - w / 5, b); x.closePath(); x.stroke(); } });
+    const mashC = cv(256, 256, (x, w) => { x.fillStyle = '#000'; x.fillRect(0, 0, w, w); x.strokeStyle = '#fff'; x.fillStyle = '#fff';      // 2.28.1: floral lattice of overlapping circles (ADM perspectives)
+      x.lineWidth = 9; for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) { x.beginPath(); x.arc(i * w / 4, j * w / 4, w / 4, 0, Math.PI * 2); x.stroke(); }
+      for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) { x.beginPath(); x.arc(i * w / 4, j * w / 4, 9, 0, Math.PI * 2); x.fill(); x.beginPath(); x.arc((i + 0.5) * w / 4, (j + 0.5) * w / 4, 6, 0, Math.PI * 2); x.fill(); }
+      x.lineWidth = 10; x.strokeRect(0, 0, w, w); });
     const tMash = tex(mashC, 1 / 0.6, 1 / 0.6); tMash.colorSpace = T.NoColorSpace;
     // interlock paving
     const pavC = col => cv(256, 256, (x, w) => { x.fillStyle = col; x.fillRect(0, 0, w, w); x.strokeStyle = 'rgba(0,0,0,.18)'; x.lineWidth = 2;
@@ -78,7 +78,7 @@
       roof: S({ color: 0xD4D2CC, roughness: 0.95 }), conc: S({ color: 0xB8B5AE }), floor: S({ color: 0xE9E2D3, roughness: 0.6 }),
       glass: S({ color: 0x2C3C49, metalness: 0.9, roughness: 0.06, transparent: true, opacity: 0.9, envMapIntensity: 1.3 }),
       frame: S({ color: 0x3E4449, metalness: 0.6, roughness: 0.4 }), wood: S({ color: 0x7A4E31, roughness: 0.6 }),
-      screen: S({ color: 0x8A6E4B, metalness: 0.55, roughness: 0.45, alphaMap: tMash, alphaTest: 0.5, side: T.DoubleSide }),
+      screen: S({ color: 0xECEAE3, metalness: 0.1, roughness: 0.6, alphaMap: tMash, alphaTest: 0.5, side: T.DoubleSide }),
       gold: S({ color: 0xE0B85A, metalness: 0.75, roughness: 0.3, emissive: 0x3a2a08 }),
       grass: S({ color: 0x7FA257, roughness: 1 }), sand: S({ color: 0xE1D2B0, roughness: 1 }), pavV: S({ color: 0xffffff, map: tPavV }), pavP: S({ color: 0xffffff, map: tPavP }),
       kerb: S({ color: 0xC7C4BE }), fabric: S({ color: 0xF4F3EF, roughness: 0.7, side: T.DoubleSide }), steel: S({ color: 0x8E959C, metalness: 0.5, roughness: 0.5 }),
@@ -122,6 +122,31 @@
         M4.compose(new T.Vector3(x, z, -y), q, new T.Vector3(w, h, th)); im.setMatrixAt(k, M4); });
       im.castShadow = true; return im;
     };
+    // 2.28.1 (Amer 20-Dec: "all objects … realistic shapes"): roof water tanks, AC outdoor units, exhaust fans. One merged mesh per element, added to its plinth / casing.
+    const mergeDet = (parts, material) => { let n = 0; parts.forEach(g => n += g.attributes.position.count); const P = new Float32Array(n * 3), N = new Float32Array(n * 3); let o = 0;
+      parts.forEach(g => { P.set(g.attributes.position.array, o * 3); N.set(g.attributes.normal.array, o * 3); o += g.attributes.position.count; g.dispose(); });
+      const G = new T.BufferGeometry(); G.setAttribute('position', new T.BufferAttribute(P, 3)); G.setAttribute('normal', new T.BufferAttribute(N, 3)); const m = new T.Mesh(G, material); m.userData.own = material; m.castShadow = true; return m; };
+    const primDet = (g, pos, quat, scl) => { const q = g.index ? g.toNonIndexed() : g; if (q !== g) g.dispose(); q.applyMatrix4(new T.Matrix4().compose(pos, quat || new T.Quaternion(), scl || new T.Vector3(1, 1, 1))); return q; };
+    const rectOf = e => { const P = e.p; let best = null; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!best || L > best.L) best = { a, b, L }; }
+      let cx = 0, cy = 0; P.forEach(q => { cx += q[0]; cy += q[1]; }); cx /= P.length; cy /= P.length; const dx = (best.b[0] - best.a[0]) / best.L, dy = (best.b[1] - best.a[1]) / best.L;
+      let w = 0; P.forEach(q => { w = Math.max(w, Math.abs((q[0] - cx) * -dy + (q[1] - cy) * dx)); }); return { cx, cy, dx, dy, L: best.L, W: w * 2 }; };
+    MAT.tank = S({ color: 0xE6E3D8, roughness: 0.55 }); MAT.grille = S({ color: 0x2B2F33, roughness: 0.7, metalness: 0.3 });
+    const detailBase = detail;
+    detail = function (e) { const n = e.n || '';
+      if (e.p && e.p.length >= 3 && e.tank) { const r = rectOf(e), D = e.tank.d || 1.2, z = e.z[1], ax = new T.Vector3(r.dx, 0, -r.dy), q = new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), ax), parts = [];
+        parts.push(primDet(new T.CylinderGeometry(D / 2, D / 2, r.L * 0.86, 28), new T.Vector3(r.cx, z + 0.22 + D / 2, -r.cy), q));
+        for (const s of [-1, 1]) { parts.push(primDet(new T.SphereGeometry(D / 2, 20, 12), new T.Vector3(r.cx + r.dx * s * r.L * 0.43, z + 0.22 + D / 2, -(r.cy + r.dy * s * r.L * 0.43)), q, new T.Vector3(1, 0.28, 1)));
+          parts.push(primDet(new T.BoxGeometry(0.18, 0.5, D * 0.8), new T.Vector3(r.cx + r.dx * s * r.L * 0.28, z + 0.25, -(r.cy + r.dy * s * r.L * 0.28)), new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.atan2(r.dy, r.dx)))); }
+        parts.push(primDet(new T.CylinderGeometry(0.22, 0.22, 0.12, 16), new T.Vector3(r.cx, z + 0.22 + D + 0.04, -r.cy)));
+        return mergeDet(parts, MAT.tank); }
+      if (e.g === 'HVC' && e.p && e.p.length >= 3 && /outdoor|package/i.test(n)) { const r = rectOf(e), k = Math.max(1, Math.round(r.L / Math.max(0.5, r.W))), rad = Math.min(r.W, r.L / k) * 0.4, parts = [];
+        for (let i = 0; i < k; i++) { const t = (i + 0.5) / k - 0.5; parts.push(primDet(new T.CylinderGeometry(rad, rad, 0.06, 24), new T.Vector3(r.cx + r.dx * t * r.L, e.z[1] + 0.03, -(r.cy + r.dy * t * r.L)))); }
+        const qy = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.atan2(r.dy, r.dx)), H = e.z[1] - e.z[0];
+        for (let j = 1; j <= 5; j++) for (const s of [-1, 1]) parts.push(primDet(new T.BoxGeometry(r.L * 0.9, 0.03, 0.02), new T.Vector3(r.cx - r.dy * s * (r.W / 2 + 0.01), e.z[0] + H * j / 6, -(r.cy + r.dx * s * (r.W / 2 + 0.01))), qy));
+        return mergeDet(parts, MAT.grille); }
+      if (e.g === 'HVC' && e.p && e.p.length >= 3 && /exhaust fan/i.test(n)) { const r = rectOf(e), rad = Math.min(r.W, r.L) * 0.5, z = e.z[1];
+        return mergeDet([primDet(new T.CylinderGeometry(rad * 0.55, rad * 0.55, 0.22, 20), new T.Vector3(r.cx, z + 0.11, -r.cy)), primDet(new T.CylinderGeometry(rad * 0.35, rad * 1.05, 0.16, 24), new T.Vector3(r.cx, z + 0.30, -r.cy))], MAT.steel); }
+      return detailBase(e); };
     const detMat = () => MAT.frame;
     // trees: round-crown shade trees and date palms on a jittered grid inside the landscape areas
     function trees(list, phone) {
@@ -455,7 +480,7 @@
       let show = inA && inG && (own || (CONTEXT[state.layer] && CONTEXT[state.layer].has(e.g)));
       if (state.inside) return show && ly !== 'mep';
       if (md === 'build' || state.explode > 0 || state.cut) return show && (md === 'build' || state.explode > 0 || state.layer === 'mep' || ly !== 'mep');
-      if (show && !state.group && state.layer !== 'mep' && (ly === 'mep' || e.g === 'CLG' || e.g === 'WFN')) show = false;   // hidden inside
+      if (show && !state.group && state.layer !== 'mep' && (ly === 'mep' && !/outdoor|package units|exhaust fan|roof water tank|ductwork on roof|air terminal/i.test(e.n || '') || e.g === 'CLG' || e.g === 'WFN')) show = false;   // hidden inside (2.28.1: roof equipment stays visible)
       if (show && !state.group && state.layer !== 'str' && (e.z[1] < -0.25 || e.g === 'FDN' || e.g === 'PIL')) show = false;   // below ground
       return show;
     };
