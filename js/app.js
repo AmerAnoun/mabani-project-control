@@ -158,7 +158,7 @@
         <button class="me-btn" onclick="location.hash='#/account'" aria-label="${t('Account')}" title="${t('Account')}">${I.user}</button>
         ${S.project ? `<button class="proj ${multi ? 'multi' : ''}" ${multi ? 'id="projsw"' : 'disabled'}><b>${esc(S.project.code)}</b><span>${esc((S.project.name || '').split(' with ')[0])}</span>${multi ? I.swap : ''}</button>` : ''}
       </header>
-      ${title ? `<div class="subbar"><div class="row">${opts.back ? `<button class="back" onclick="history.back()">${I.chev}</button>` : ''}<h1>${t(title)}</h1>${opts.right || ''}</div></div>` : ''}
+      ${title ? `<div class="subbar"><div class="row">${opts.back ? `<button class="back" onclick="history.back()" aria-label="${t('Back')}">${I.chev}</button>` : ''}<h1>${t(title)}</h1>${opts.right || ''}</div></div>` : ''}
       <main>${body}</main>
       <nav class="tabs">${tabs.map(([h, l, ic]) => `<button class="${cur.startsWith(h) ? 'on' : ''}" onclick="location.hash='${h}'">${ic}<span>${t(l)}</span></button>`).join('')}</nav>`;
     if (multi) $('#projsw').onclick = projectSwitcher;
@@ -359,7 +359,7 @@
       rv0 || can('site_progress') ? api.issues(pid0).then(l => { live.issuesWaiting = l.filter(x => x.status === 'proposed').length; live.issuesOpen = l.filter(x => x.status === 'active').length; }).catch(() => {}) : null,
       can('submittal_upload') || can('view_status') ? Promise.all([api.subLatest(pid0), api.subItems(pid0), api.subsDoneInP6(pid0)]).then(([u, items, done]) => { if (!u) return; const d = new Set(done), asAt = u.log_date || today();
         live.qaOpen = ['ncr', 'sor'].reduce((n, k) => n + (u.data?.qa?.[k] || []).filter(x => x.open).length, 0); live.engOverdue = new Set(items.filter(i => (i.extra?.kind || 'submittal') !== 'inspection' && i.status === 'NS' && !d.has(i.sub_activity_id) && i.extra?.planned_submission && i.extra.planned_submission < asAt).map(i => i.log_name + '|' + (i.ref || '#' + i.sn))).size; }).catch(() => {}) : null,
-      can('daily') || isAdmin() ? api.dailyReports(pid0).then(async l => { const C = await siteCal().catch(() => null), pd = C ? prevWd(C, today()) : null; live.dsrToday = l.some(r => r.content?.report_date === today() || r.day === pd); }).catch(() => {}) : null,
+      can('daily') || isAdmin() ? api.dailyReports(pid0).then(async l => { const C = await siteCal().catch(() => null), pd = C ? prevWd(C, today()) : null; live.dsrToday = l.some(r => r.content?.report_date === today() || r.day === pd || r.day === today()); }).catch(() => {}) : null,
       api.registers(pid0).then(R => { if (R.authority && window.Registers) live.nocOverdue = window.Registers.nocRows(R.authority.data, addDays(today(), -7), today()).filter(r => r.overdue).length; }).catch(() => {}) ]);
     if (can('daily') || seeProg) [acts, days] = await Promise.all([seeProg ? loadActs() : [], (can('daily') || seeProg) ? api.dailyDays(S.project.id).catch(() => []) : []]);
     await liveP;
@@ -1105,6 +1105,7 @@
       return out;
     }
     renderPPT();
+    const plain = v => String(v).replace(/[\u2066-\u2069\u200e\u200f]/g, '');
     const save = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
     $('#dry').onclick = async () => { const st = $('#isst'); $('#dry').disabled = true; st.textContent = t('Making the PDF…'); try { save(await makePdf(await build()), fileName('pdf')); st.textContent = ''; } catch (e) { toast(e.message, true); st.textContent = e.message; } $('#dry').disabled = false; };
     $('#iss').onclick = async () => {
@@ -1659,6 +1660,10 @@
   const stepWd = (C, d, k) => { let x = d; for (let i = 0; i < 30; i++) { x = new Date(Date.parse(x + 'T00:00:00Z') + k * 864e5).toISOString().slice(0, 10); if (calWd(C, x)) return x; } return x; };
   const nextWd = (C, d) => stepWd(C, d, 1), prevWd = (C, d) => stepWd(C, d, -1);
   const repDate = (C, r) => r?.content?.report_date || nextWd(C, r.day);
+  // 2.22.0 (Amer 19-Dec): the day's own report can be issued once the working day is over (default 18:00, projects.info.dsr_day_end)
+  const dsrDayEnd = () => S.project.info?.dsr_day_end || '18:00';
+  const dayOver = () => { const n = new Date(), [h, m] = dsrDayEnd().split(':').map(Number); return n.getHours() * 60 + n.getMinutes() >= h * 60 + (m || 0); };
+  const dsrMax = () => dayOver() ? today() : addDays(today(), -1);
   const consName = () => (S.project.info?.contacts || []).find(c => /consult/i.test(c.company || ''))?.name || '';
   const phoneSign = () => S.project.info?.dsr_consultant_sign === 'phone';
   async function dsrModel(day) {
@@ -1717,10 +1722,11 @@
     if (!can('daily') && !can('view_progress') && !can('view_reports') && !isAdmin()) return renderHome();
     const ed = can('daily') || isAdmin();
     if (!DSR.day) try { DSR.day = sessionStorage.getItem('pc-dsr-day') || ''; } catch (e) {}   // 2.16.9: an app update / reload keeps the day you opened
-    const C0 = await siteCal(); DSR.day = DSR.day || (prevWd(C0, today()) < dsrStart() ? dsrStart() : prevWd(C0, today()));
+    const C0 = await siteCal(); if (DSR.day && DSR.day > dsrMax()) DSR.day = '';
+    DSR.day = DSR.day || (dayOver() && calWd(C0, today()) ? today() : prevWd(C0, today()) < dsrStart() ? dsrStart() : prevWd(C0, today()));
     shell('Daily site report', `<div class="empty">${t('Loading…')}</div>`, { back: true });
     const [list, M, acts] = await Promise.all([api.dailyReports(S.project.id), dsrModel(DSR.day), ed && (can('site_progress') || can('view_progress')) ? loadActs().catch(() => []) : []]);
-    const C = await siteCal(), off = !calWd(C, DSR.day); M.reportDate = nextWd(C, DSR.day);
+    const C = await siteCal(), off = !calWd(C, DSR.day); M.reportDate = DSR.day === today() ? today() : nextWd(C, DSR.day);   // same-day report after work: dated today
     const issued = list.find(r => r.day === DSR.day), no = off ? '' : dsrNo(list, DSR.day, C);
     DSR.pick = DSR.pickDay === DSR.day ? DSR.pick : M.photos.filter(p => purposeOf(p) === 'progress').slice(0, 6).map(p => p.id).concat(M.photos.filter(p => purposeOf(p) !== 'progress').slice(0, 2).map(p => p.id)).slice(0, 6);
     DSR.pickDay = DSR.day; DSR.rem = DSR.remDay === DSR.day ? DSR.rem : (issued?.content?.remarks || ''); DSR.plan = DSR.remDay === DSR.day ? DSR.plan : (issued?.content?.plan || ''); DSR.wi = DSR.remDay === DSR.day && DSR.wi ? DSR.wi : { impact: '', hours: '', acts: '', ...(issued?.content?.weather_impact || {}) }; DSR.remDay = DSR.day;
@@ -1728,7 +1734,7 @@
     const wx = M.weather, wfl = wxFlags(wx);
     const statusBadge = r => r.status === 'signed' ? `<span class="badge ok">${t('Signed by both')}</span>` : `<span class="badge warn">${t('Awaiting consultant')}</span>`;
     shell('Daily site report', `
-      <div class="two" style="margin-bottom:10px"><div class="field" style="margin:0"><label>${t('Data date (cut-off)')}</label><input class="input" type="date" id="dsd" value="${DSR.day}" min="${dsrStart()}" max="${HseReport.addDays(today(), -1)}"></div><div class="small muted" style="align-self:end;padding-bottom:8px"><b dir="ltr">${esc(no)}</b>${off ? '' : ' · ' + t('Report date {d}', { d: fmt(issued ? repDate(C, issued) : M.reportDate) })}${issued ? ' · ' + statusBadge(issued) : ''}</div></div>
+      <div class="two" style="margin-bottom:10px"><div class="field" style="margin:0"><label>${t('Data date (cut-off)')}</label><input class="input" type="date" id="dsd" value="${DSR.day}" min="${dsrStart()}" max="${dsrMax()}">${ed && !dayOver() ? `<div class="small muted" style="margin-top:4px">${t('Today’s report can be issued from {t}, when the working day is over.', { t: dsrDayEnd() })}</div>` : ''}</div><div class="small muted" style="align-self:end;padding-bottom:8px"><b dir="ltr">${esc(no)}</b>${off ? '' : ' · ' + t('Report date {d}', { d: fmt(issued ? repDate(C, issued) : M.reportDate) })}${issued ? ' · ' + statusBadge(issued) : ''}</div></div>
       ${issued ? `<div class="card flat"><div class="kvrow"><span>${t('Issued')}</span><b>${fmt(issued.day)} · ${esc(issued.contractor?.name || '')}</b></div>
         <div class="kvrow"><span>${t('Consultant')}</span><b>${issued.consultant?.name ? esc(issued.consultant.name) + ' · ' + fmt(String(issued.consultant.at).slice(0, 10)) : t('Not signed yet')}</b></div>
         <div class="two" style="margin-top:10px"><button class="btn ghost" id="dso">${I.doc} ${t('Open PDF')}</button>${ed && issued.status !== 'signed' && phoneSign() ? `<button class="btn" id="dsc">${t('Consultant signs')}</button>` : `<span></span>`}</div>
@@ -1965,10 +1971,10 @@ Kindly sign and return the signed copies at your earliest convenience.
       sec('5. Materials delivered to site', c.deliveries.length ? tbl(['DN No.', 'Material', 'Qty'], c.deliveries.map(x => `<tr><td>${e(x.dn)}</td><td>${e(x.material)}</td><td class="n">${nf(x.qty)} ${e(x.unit)}</td></tr>`), ['22%', '58%', '20%']) : '<p>No deliveries today.</p>'),   // 2.16.4 (Amer): no supplier, no LPO ref., no costs
       sec('6. Health, safety & environment', c.hse.entries.length ? tbl(['Type', 'Details', 'Location'], c.hse.entries.map(x => `<tr><td>${e(x.kind)}</td><td>${e(x.text)}</td><td>${e(x.loc)}</td></tr>`), ['24%', '56%', '20%']) : '<p>No accidents, incidents or near misses today (NIL).</p>'),
       sec('7. Issues, instructions & remarks', `${c.issues.length ? `<p><b>Open key issues:</b></p><ul>${c.issues.map(x => `<li>${e(x)}</li>`).join('')}</ul>` : ''}${c.remarks ? `<p>${e(c.remarks).replace(/\n/g, '<br>')}</p>` : ''}${!c.issues.length && !c.remarks ? '<p>None.</p>' : ''}${c.plan ? `<p><b>Plan for tomorrow:</b> ${e(c.plan).replace(/\n/g, '<br>')}</p>` : ''}`),
-      ...(photos.length ? [`<div class="b"><h3>8. Site photos</h3></div>`, ...Array.from({ length: Math.ceil(photos.length / 2) }, (_, i) => `<div class="b ph">${photos.slice(i * 2, i * 2 + 2).map(p => `<figure>${p.src ? `<img src="${p.src}">` : '<div class="noimg"></div>'}<figcaption>${e(p.caption)}${p.area ? ' – ' + e(p.area) : ''}</figcaption></figure>`).join('')}</div>`)] : []),
+      ...(photos.length ? [`<div class="b"><h3>8. Site photos</h3></div>`, ...Array.from({ length: Math.ceil(photos.length / 2) }, (_, i) => `<div class="b ph">${photos.slice(i * 2, i * 2 + 2).map(p => `<figure>${p.src ? `<img src="${p.src}" alt="">` : '<div class="noimg"></div>'}<figcaption>${e(p.caption)}${p.area ? ' – ' + e(p.area) : ''}</figcaption></figure>`).join('')}</div>`)] : []),
       `<div class="b sg"><h3>Signatures</h3><table class="sig"><tr><th>For the Contractor</th><th>For the Consultant</th></tr><tr>
-        <td>${contractor?.sig ? `<img src="${contractor.sig}">` : '<div class="sl"></div>'}<div>Name: <b>${e(contractor?.name || '')}</b></div><div>Date: ${contractor?.at ? e(DashFmt(String(contractor.at).slice(0, 10))) : ''}</div></td>
-        <td>${consultant?.sig ? `<img src="${consultant.sig}">` : '<div class="sl"></div>'}<div>Name: <b>${e(consultant?.name || '')}</b></div><div>Date: ${consultant?.at ? e(DashFmt(String(consultant.at).slice(0, 10))) : ''}</div></td></tr></table></div>`];
+        <td>${contractor?.sig ? `<img src="${contractor.sig}" alt="Signature">` : '<div class="sl"></div>'}<div>Name: <b>${e(contractor?.name || '')}</b></div><div>Date: ${contractor?.at ? e(DashFmt(String(contractor.at).slice(0, 10))) : ''}</div></td>
+        <td>${consultant?.sig ? `<img src="${consultant.sig}" alt="Signature">` : '<div class="sl"></div>'}<div>Name: <b>${e(consultant?.name || '')}</b></div><div>Date: ${consultant?.at ? e(DashFmt(String(consultant.at).slice(0, 10))) : ''}</div></td></tr></table></div>`];
     return pagedPdf(blocks, css0 => css0, { title: 'DAILY SITE REPORT', sub: '', foot: `${e(c.no)} · Data ${e(DashFmt(d))} · Issued from MABANI PMCS · Prepared by ${e(c.prepared)}`, logo });
   }
   // A4 pages: blocks never split (a block bigger than a page gets its own page); { page: true } starts a new page
@@ -1986,7 +1992,7 @@ Kindly sign and return the signed copies at your earliest convenience.
     document.body.appendChild(host);
     const pages = []; let body;
     const newPage = () => { const pg = document.createElement('div'); pg.className = 'dsr';
-      pg.innerHTML = `<div class="hd">${o.logo ? `<img src="${o.logo}">` : '<b>MABANI</b>'}<h1>${o.title}${o.sub ? `<small>${o.sub}</small>` : ''}</h1></div><div class="bd"></div><div class="ft"><span>${o.foot}</span><span class="pn"></span></div>`;
+      pg.innerHTML = `<div class="hd">${o.logo ? `<img src="${o.logo}" alt="MABANI">` : '<b>MABANI</b>'}<h1>${o.title}${o.sub ? `<small>${o.sub}</small>` : ''}</h1></div><div class="bd"></div><div class="ft"><span>${o.foot}</span><span class="pn"></span></div>`;
       host.appendChild(pg); pages.push(pg); body = pg.querySelector('.bd'); };
     newPage();
     for (const blk of blocks) { if (blk && blk.page) { if (body.children.length) newPage(); continue; }
@@ -2028,7 +2034,7 @@ Kindly sign and return the signed copies at your earliest convenience.
       { page: true }, sec('Incident / accident log', tbl(m.heads.incidents, m.incidents.map(rw => `<tr>${rw.map(v => td(v)).join('')}</tr>`), null, 'xs')),
       sec('Safety observations – unsafe acts & conditions', m.observations.length ? tbl(m.heads.observations, m.observations.map(rw => `<tr>${rw.map(v => td(v)).join('')}</tr>`), null, 'xs') : '<p>No observations recorded.</p>'),
       sec('Inspections, toolbox talks & training', m.activities.length ? tbl(m.heads.activities, m.activities.map(rw => `<tr>${rw.map(v => td(v)).join('')}</tr>`), null, 'xs') : '<p>None recorded.</p>'),
-      ...(photos.length ? [{ page: true }, `<div class="b"><h3>${e(m.photoTitle || 'Site photos')}</h3></div>`, ...Array.from({ length: Math.ceil(photos.length / 2) }, (_, i) => `<div class="b ph">${photos.slice(i * 2, i * 2 + 2).map((p, k) => `<figure><div class="pt">PHOTO ${i * 2 + k + 1}</div><img src="${p.src}"><figcaption><b>Description:</b> ${e(p.description)}<br><b>Location:</b> ${e(p.location)}<br><b>Date:</b> ${e(HseReport.dmy(p.date))}</figcaption></figure>`).join('')}</div>`)] : [])];
+      ...(photos.length ? [{ page: true }, `<div class="b"><h3>${e(m.photoTitle || 'Site photos')}</h3></div>`, ...Array.from({ length: Math.ceil(photos.length / 2) }, (_, i) => `<div class="b ph">${photos.slice(i * 2, i * 2 + 2).map((p, k) => `<figure><div class="pt">PHOTO ${i * 2 + k + 1}</div><img src="${p.src}" alt=""><figcaption><b>Description:</b> ${e(p.description)}<br><b>Location:</b> ${e(p.location)}<br><b>Date:</b> ${e(HseReport.dmy(p.date))}</figcaption></figure>`).join('')}</div>`)] : [])];
     return pagedPdf(blocks, null, { logo, title: 'WEEKLY HSE REPORT', sub: `${e(S.project.code)} – ${e(S.project.name)} · ${e(r.report_no)} · Week ${r.week} · Cut-off ${e(HseReport.dmy(m.cutoff))}${m.reportDate ? ' · Report date ' + e(HseReport.dmy(m.reportDate)) : ''}`, foot: 'Issued from MABANI PMCS · Same content as the Excel workbook kept with the report',
       css: '.dsr table.sm{font-size:10px}.dsr table.xs{font-size:8.5px}.dsr table.xs th,.dsr table.xs td{padding:2px 3px}.dsr tr.sg td{height:34px}.dsr ol.pl{margin:4px 0 4px 20px;padding:0}.dsr ol.pl li{margin:2px 0}.dsr .pt{font-weight:700;font-size:10px;margin-bottom:3px}.dsr figure img{height:230px}' });
   }
@@ -3542,7 +3548,7 @@ Document Controller – MABANI`;
     const pid = S.project.id; S.memo = S.memo || {};
     const MS = S.m3 = S.m3 || { area: '', group: '', showNs: true, wi: null, layer: 'all' };
     if (S.m3v) { try { S.m3v.dispose(); } catch (e) {} S.m3v = null; }
-    if (S.m3play) { clearInterval(S.m3play); S.m3play = null; }
+    if (S.m3play) { clearInterval(S.m3play); cancelAnimationFrame(S.m3play); S.m3play = null; }
     shell('3D progress model', `<div class="empty">${t('Loading…')}</div>`);
     let model = S.memo.m3d && S.memo.m3d.pid === pid ? S.memo.m3d.m : undefined, acts = [];
     try { [model, acts] = await Promise.all([model === undefined ? api.model3d(pid) : model, loadActs()]); } catch (e) { model = model || null; }
@@ -3563,13 +3569,44 @@ Document Controller – MABANI`;
     const first = acts.filter(a => linked.has(a.activity_id)).map(a => a.entry?.act_start || a.act_start).filter(Boolean).sort()[0] || td;
     const weeks = []; for (let d = td; d >= addDays(first, -7); d = addDays(d, -7)) weeks.unshift(d);
     if (MS.wi == null || MS.wi >= weeks.length) MS.wi = weeks.length - 1;
+    if (!MS.mode) MS.mode = MS.real ? 'real' : 'prog';
+    MS.basis = MS.basis || 'split'; if (MS.hour == null) MS.hour = 15; MS.cut = MS.cut || ''; if (MS.cutPos == null) MS.cutPos = 0.5; MS.explode = MS.explode || 0; MS.inside = false;
     const areas = Object.keys(M3.AREAS).filter(a => model.el.some(e => e.a === a));
     const leg = [['done', 'Complete', 'var(--ok)'], ['prog', 'In progress', 'var(--plan)'], ['late', 'Late', 'var(--late)'], ['ns', 'Not started', '#fff']];
+    const VN = { aerial: 'Aerial', render: 'Glass corner', entrance: 'Main entrance', qibla: 'North facade', minaret: 'Minaret', residence: 'Residence', parking: 'Car park' };
+    const hh = h => `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`;
+    const chip = (attr, val, lbl, on) => `<button class="chip ${on ? 'on' : ''}" ${attr}="${val}">${t(lbl)}</button>`;
     shell('3D progress model', `
       <div class="m3-box"><div id="m3" class="m3"><div class="empty">${t('Loading 3D viewer…')}</div></div>
         <div class="m3-tools"><button class="m3-b" id="m3home" title="${t('Reset view')}" aria-label="${t('Reset view')}">${I.home}</button><button class="m3-b" id="m3top" title="${t('Top view')}">${t('Top')}</button></div>
-        <div class="m3-leg">${leg.map(([k, l, c]) => `<span><i style="background:${c}"></i>${t(l)}</span>`).join('')}</div></div>
-      <div class="m3-time"><button class="btn ghost sm" id="m3play" aria-label="${t('Play')}">▶</button><input type="range" id="m3w" min="0" max="${weeks.length - 1}" value="${MS.wi}" ${weeks.length < 2 ? 'disabled' : ''}><b id="m3dt"></b></div>
+        <div class="m3-leg">${leg.map(([k, l, c]) => `<span><i style="background:${c}"></i>${t(l)}</span>`).join('')}</div>
+        <div class="m3-split" id="m3sp" hidden><span>${t('Planned')}</span><span>${t('Actual')}</span></div>
+        <div class="m3-cap" id="m3cap" hidden></div>
+        <div class="m3-walk" id="m3walk" hidden><button class="m3-b" data-wk="2.2" aria-label="${t('Walk forward')}">▲</button><button class="m3-b" data-wk="-2.2" aria-label="${t('Walk back')}">▼</button></div>
+        <img class="m3-ren" id="m3ren" alt="" hidden></div>
+      <div class="chips" style="margin:10px 0 0">${chip('data-mv', 'prog', 'Progress view', MS.mode === 'prog')}${chip('data-mv', 'real', 'Realistic view', MS.mode === 'real')}${chip('data-mv', 'build', 'Build sequence', MS.mode === 'build')}</div>
+      <p class="small muted" id="m3rn" style="margin:4px 2px 0"></p>
+      <div id="m3c-prog"><div class="m3-time"><button class="btn ghost sm" id="m3play" aria-label="${t('Play')}">▶</button><input type="range" id="m3w" min="0" max="${weeks.length - 1}" value="${MS.wi}" ${weeks.length < 2 ? 'disabled' : ''}><b id="m3dt"></b></div></div>
+      <div id="m3c-build" hidden>
+        <div class="chips" style="margin:8px 0 0">${chip('data-mb', 'split', 'Planned and actual', MS.basis === 'split')}${chip('data-mb', 'plan', 'Planned', MS.basis === 'plan')}${chip('data-mb', 'actual', 'Actual', MS.basis === 'actual')}</div>
+        <div class="m3-time"><button class="btn ghost sm" id="m3bplay" aria-label="${t('Play')}">▶</button><input type="range" id="m3bd" min="0" max="100" value="0"><b id="m3bdt"></b></div>
+        <div class="small" id="m3bst" style="margin:2px 2px 0"></div></div>
+      <div id="m3c-real" hidden>
+        <div class="m3-time"><span class="small muted">${t('Time of day')}</span><input type="range" id="m3hr" min="5" max="22" step="0.25" value="${MS.hour}"><b id="m3hrt"></b></div>
+        <div class="chips" style="margin:6px 0 0">${[[8, 'Morning'], [15, 'Afternoon'], [17.25, 'Sunset'], [20, 'Night']].map(([h, l]) => `<button class="chip" data-hr="${h}">${t(l)}</button>`).join('')}</div></div>
+      <div id="m3c-views" hidden>
+        <div class="chips" style="margin:8px 0 0" id="m3vw"></div>
+        <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn ghost sm" id="m3tour">▶ ${t('Tour')}</button><button class="btn ghost sm" id="m3rec">● ${t('Record a video')}</button><button class="btn ghost sm" id="m3cmp" hidden>${t('Compare with the design render')}</button></div>
+        <details class="m3-more"><summary>${t('More tools')}</summary>
+          <div class="small muted" style="margin-top:8px">${t('Section cut')}</div>
+          <div class="chips" style="margin:4px 0 0">${[['', 'No cut'], ['x', 'West–east'], ['y', 'South–north'], ['z', 'By height']].map(([k, l]) => chip('data-ct', k, l, MS.cut === k)).join('')}</div>
+          <div class="m3-time" style="margin-top:4px"><input type="range" id="m3cp" min="0" max="1" step="0.005" value="${MS.cutPos}"></div>
+          <div class="small muted" style="margin-top:8px">${t('Exploded view')}</div>
+          <div class="m3-time" style="margin-top:4px"><input type="range" id="m3ex" min="0" max="1" step="0.01" value="${MS.explode}"></div>
+          <div class="small muted" style="margin-top:8px">${t('On the table in AR')}</div>
+          <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:4px"><button class="btn ghost sm" id="m3ar">${t('View in AR (iPhone / iPad)')}</button><button class="btn ghost sm" id="m3glb">${t('Download 3D file (.glb)')}</button></div>
+          <p class="small muted" style="margin:6px 0 0">${t('AR shows the outside of the buildings at 1:100 on a table. It opens on iPhone and iPad; other devices save the file.')}</p>
+        </details></div>
       <div class="chips" style="margin:10px 0 6px"><button class="chip ${!MS.area ? 'on' : ''}" data-ma="">${t('All')}</button>${areas.map(a => `<button class="chip ${MS.area === a ? 'on' : ''}" data-ma="${a}">${t(M3.AREAS[a])}</button>`).join('')}
         <button class="chip ${MS.showNs ? 'on' : ''}" id="m3ns">${t('Show not started')}</button></div>
       ${(() => { const has = new Set(model.el.map(e => M3.LAYER ? M3.LAYER(e.g) : 'str')); if (has.size < 2) return ''; const L = [['all', has.has('mep') ? 'All layers' : 'Structure & architecture'], ['str', 'Structure'], ['arc', 'Architecture'], ['mep', 'MEP']].filter(([k]) => k === 'all' || has.has(k));
@@ -3580,6 +3617,8 @@ Document Controller – MABANI`;
       ${up}`);
     bindUp();
     $('#m3ifc').onclick = async () => { try { const b = await api.model3dIfc(pid); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `${S.project.code} - 3D model.ifc`; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { toast(t('No IFC file yet.'), true); } };
+    const plain = v => String(v).replace(/[\u2066-\u2069\u200e\u200f]/g, '');
+    const save = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
     const dt = () => { const d = weeks[MS.wi]; $('#m3dt').innerHTML = `${t('As at')} ${fmt(d)}${d === td ? ` <span class="muted">(${t('today')})</span>` : ''}`; };
     dt();
     const table = cnt => {
@@ -3592,28 +3631,112 @@ Document Controller – MABANI`;
       $('#m3tab').innerHTML = rows.join('') || `<tr><td class="muted">${t('Nothing to show')}</td></tr>`;
       $$('[data-mg]', $('#m3tab')).forEach(r => r.onclick = () => { const same = MS.group === r.dataset.mg && MS.garea === r.dataset.mga; MS.group = same ? '' : r.dataset.mg; MS.garea = same ? '' : r.dataset.mga; apply(); });
     };
-    let V = null;
-    const apply = () => { if (!V) return; Object.assign(V.state, { date: weeks[MS.wi], area: MS.garea || MS.area, group: MS.group, showNs: MS.showNs, layer: MS.layer || 'all' }); table(V.paint()); dt(); };
+    let V = null, cap = '';
+    const NOTE = { prog: '', real: 'As designed: finishes as in the drawings and renders. Progress colours are in the Progress view.',
+      build: 'The model is built up by the P6 dates: planned from the baseline, actual from the latest update and site entries. A red ghost is planned by that date but not started.' };
+    const bdn = () => MS.bd == null ? V.range.today : MS.bd;
+    const buildTxt = () => { const s = V.stats(), n = Math.max(1, s.n), d = V.iso(bdn());
+      $('#m3bdt').innerHTML = `${fmt(d)}${bdn() === V.range.today ? ` <span class="muted">(${t('today')})</span>` : ''}`;
+      const pl = Math.round(s.plan / n * 100), ac = Math.round(s.act / n * 100);
+      $('#m3bst').innerHTML = `${t('Model elements built')}: <b style="color:var(--plan-d)">${t('Planned')} \u2066${pl}%\u2069</b> · <b style="color:var(--ok)">${t('Actual')} \u2066${ac}%\u2069</b>${bdn() > V.range.today ? ` <span class="muted">(${t('actual as at today')})</span>` : ''}`;
+      cap = `${plain(fmt(d))}  ·  ${t('Planned')} ${pl}%  ·  ${t('Actual')} ${ac}%`; };
+    const ui = () => { const md = MS.mode, show = (id, on) => { const el = $(id); if (el) el.hidden = !on; };
+      show('#m3c-prog', md === 'prog'); show('#m3c-build', md === 'build'); show('#m3c-real', md === 'real'); show('#m3c-views', md !== 'prog');
+      const lg = $('.m3-leg'); if (lg) lg.style.display = md === 'prog' ? '' : 'none';
+      $('#m3rn').textContent = NOTE[md] ? t(NOTE[md]) : ''; $('#m3rn').style.display = NOTE[md] ? '' : 'none';
+      const sp = $('#m3sp'); sp.hidden = !(md === 'build' && MS.basis === 'split'); if (V) sp.dataset.dir = V.splitDir();
+      $('#m3walk').hidden = !MS.inside; $('#m3ns').style.display = md === 'prog' ? '' : 'none';
+      $('#m3hrt').textContent = hh(MS.hour); $$('[data-hr]').forEach(b => b.classList.toggle('on', +b.dataset.hr === +MS.hour));
+      $$('[data-vw]').forEach(b => b.classList.toggle('on', b.dataset.vw === (MS.inside ? 'inside' : MS.view)));
+      if (md !== 'real' || MS.view !== 'render' || MS.inside) { $('#m3ren').hidden = true; $('#m3cmp').hidden = true; } };
+    const apply = () => { if (!V) return;
+      Object.assign(V.state, { date: weeks[MS.wi], area: MS.garea || MS.area, group: MS.group, showNs: MS.showNs, layer: MS.layer || 'all', mode: MS.mode, real: MS.mode !== 'prog',
+        basis: MS.basis, bdate: V.iso(bdn()), hour: MS.mode === 'build' ? 15 : MS.hour, cut: MS.mode === 'prog' ? '' : MS.cut, cutPos: MS.cutPos, explode: MS.mode === 'real' ? MS.explode : 0 });
+      if (MS.mode !== 'real' && MS.inside) { MS.inside = false; V.inside(false); }
+      table(V.paint()); dt(); ui(); if (MS.mode === 'build') { V.frame(); buildTxt(); } };
     const stTxt = { done: 'Complete', prog: 'In progress', late: 'Late', ns: 'Not started', nl: 'Not linked to P6' };
+    const phArea = { MSQ: /mosque|msq|minaret|prayer/i, RES: /resid|imam|moazen|muezzin|res\b/i, EXT: /extern|site|park|landscap|road|ext\b/i };
     const pick = (e, s) => { if (!e) return;
       const rows = (e.act || []).map(c => { const a = V.A[c], st = a ? M3.actAt(a, weeks[MS.wi], td) : null;
         const k = !a ? 'nl' : st.done ? 'done' : st.late ? 'late' : st.started ? 'prog' : 'ns';
         return `<div class="m3act"><div><b>${esc(c)}</b> <span class="m3st ${k}">${t(stTxt[k])}</span></div><div class="small">${esc(a ? a.name : t('Not in the current programme'))}</div>
           ${a ? `<div class="small muted">${t('Start')}: ${fmt(a.entry?.act_start || a.act_start || a.bl_start)}${a.entry?.act_start || a.act_start ? '' : ' (' + t('planned') + ')'} · ${t('Finish')}: ${fmt(a.entry?.act_finish || a.act_finish || a.bl_finish)}${a.entry?.act_finish || a.act_finish ? '' : ' (' + t('planned') + ')'}${weeks[MS.wi] === td && a.started && !a.done ? ` · ${a.pct}%` : ''}</div>` : ''}</div>`; }).join('');
       sheet(`<h2 style="margin:0 0 2px">${t(e.n)}${e.lv ? ` <span class="small muted">\u2066${esc(e.lv)}\u2069</span>` : ''}</h2><div class="small muted" style="margin-bottom:10px">${t(M3.AREAS[e.a])}${e.room ? ` · ${esc(tp('room', e.room))}` : ''} · ${t(M3.GROUPS[e.g])} · <span class="m3st ${s}">${t(stTxt[s])}</span></div>${rows}
-        ${can('site_progress') || can('view_progress') ? `<button class="btn ghost block" id="m3prog" style="margin-top:10px">${t('Open Construction progress')}</button>` : ''}`, sh => { const b = $('#m3prog', sh); if (b) b.onclick = () => { $$('.sheet-bg').forEach(x => x.remove()); location.hash = '#/progress'; }; });
+        ${can('view_progress') || can('photos') || isAdmin() ? `<div class="m3act" id="m3ph"><div class="small muted">${t('Latest site photos of this area')}</div><div class="small muted" style="margin-top:4px">${t('Loading…')}</div></div>` : ''}
+        ${can('site_progress') || can('view_progress') ? `<button class="btn ghost block" id="m3prog" style="margin-top:10px">${t('Open Construction progress')}</button>` : ''}`, async sh => { const b = $('#m3prog', sh); if (b) b.onclick = () => { $$('.sheet-bg').forEach(x => x.remove()); location.hash = '#/progress'; };
+          const box = $('#m3ph', sh); if (!box) return;
+          try { if (!S.memo.m3ph || S.memo.m3ph.pid !== pid) S.memo.m3ph = { pid, list: await api.photos(pid) };
+            let list = S.memo.m3ph.list.filter(p => phArea[e.a].test(p.area || '') || phArea[e.a].test(areaLabel(p.area))).slice(0, 4); if (!box.isConnected) return;
+            const byArea = list.length > 0; if (!byArea) list = S.memo.m3ph.list.slice(0, 4);   // photo areas named differently: show the latest photos of the site
+            box.innerHTML = `<div class="small muted">${t(byArea ? 'Latest site photos of this area' : 'Latest site photos')}</div>` + (list.length ? `<div class="m3-ph">${list.map((p, i) => `<button data-pi="${i}"><img src="${esc(p.url || '')}" alt="" loading="lazy"><span>${fmt(p.taken_on)}</span></button>`).join('')}</div>` : `<div class="small muted" style="margin-top:4px">${t('No site photos yet.')}</div>`);
+            $$('[data-pi]', box).forEach(x => x.onclick = () => photoSheet(list[+x.dataset.pi], null, list));
+          } catch (er) { if (box.isConnected) box.remove(); } });
     };
+    // ---- build sequence -----------------------------------------------------------------------------------------------------
+    const stopBuild = () => { if (S.m3play) { cancelAnimationFrame(S.m3play); clearInterval(S.m3play); S.m3play = null; } if ($('#m3bplay')) $('#m3bplay').textContent = '▶'; if ($('#m3play')) $('#m3play').textContent = '▶'; };
+    const setBd = v => { MS.bd = Math.round(v); V.state.bdate = V.iso(MS.bd); V.buildTo(V.state.bdate); const sl = $('#m3bd'); if (sl) sl.value = (MS.bd - V.range.start) / (V.range.end - V.range.start) * 100; buildTxt(); };
+    const playBuild = done => { stopBuild(); const r = V.range, from = bdn() >= r.end - 1 || MS.bd == null || MS.bd === r.today ? r.start : bdn(), s0 = performance.now(), dur = 26000 * (r.end - from) / (r.end - r.start);
+      $('#m3bplay').textContent = '❚❚';
+      const step = now => { if (!$('#m3bd')) { S.m3play = null; return; } const k = Math.min(1, (now - s0) / dur); setBd(from + (r.end - from) * k);
+        if (k < 1) S.m3play = requestAnimationFrame(step); else { S.m3play = null; $('#m3bplay').textContent = '▶'; done && done(); } };
+      S.m3play = requestAnimationFrame(step); };
+    // ---- video: the canvas with a caption strip, recorded on the device -----------------------------------------------------
+    const REC = { on: false };
+    const recStart = () => { const src = V.canvas, w = 1280, h = 720, cv = document.createElement('canvas'); cv.width = w; cv.height = h; const x = cv.getContext('2d');
+      const types = ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'], type = window.MediaRecorder && types.find(m => MediaRecorder.isTypeSupported(m));
+      if (!type || !cv.captureStream) { toast(t('This browser cannot record video.'), true); return false; }
+      const rec = new MediaRecorder(cv.captureStream(30), { mimeType: type, videoBitsPerSecond: 6e6 }), chunks = []; rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+      REC.frame = () => { const sw = src.width, sh = src.height, k = Math.max(w / sw, h / sh), dw = sw * k, dh = sh * k; x.fillStyle = '#EEF2F6'; x.fillRect(0, 0, w, h); x.drawImage(src, (w - dw) / 2, (h - dh) / 2, dw, dh);
+        x.fillStyle = 'rgba(35,48,58,.78)'; x.fillRect(0, h - 54, w, 54); x.fillStyle = '#fff'; x.textBaseline = 'middle'; x.font = '600 22px Cairo, sans-serif'; x.textAlign = 'left'; x.direction = 'ltr';
+        x.fillText(`${S.project.code}  ${S.project.name || ''}`.trim(), 24, h - 27); x.textAlign = 'right'; x.font = '500 20px Cairo, sans-serif'; x.fillText(cap || '', w - 24, h - 27);
+        if (MS.mode === 'build' && MS.basis === 'split') { x.font = '700 20px Cairo, sans-serif'; x.textAlign = 'center'; for (const [lb, cx] of [[t('Planned'), w / 4], [t('Actual'), w * 3 / 4]]) { x.fillStyle = 'rgba(255,255,255,.88)'; x.fillRect(cx - 70, 16, 140, 34); x.fillStyle = '#23303a'; x.fillText(lb, cx, 34); }
+          x.fillStyle = 'rgba(255,255,255,.9)'; x.fillRect(w / 2 - 1, 0, 2, h - 54); } };
+      rec.onstop = () => { REC.on = false; REC.frame = null; $('#m3rec') && ($('#m3rec').textContent = '● ' + t('Record a video')); if (!chunks.length) return;
+        save(new Blob(chunks, { type: type.split(';')[0] }), `${S.project.code} - 3D ${MS.mode === 'build' ? 'build sequence' : 'tour'} - ${plain(fmt(td))}.${type.includes('mp4') ? 'mp4' : 'webm'}`); toast(t('Video saved')); };
+      REC.rec = rec; REC.on = true; rec.start(); $('#m3rec').textContent = '■ ' + t('Stop recording'); return true; };
+    const recStop = () => { if (REC.on && REC.rec.state !== 'inactive') setTimeout(() => REC.rec.stop(), 350); };
+    const TOUR = () => ['aerial', 'render', 'qibla', 'entrance', 'minaret', 'residence', 'parking', 'aerial'].filter(k => V.views[k]);
+    const tour = done => { if (MS.inside) { MS.inside = false; V.inside(false); }
+      V.tour(TOUR(), { ms: 3800, hold: 1100, onStep: k => { MS.view = k; if (MS.mode !== 'build') cap = t(VN[k]); ui(); }, onDone: () => { $('#m3tour').textContent = '▶ ' + t('Tour'); done && done(); } }); $('#m3tour').textContent = '■ ' + t('Stop'); };
+
     $('#m3w').oninput = e => { MS.wi = +e.target.value; apply(); };
-    $('#m3play').onclick = () => { if (S.m3play) { clearInterval(S.m3play); S.m3play = null; $('#m3play').textContent = '▶'; return; }
+    $('#m3play').onclick = () => { if (S.m3play) { stopBuild(); return; }
       if (MS.wi >= weeks.length - 1) MS.wi = 0; $('#m3play').textContent = '❚❚';
       S.m3play = setInterval(() => { if (!$('#m3w')) { clearInterval(S.m3play); S.m3play = null; return; } MS.wi++; $('#m3w').value = MS.wi; apply(); if (MS.wi >= weeks.length - 1) { clearInterval(S.m3play); S.m3play = null; $('#m3play').textContent = '▶'; } }, 700); };
+    $('#m3bplay').onclick = () => { if (S.m3play) stopBuild(); else playBuild(); };
+    $('#m3bd').oninput = e => { stopBuild(); setBd(V.range.start + (V.range.end - V.range.start) * e.target.value / 100); };
+    $$('[data-mb]').forEach(b => b.onclick = () => { MS.basis = b.dataset.mb; $$('[data-mb]').forEach(x => x.classList.toggle('on', x === b)); apply(); });
     $$('[data-ma]').forEach(b => b.onclick = () => { MS.area = b.dataset.ma; MS.group = ''; MS.garea = ''; $$('[data-ma]').forEach(x => x.classList.toggle('on', x === b)); apply(); });
+    $$('[data-mv]').forEach(b => b.onclick = () => { stopBuild(); V && V.stop(); MS.mode = b.dataset.mv; MS.real = MS.mode !== 'prog'; $$('[data-mv]').forEach(x => x.classList.toggle('on', x === b)); apply(); });
     $('#m3ns').onclick = () => { MS.showNs = !MS.showNs; $('#m3ns').classList.toggle('on', MS.showNs); apply(); };
     $$('[data-ml]').forEach(b => b.onclick = () => { MS.layer = b.dataset.ml; MS.group = ''; MS.garea = ''; $$('[data-ml]').forEach(x => x.classList.toggle('on', x === b)); apply(); });
+    $('#m3hr').oninput = e => { MS.hour = +e.target.value; apply(); };
+    $$('[data-hr]').forEach(b => b.onclick = () => { MS.hour = +b.dataset.hr; $('#m3hr').value = MS.hour; apply(); });
+    $$('[data-ct]').forEach(b => b.onclick = () => { MS.cut = b.dataset.ct; $$('[data-ct]').forEach(x => x.classList.toggle('on', x === b)); apply(); });
+    $('#m3cp').oninput = e => { MS.cutPos = +e.target.value; if (!MS.cut) { MS.cut = 'x'; $$('[data-ct]').forEach(x => x.classList.toggle('on', x.dataset.ct === 'x')); } apply(); };
+    $('#m3ex').oninput = e => { MS.explode = +e.target.value; if (MS.inside) { MS.inside = false; V.inside(false); } apply(); };
+    $$('[data-wk]').forEach(b => b.onclick = () => V && V.walk(+b.dataset.wk));
+    $('#m3tour').onclick = () => { if (V.moving()) { V.stop(); $('#m3tour').textContent = '▶ ' + t('Tour'); recStop(); return; } tour(); };
+    $('#m3rec').onclick = () => { if (REC.on) { V.stop(); stopBuild(); recStop(); $('#m3tour').textContent = '▶ ' + t('Tour'); return; } if (!recStart()) return;
+      if (MS.mode === 'build') { MS.bd = null; playBuild(recStop); } else tour(recStop); };
+    $('#m3cmp').onclick = () => { const im = $('#m3ren'); im.hidden = !im.hidden; $('#m3cmp').classList.toggle('on', !im.hidden); };
+    const arBusy = (b, on) => { b.disabled = on; b.classList.toggle('busy', on); };
+    $('#m3ar').onclick = async ev => { const b = ev.currentTarget; arBusy(b, true);
+      try { const r = await V.exportFile('usdz'), a = document.createElement('a'), ios = a.relList && a.relList.supports && a.relList.supports('ar');
+        if (ios) { a.rel = 'ar'; a.href = URL.createObjectURL(r.blob); a.appendChild(document.createElement('img')); document.body.appendChild(a); a.click(); a.remove(); }
+        else { save(r.blob, `${S.project.code} - 3D model for AR.usdz`); toast(t('Saved. Open the file on an iPhone or iPad to see it in AR.')); } } catch (e) { toast(t('The 3D file could not be made on this device.'), true); }
+      arBusy(b, false); };
+    $('#m3glb').onclick = async ev => { const b = ev.currentTarget; arBusy(b, true); try { const r = await V.exportFile('glb'); save(r.blob, `${S.project.code} - 3D model.glb`); toast(t('Saved')); } catch (e) { toast(t('The 3D file could not be made on this device.'), true); } arBusy(b, false); };
     try {
-      V = await M3.mount($('#m3'), model, acts, { t, today: td, onPick: pick });
+      V = await M3.mount($('#m3'), model, acts, { t, today: td, onPick: pick, lat: +S.project.info?.lat || undefined, lon: +S.project.info?.lon || undefined, onFrame: () => { if (REC.frame) REC.frame(); } });
       if (location.hash.split('?')[0] !== '#/model' || !$('#m3')) { V.dispose(); return; }
-      S.m3v = V; $('#m3home').onclick = () => V.reset(); $('#m3top').onclick = () => V.top(); apply();
+      S.m3v = V; $('#m3home').onclick = () => { MS.inside = false; MS.view = ''; V.reset(); ui(); }; $('#m3top').onclick = () => { MS.inside = false; MS.view = ''; V.top(); ui(); };
+      $('#m3vw').innerHTML = Object.keys(VN).filter(k => V.views[k]).map(k => chip('data-vw', k, VN[k], false)).join('') + chip('data-vw', 'inside', 'Inside the prayer hall', false);
+      $$('[data-vw]').forEach(b => b.onclick = async () => { const k = b.dataset.vw; V.stop(); $('#m3tour').textContent = '▶ ' + t('Tour');
+        if (k === 'inside') { if (MS.mode !== 'real') { MS.mode = 'real'; $$('[data-mv]').forEach(x => x.classList.toggle('on', x.dataset.mv === 'real')); } MS.explode = 0; $('#m3ex').value = 0; MS.inside = true; MS.view = ''; apply(); V.inside(true); ui(); return; }
+        if (MS.inside) { MS.inside = false; V.inside(false); } MS.view = k; if (MS.mode !== 'build') cap = t(VN[k]); V.view(k); ui();
+        if (k === 'render' && MS.mode === 'real') { try { if (S.memo.m3pic === undefined || S.memo.m3picPid !== pid) { S.memo.m3pic = await api.projPic(pid); S.memo.m3picPid = pid; } if (S.memo.m3pic && $('#m3ren') && MS.view === 'render') { $('#m3ren').src = S.memo.m3pic; $('#m3cmp').hidden = false; } } catch (e) {} } });
+      apply();
     } catch (e) { $('#m3').innerHTML = `<div class="empty">${t('The 3D viewer could not start on this device (it needs WebGL).')}</div>`; }
   }
 

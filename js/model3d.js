@@ -7,6 +7,7 @@
   const lib = () => libP || (libP = Promise.all([import(V('three.module.min.js')), import(V('OrbitControls.js'))])
     .then(([T, O]) => ({ T, OrbitControls: O.OrbitControls })).catch(e => { libP = null; throw e; }));
 
+  const libX = k => import(V(k));   // exporters for AR / 3D file, loaded only when asked for
   const COL = { done: 0x2E7D5B, prog: 0x2F6DB5, late: 0xB3412E, ns: 0xFFFFFF, nl: 0xB9C0C9 };
   const GROUPS = { PIL: 'Piles', FDN: 'Pile caps & ground beams', GS: 'Ground floor slab', COL: 'Columns', RF: 'Roof slab', TR: 'Top roof slab', PAR: 'Parapets', MIN: 'Minaret', BLK: 'Blockwork',
     DW: 'Doors & windows', CLD: 'Stone cladding', WFN: 'Wall finishes', FLR: 'Floor finishes', CLG: 'False ceilings',
@@ -38,43 +39,307 @@
     return 'ns';
   }
 
+
+  /* Realistic view (19-Dec-2026): finish materials from the design (renders A001-A006 / finishing schedule), sky, ground,
+     sun shadows, curtain-wall mullions, window frames, mashrabiya screens, stone joints, trees. Drawn by the viewer from the
+     element type, so the model file stays light. */
+  function realKit(T, renderer, scene, sun) {
+    const cv = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d'), w, h); return c; };
+    const tex = (c, rx, ry) => { const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(rx, ry); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; return t; };
+    let rnd = 12345; const rand = () => (rnd = (rnd * 16807) % 2147483647) / 2147483647;
+    // stone: 1.20 x 0.60 m panels with thin joints (one tile = 2.4 x 1.2 m); travertine gets soft horizontal veins
+    const stoneC = vein => cv(512, 256, (x, w, h) => { x.fillStyle = '#fff'; x.fillRect(0, 0, w, h);
+      if (vein) for (let i = 0; i < 90; i++) { x.strokeStyle = `rgba(150,120,80,${0.05 + rand() * 0.09})`; x.lineWidth = 1 + rand() * 2.5; const y = rand() * h; x.beginPath(); x.moveTo(0, y); x.bezierCurveTo(w * .3, y + (rand() - .5) * 8, w * .6, y + (rand() - .5) * 8, w, y + (rand() - .5) * 6); x.stroke(); }
+      else for (let i = 0; i < 1400; i++) { x.fillStyle = `rgba(0,0,0,${rand() * 0.035})`; x.fillRect(rand() * w, rand() * h, 2, 2); }
+      x.strokeStyle = 'rgba(90,80,65,.45)'; x.lineWidth = 2;
+      for (let r = 0; r <= 2; r++) { x.beginPath(); x.moveTo(0, r * h / 2); x.lineTo(w, r * h / 2); x.stroke(); }
+      for (let r = 0; r < 2; r++) for (let k = 0; k <= 2; k++) { const xx = k * w / 2 + (r % 2) * w / 4; x.beginPath(); x.moveTo(xx, r * h / 2); x.lineTo(xx, (r + 1) * h / 2); x.stroke(); } });
+    const tTrav = tex(stoneC(true), 1 / 2.4, 1 / 1.2), tWhite = tex(stoneC(false), 1 / 2.4, 1 / 1.2);
+    // mashrabiya: interlocking diamonds / chevrons cut out (alpha), tile 0.60 m
+    const mashC = cv(256, 256, (x, w) => { x.fillStyle = '#000'; x.fillRect(0, 0, w, w); x.fillStyle = '#fff'; x.strokeStyle = '#fff';
+      x.lineWidth = 18; x.lineJoin = 'miter';
+      for (const [a, b] of [[0, 0], [w / 2, w / 2], [w, 0], [0, w], [w, w]]) { x.beginPath(); x.moveTo(a, b - w / 2); x.lineTo(a + w / 2, b); x.lineTo(a, b + w / 2); x.lineTo(a - w / 2, b); x.closePath(); x.stroke(); }
+      x.lineWidth = 8; for (const [a, b] of [[w / 2, 0], [0, w / 2], [w, w / 2], [w / 2, w]]) { x.beginPath(); x.moveTo(a, b - w / 5); x.lineTo(a + w / 5, b); x.lineTo(a, b + w / 5); x.lineTo(a - w / 5, b); x.closePath(); x.stroke(); } });
+    const tMash = tex(mashC, 1 / 0.6, 1 / 0.6); tMash.colorSpace = T.NoColorSpace;
+    // interlock paving
+    const pavC = col => cv(256, 256, (x, w) => { x.fillStyle = col; x.fillRect(0, 0, w, w); x.strokeStyle = 'rgba(0,0,0,.18)'; x.lineWidth = 2;
+      for (let i = 0; i <= 8; i++) { x.beginPath(); x.moveTo(0, i * w / 8); x.lineTo(w, i * w / 8); x.stroke(); }
+      for (let r = 0; r < 8; r++) for (let k = 0; k <= 4; k++) { const xx = k * w / 4 + (r % 2) * w / 8; x.beginPath(); x.moveTo(xx, r * w / 8); x.lineTo(xx, (r + 1) * w / 8); x.stroke(); } });
+    const tPavV = tex(pavC('#8f8b84'), 1 / 1.6, 1 / 1.6), tPavP = tex(pavC('#d6c7a8'), 1 / 1.6, 1 / 1.6);
+    // sky (background + reflections in the glass)
+    const skyC = cv(16, 256, (x, w, h) => { const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#5b8fd6'); g.addColorStop(0.45, '#a9c9ef'); g.addColorStop(0.5, '#e9eef2'); g.addColorStop(0.52, '#cdbf9f'); g.addColorStop(1, '#b9a982'); x.fillStyle = g; x.fillRect(0, 0, w, h); });
+    const sky = new T.CanvasTexture(skyC); sky.mapping = T.EquirectangularReflectionMapping; sky.colorSpace = T.SRGBColorSpace;
+    const bg = new T.CanvasTexture(cv(16, 256, (x, w, h) => { const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#6f9fdf'); g.addColorStop(1, '#dfe9f3'); x.fillStyle = g; x.fillRect(0, 0, w, h); })); bg.colorSpace = T.SRGBColorSpace;
+    const ground = new T.Mesh(new T.PlaneGeometry(1600, 1600), new T.MeshStandardMaterial({ color: 0xd9c9a6, roughness: 1 }));
+    ground.rotation.x = -Math.PI / 2; ground.position.y = -0.32; ground.receiveShadow = true; ground.visible = false; scene.add(ground);
+    const S = (o) => new T.MeshStandardMaterial(Object.assign({ roughness: 0.85, metalness: 0 }, o));
+    const MAT = {
+      trav: S({ color: 0xE2D3B3, map: tTrav }), white: S({ color: 0xF1EEE7, map: tWhite }), plaster: S({ color: 0xEEEBE4 }),
+      roof: S({ color: 0xD4D2CC, roughness: 0.95 }), conc: S({ color: 0xB8B5AE }), floor: S({ color: 0xE9E2D3, roughness: 0.6 }),
+      glass: S({ color: 0x2C3C49, metalness: 0.9, roughness: 0.06, transparent: true, opacity: 0.9, envMapIntensity: 1.3 }),
+      frame: S({ color: 0x3E4449, metalness: 0.6, roughness: 0.4 }), wood: S({ color: 0x7A4E31, roughness: 0.6 }),
+      screen: S({ color: 0x8A6E4B, metalness: 0.55, roughness: 0.45, alphaMap: tMash, alphaTest: 0.5, side: T.DoubleSide }),
+      gold: S({ color: 0xE0B85A, metalness: 0.75, roughness: 0.3, emissive: 0x3a2a08 }),
+      grass: S({ color: 0x7FA257, roughness: 1 }), sand: S({ color: 0xE1D2B0, roughness: 1 }), pavV: S({ color: 0xffffff, map: tPavV }), pavP: S({ color: 0xffffff, map: tPavP }),
+      kerb: S({ color: 0xC7C4BE }), fabric: S({ color: 0xF4F3EF, roughness: 0.7, side: T.DoubleSide }), steel: S({ color: 0x8E959C, metalness: 0.5, roughness: 0.5 }),
+      mep: S({ color: 0x9fb3c2, metalness: 0.4, roughness: 0.5 })
+    };
+    const isTrav = e => (e.col || '').toUpperCase() === '#D8C8A8';
+    let mat = function (e) {
+      const g = e.g, n = e.n || '';
+      if (g === 'CLD') return isTrav(e) ? MAT.trav : MAT.white;
+      if (g === 'MIN') return /crescent/i.test(n) ? MAT.gold : MAT.white;
+      if (g === 'DW') return /decorative/i.test(n) ? MAT.screen : /wooden|external door/i.test(n) ? MAT.wood : MAT.glass;
+      if (g === 'PAR') return e.z[1] > 11 ? MAT.trav : MAT.white;
+      if (g === 'RF' || g === 'TR') return MAT.roof;
+      if (g === 'BLK' || g === 'COL' || g === 'WFN' || g === 'CLG') return MAT.plaster;
+      if (g === 'FLR' || g === 'GS') return MAT.floor;
+      if (g === 'PIL' || g === 'FDN') return MAT.conc;
+      if (g === 'LSC') return MAT.grass; if (g === 'GRD') return MAT.sand; if (g === 'KRB') return MAT.kerb;
+      if (g === 'PAV') return /vehicular/i.test(n) ? MAT.pavV : MAT.pavP;
+      if (g === 'SHD') return /column/i.test(n) ? MAT.steel : MAT.fabric;
+      return MAT.mep;
+    };
+    // mullions / frames: boxes along the long side of a glazing element (curtain wall 1.25 m x 1.60 m grid, windows / screens frame + one transom)
+    const unit = new T.BoxGeometry(1, 1, 1);
+    let detail = function (e) {
+      if (e.g !== 'DW' || !e.p || /decorative|wooden|external door/i.test(e.n || '')) return null;
+      const P = e.p; let best = null;
+      for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!best || L > best.L) best = { a, b, L }; }
+      if (!best || best.L < 0.4) return null;
+      const dx = (best.b[0] - best.a[0]) / best.L, dy = (best.b[1] - best.a[1]) / best.L, nx = -dy, ny = dx;
+      let s0 = 1e9, s1 = -1e9, t0 = 1e9, t1 = -1e9;
+      for (const p of P) { const s = (p[0] - best.a[0]) * dx + (p[1] - best.a[1]) * dy, t = (p[0] - best.a[0]) * nx + (p[1] - best.a[1]) * ny; s0 = Math.min(s0, s); s1 = Math.max(s1, s); t0 = Math.min(t0, t); t1 = Math.max(t1, t); }
+      const L = s1 - s0, th = Math.max(0.08, (t1 - t0) + 0.04), tm = (t0 + t1) / 2, z0 = e.z[0], z1 = e.z[1], H = z1 - z0;
+      const cw = /curtain/i.test(e.n || ''), mw = cw ? 1.25 : 1.0, tw = cw ? 1.6 : H / 2;
+      const nv = Math.max(1, Math.round(L / mw)), nh = Math.max(1, Math.round(H / tw));
+      const boxes = [];
+      for (let i = 0; i <= nv; i++) boxes.push([s0 + L * i / nv, z0 + H / 2, 0.07, H]);
+      for (let j = 0; j <= nh; j++) boxes.push([s0 + L / 2, z0 + H * j / nh, L, 0.07]);
+      const im = new T.InstancedMesh(unit, MAT.frame, boxes.length), M4 = new T.Matrix4(), q = new T.Quaternion(), ang = Math.atan2(dy, dx);
+      q.setFromAxisAngle(new T.Vector3(0, 1, 0), ang);
+      boxes.forEach(([s, z, w, h], k) => { const x = best.a[0] + dx * s + nx * tm, y = best.a[1] + dy * s + ny * tm;
+        M4.compose(new T.Vector3(x, z, -y), q, new T.Vector3(w, h, th)); im.setMatrixAt(k, M4); });
+      im.castShadow = true; return im;
+    };
+    const detMat = () => MAT.frame;
+    // trees: round-crown shade trees and date palms on a jittered grid inside the landscape areas
+    function trees(list, phone) {
+      const pts = [];
+      const inside = (P, x, y) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+      for (const e of list) { const P = e.p; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of P) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
+        const sp = 6.5; for (let x = x0 + sp / 2; x < x1; x += sp) for (let y = y0 + sp / 2; y < y1; y += sp) { const jx = x + (rand() - .5) * 2.4, jy = y + (rand() - .5) * 2.4;
+          if (inside(P, jx, jy) && inside(P, jx + 1.2, jy) && inside(P, jx - 1.2, jy) && inside(P, jx, jy + 1.2) && inside(P, jx, jy - 1.2)) pts.push([jx, jy, rand()]); } }
+      if (!pts.length) return null;
+      const lim = pts.slice(0, phone ? 220 : 400), G = new T.Group();
+      const trunkG = new T.CylinderGeometry(0.12, 0.2, 1, 6), crownG = new T.IcosahedronGeometry(1, 1), frondG = new T.ConeGeometry(1, 0.9, 9, 1, true);
+      const trunkM = S({ color: 0x7a6248 }), leafM = S({ color: 0x5f8a3c, flatShading: true }), palmM = S({ color: 0x6f9a42, side: T.DoubleSide, flatShading: true });
+      const tr = new T.InstancedMesh(trunkG, trunkM, lim.length), cr = new T.InstancedMesh(crownG, leafM, lim.length), fr = new T.InstancedMesh(frondG, palmM, lim.length);
+      const M4 = new T.Matrix4(), q = new T.Quaternion(), V3 = T.Vector3;
+      let nc = 0, nf = 0;
+      lim.forEach(([x, y, r], k) => { const palm = r > 0.55, h = palm ? 5 + r * 2 : 2.2 + r;
+        M4.compose(new V3(x, h / 2, -y), q, new V3(palm ? 1 : 1.3, h, palm ? 1 : 1.3)); tr.setMatrixAt(k, M4);
+        if (palm) { M4.compose(new V3(x, h + 0.15, -y), new T.Quaternion().setFromAxisAngle(new V3(1, 0, 0), Math.PI), new V3(2.4, 1.1, 2.4)); fr.setMatrixAt(nf++, M4); }
+        else { const s = 1.6 + r * 1.2; M4.compose(new V3(x, h + s * 0.6, -y), q, new V3(s, s * 0.85, s)); cr.setMatrixAt(nc++, M4); } });
+      tr.count = lim.length; cr.count = nc; fr.count = nf;
+      [tr, cr, fr].forEach(m => { m.castShadow = true; G.add(m); });
+      return G;
+    }
+    // ---- 2.23.0: finer detail -------------------------------------------------------------------------------------------
+    MAT.carpet = S({ color: 0x4F7F86, roughness: 1 }); MAT.clg = S({ color: 0xF7F6F2, roughness: 1 }); MAT.tile = S({ color: 0xDADDDD, roughness: 0.5 });
+    MAT.coping = S({ color: 0xCFC7B6, roughness: 0.8 }); MAT.behind = new T.MeshLambertMaterial({ color: 0xB3412E, transparent: true, opacity: 0.3, depthWrite: false });
+    MAT.pavV.userData.flat = 0x8f8b84; MAT.pavP.userData.flat = 0xd6c7a8;
+    Object.values(MAT).forEach(m => { if (m !== MAT.glass) m.side = T.DoubleSide; });   // so a section cut does not look hollow
+    const mat0 = mat;
+    mat = function (e) {
+      if (e.g === 'FLR') return /carpet/i.test(e.n) ? MAT.carpet : /travertine/i.test(e.n) ? MAT.trav : /wet|tiling/i.test(e.n) ? MAT.tile : MAT.floor;
+      if (e.g === 'CLG') return MAT.clg;
+      return mat0(e);
+    };
+    const frameOf = e => {   // long side, thickness and extents of a wall-like element
+      const P = e.p; if (!P || P.length < 3) return null; let best = null;
+      for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!best || L > best.L) best = { a, b, L }; }
+      if (!best || best.L < 0.3) return null;
+      const dx = (best.b[0] - best.a[0]) / best.L, dy = (best.b[1] - best.a[1]) / best.L, nx = -dy, ny = dx;
+      let s0 = 1e9, s1 = -1e9, t0 = 1e9, t1 = -1e9, ar = 0;
+      for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; ar += p[0] * q[1] - q[0] * p[1];
+        const s = (p[0] - best.a[0]) * dx + (p[1] - best.a[1]) * dy, t = (p[0] - best.a[0]) * nx + (p[1] - best.a[1]) * ny; s0 = Math.min(s0, s); s1 = Math.max(s1, s); t0 = Math.min(t0, t); t1 = Math.max(t1, t); }
+      return { a: best.a, dx, dy, nx, ny, s0, s1, t0, t1, L: s1 - s0, th: t1 - t0, rect: Math.abs(Math.abs(ar) / 2 - (s1 - s0) * (t1 - t0)) < 0.12 * (s1 - s0) * (t1 - t0) };
+    };
+    // glazing drawn as a thin pane in the middle of the wall, so the frames and the wall give it a reveal
+    function pane(e) {
+      if (e.g !== 'DW' || e.pp || e.hl && e.hl.length || /decorative|wooden|external door/i.test(e.n || '')) return null;
+      const f = frameOf(e); if (!f || !f.rect || f.th < 0.12) return null;
+      const h = Math.max(0.02, e.z[1] - e.z[0]), g = new T.BoxGeometry(f.L, h, 0.05), tm = (f.t0 + f.t1) / 2, sm = (f.s0 + f.s1) / 2;
+      g.rotateY(Math.atan2(f.dy, f.dx)); g.translate(f.a[0] + f.dx * sm + f.nx * tm, e.z[0] + h / 2, -(f.a[1] + f.dy * sm + f.ny * tm));
+      return g;
+    }
+    const detail0 = detail;
+    detail = function (e) {
+      if (e.g === 'PAR' && e.p && !e.pp) {   // coping stone on the parapet
+        const shp = new T.Shape(e.p.map(p => new T.Vector2(p[0], p[1]))); for (const hl of e.hl || []) shp.holes.push(new T.Path(hl.map(p => new T.Vector2(p[0], p[1]))));
+        const g = new T.ExtrudeGeometry(shp, { depth: 0.06, bevelEnabled: false }); g.rotateX(-Math.PI / 2); g.translate(0, e.z[1], 0);
+        const m = new T.Mesh(g, MAT.coping); m.userData.own = MAT.coping; m.castShadow = true; return m;
+      }
+      if (e.g === 'DW' && e.p && /wooden|external door/i.test(e.n || '')) {   // door: frame, meeting stile, handles
+        const f = frameOf(e); if (!f) return null;
+        const z0 = e.z[0], H = e.z[1] - e.z[0], th = Math.max(0.1, f.th + 0.05), tm = (f.t0 + f.t1) / 2, dbl = f.L > 1.3, bx = [];
+        bx.push([f.s0, z0 + H / 2, 0.06, H, th], [f.s1, z0 + H / 2, 0.06, H, th], [f.s0 + f.L / 2, z0 + H, f.L, 0.06, th]);
+        if (dbl) bx.push([f.s0 + f.L / 2, z0 + H / 2, 0.025, H, th + 0.01]);
+        for (const s of dbl ? [f.s0 + f.L / 2 - 0.12, f.s0 + f.L / 2 + 0.12] : [f.s1 - 0.14]) bx.push([s, z0 + 1.05, 0.03, 0.3, th + 0.1]);
+        const im = new T.InstancedMesh(unit, MAT.frame, bx.length), M4 = new T.Matrix4(), q = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.atan2(f.dy, f.dx));
+        bx.forEach(([sx, z, w, h, d], k) => { M4.compose(new T.Vector3(f.a[0] + f.dx * sx + f.nx * tm, z, -(f.a[1] + f.dy * sx + f.ny * tm)), q, new T.Vector3(w, h, d)); im.setMatrixAt(k, M4); });
+        im.castShadow = true; return im;
+      }
+      return detail0(e);
+    };
+    // people and cars for scale
+    function props(els, phone) {
+      const G = new T.Group(), M4 = new T.Matrix4(), q = new T.Quaternion(), V3 = T.Vector3, C = new T.Color();
+      const inside = (P, x, y) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+      const cars = [];
+      for (const e of els) if (e.g === 'SHD' && e.n === 'Car shed' && e.p && e.p.length === 4) {
+        const f = frameOf(e), k = Math.max(1, +(/(\d+) bay/.exec(e.lv || '') || [0, Math.round(f.L / 2.8)])[1]);
+        for (let i = 0; i < k; i++) if (rand() < 0.55) cars.push([f.a[0] + f.dx * (f.s0 + f.L * (i + 0.5) / k) + f.nx * (f.t0 + f.th * 0.5), f.a[1] + f.dy * (f.s0 + f.L * (i + 0.5) / k) + f.ny * (f.t0 + f.th * 0.5), Math.atan2(f.ny, f.nx), rand()]);
+      }
+      if (cars.length) {
+        const body = new T.InstancedMesh(unit, S({ color: 0xffffff, metalness: 0.5, roughness: 0.35 }), cars.length), cabG = (() => { const g = new T.BoxGeometry(1, 1, 1), P = g.attributes.position; for (let i = 0; i < P.count; i++) if (P.getY(i) > 0) { P.setX(i, P.getX(i) * 0.62); P.setZ(i, P.getZ(i) * 0.86); } g.computeVertexNormals(); return g; })(), cab = new T.InstancedMesh(cabG, S({ color: 0x27313a, metalness: 0.8, roughness: 0.12 }), cars.length);
+        const pal = [0xf4f4f2, 0xf4f4f2, 0xcfd3d6, 0x2b2f33, 0x8d9499, 0x7a1f1f, 0x2f4a6b, 0xb9b3a4];
+        cars.forEach(([x, y, a, r], i) => { q.setFromAxisAngle(new V3(0, 1, 0), a);
+          M4.compose(new V3(x, 0.56, -y), q, new V3(4.5, 0.62, 1.8)); body.setMatrixAt(i, M4); body.setColorAt(i, C.setHex(pal[Math.floor(r * pal.length)]));
+          M4.compose(new V3(x - Math.cos(a) * 0.2, 1.13, -y + Math.sin(a) * 0.2), q, new V3(2.9, 0.52, 1.66)); cab.setMatrixAt(i, M4); });
+        body.castShadow = cab.castShadow = true; G.add(body, cab);
+      }
+      const pav = els.filter(e => e.g === 'PAV' && e.p && !/vehicular/i.test(e.n || '')), ppl = [];
+      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const e of els) if (e.a === 'MSQ' && e.g === 'GS' && e.p) for (const p of e.p) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
+      const slabs = els.filter(e => e.g === 'GS' && e.p);
+      for (let i = 0; i < 4000 && ppl.length < (phone ? 10 : 18); i++) { const x = x0 - 9 + rand() * (x1 - x0 + 18), y = y0 - 9 + rand() * (y1 - y0 + 18);
+        if (pav.some(e => inside(e.p, x, y) && !(e.hl || []).some(h => inside(h, x, y))) && !slabs.some(e => inside(e.p, x, y)) && !ppl.some(p => Math.hypot(p[0] - x, p[1] - y) < 1.2)) ppl.push([x, y, rand()]); }
+      if (ppl.length) {
+        const bodyG = new T.CylinderGeometry(0.17, 0.24, 1.42, 8), headG = new T.SphereGeometry(0.115, 10, 8);
+        const b = new T.InstancedMesh(bodyG, S({ color: 0xffffff, roughness: 0.9 }), ppl.length), h = new T.InstancedMesh(headG, S({ color: 0xB98B66, roughness: 0.8 }), ppl.length);
+        const cl = [0xf7f6f2, 0xf7f6f2, 0xf7f6f2, 0xdcd8cf, 0x2a2d33, 0x6b7785];
+        ppl.forEach(([x, y, r], i) => { const k = 0.94 + r * 0.12; M4.compose(new V3(x, 0.71 * k + 0.05, -y), q.identity(), new V3(1, k, 1)); b.setMatrixAt(i, M4); b.setColorAt(i, C.setHex(cl[Math.floor(r * cl.length)]));
+          M4.compose(new V3(x, 1.55 * k + 0.05, -y), q, new V3(1, 1, 1)); h.setMatrixAt(i, M4); });
+        b.castShadow = h.castShadow = true; G.add(b, h);
+      }
+      return G;
+    }
+    // ---- 2.23.0: sun by date and time at the site, dusk and night -----------------------------------------------------------
+    function sunAt(dateStr, hour, lat, lon) {
+      const d = new Date(dateStr + 'T00:00:00Z'), n = Math.floor((d - Date.UTC(d.getUTCFullYear(), 0, 0)) / 864e5), r = Math.PI / 180;
+      const decl = 23.44 * r * Math.sin(2 * Math.PI * (284 + n) / 365), B = 2 * Math.PI * (n - 81) / 364, eot = 9.87 * Math.sin(2 * B) - 7.53 * Math.cos(B) - 1.5 * Math.sin(B);
+      const tz = Math.round(lon / 15), st = hour + (4 * (lon - 15 * tz) + eot) / 60, Hh = 15 * (st - 12) * r, la = lat * r;
+      const el = Math.asin(Math.sin(la) * Math.sin(decl) + Math.cos(la) * Math.cos(decl) * Math.cos(Hh));
+      const az = Math.atan2(Math.sin(Hh), Math.cos(Hh) * Math.sin(la) - Math.tan(decl) * Math.cos(la)) + Math.PI;
+      return { el: el / r, az: az / r };
+    }
+    const ss = (a, b, x) => { const k = Math.max(0, Math.min(1, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+    const mixH = (c1, c2, k) => new T.Color(c1).lerp(new T.Color(c2), k);
+    const bgCv = bg.image, skyCv = sky.image;
+    const stars = (() => { const n = 500, p = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const a = rand() * 6.283, e = 0.12 + rand() * 1.4, R = 900; p[i * 3] = R * Math.cos(e) * Math.cos(a); p[i * 3 + 1] = R * Math.sin(e); p[i * 3 + 2] = R * Math.cos(e) * Math.sin(a); }
+      const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(p, 3)); const m = new T.Points(g, new T.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, fog: false })); m.visible = false; m.frustumCulled = false; scene.add(m); return m; })();
+    const lamps = []; let lampsOn = null;
+    function setLamps(list) { for (const [x, y, z, I, dist, col] of list) { const L = new T.PointLight(col || 0xffc98a, 0, dist || 16, 2); L.position.set(x, y, z); L.userData.I = I; scene.add(L); lamps.push(L); } }
+    const hallLamps = [];
+    function setHall(list) { for (const [x, y, z, I] of list) { const L = new T.PointLight(0xfff1dc, 0, 30, 1.6); L.position.set(x, y, z); L.userData.I = I; scene.add(L); hallLamps.push(L); } }
+    let cur = null;
+    function light(o) {   // o: { mode, date, hour, lat, lon, c, wdir(az, el), inside, ghost }
+      const key = [o.mode, o.date, o.hour, o.inside, o.ghost].join('|'); if (key === cur) return null; cur = key;
+      const real = o.mode !== 'prog', hemi = scene.children.find(x => x.isHemisphereLight);
+      ground.visible = real && !o.hideGround; ground.material.transparent = !!o.ghost; ground.material.opacity = o.ghost ? 0.45 : 1; ground.material.depthWrite = !o.ghost;
+      if (!real) { scene.background = null; scene.environment = null; sun.castShadow = false; sun.intensity = 1.1; sun.color.set(0xffffff); sun.position.set(-60, 90, 40); sun.target.position.set(0, 0, 0);
+        hemi.intensity = 1.15; hemi.color.set(0xffffff); hemi.groundColor.set(0x8a8f98); stars.visible = false; lamps.forEach(L => L.intensity = 0); hallLamps.forEach(L => L.intensity = 0);
+        MAT.glass.emissiveIntensity = 0; return { el: 90, night: 0 }; }
+      const sp = sunAt(o.date, o.hour, o.lat, o.lon), el = sp.el, kDay = ss(-2, 12, el), nf = ss(4, -6, el);
+      // sky
+      const top = mixH(mixH(0x33507e, 0x5b8fd6, kDay), 0x060a16, nf), hor = mixH(mixH(0xf0a35c, 0xdfe9f3, kDay), 0x18203a, nf), gnd = mixH(mixH(0x9a7f5c, 0xcdbf9f, kDay), 0x10131c, nf);
+      let x = bgCv.getContext('2d'), g = x.createLinearGradient(0, 0, 0, bgCv.height); g.addColorStop(0, '#' + top.getHexString()); g.addColorStop(1, '#' + hor.getHexString()); x.fillStyle = g; x.fillRect(0, 0, bgCv.width, bgCv.height); bg.needsUpdate = true;
+      x = skyCv.getContext('2d'); g = x.createLinearGradient(0, 0, 0, skyCv.height); g.addColorStop(0, '#' + top.getHexString()); g.addColorStop(0.47, '#' + hor.getHexString()); g.addColorStop(0.52, '#' + gnd.getHexString()); g.addColorStop(1, '#' + gnd.getHexString()); x.fillStyle = g; x.fillRect(0, 0, skyCv.width, skyCv.height); sky.needsUpdate = true;
+      scene.background = bg; scene.environment = sky;
+      // sun (or a soft moon at night)
+      const dir = el > -3 ? o.wdir(sp.az, Math.max(el, 3)) : o.wdir(140, 55);
+      sun.position.copy(o.c).addScaledVector(dir, 170); sun.target.position.copy(o.c);
+      sun.intensity = el > -3 ? 2.6 * ss(-3, 9, el) + 0.05 : 0.22; sun.color.copy(el > -3 ? mixH(0xff9a55, 0xffffff, ss(0, 24, el)) : new T.Color(0x9fb4ff));
+      sun.castShadow = true;
+      const sc = sun.shadow.camera; sc.left = -75; sc.right = 75; sc.top = 75; sc.bottom = -75; sc.near = 1; sc.far = 380; sc.updateProjectionMatrix();
+      const sm = o.phone ? 1024 : 2048; if (sun.shadow.mapSize.x !== sm) { sun.shadow.mapSize.set(sm, sm); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
+      sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
+      hemi.intensity = 0.16 + 0.74 * ss(-6, 10, el) + (o.inside ? 0.35 : 0); hemi.color.copy(mixH(0x5a6c96, 0xffffff, ss(-6, 8, el))); hemi.groundColor.copy(mixH(0x1a1d26, 0x8a8f98, ss(-6, 8, el)));
+      // night: lit interiors behind the glass, glowing crescent, facade lighting, stars
+      MAT.glass.emissive.set(0xffc070); MAT.glass.emissiveIntensity = 0.9 * nf; MAT.gold.emissive.set(0x9a6a14); MAT.gold.emissiveIntensity = 0.4 + 2.2 * nf;
+      stars.visible = nf > 0.3; stars.material.opacity = nf;
+      lamps.forEach(L => L.intensity = L.userData.I * nf); hallLamps.forEach(L => L.intensity = L.userData.I * Math.max(nf, o.inside ? 0.55 : 0));
+      return { el, az: sp.az, night: nf };
+    }
+    function dispose() { [tTrav, tWhite, tMash, tPavV, tPavP, sky, bg].forEach(t => t.dispose()); Object.values(MAT).forEach(m => m.dispose()); unit.dispose(); ground.geometry.dispose(); stars.geometry.dispose(); }
+    return { mat: e => mat(e), detail: e => detail(e), detMat, trees, light, dispose, pane, props, setLamps, setHall, MAT, frameOf, sunAt, ground };
+  }
+
   async function mount(box, model, acts, o) {
     const { T, OrbitControls } = await lib();
     const t = o.t || (s => s), td = o.today;
     const A = {}; for (const a of acts) A[a.activity_id] = a;
     const W = () => Math.max(200, box.clientWidth), H = () => Math.max(240, box.clientHeight);
+    const phone = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches) || W() < 520;
     const renderer = new T.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: false });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); renderer.setSize(W(), H());
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, phone ? 1.75 : 2)); renderer.setSize(W(), H());
     renderer.setClearColor(0xEEF2F6);
     box.innerHTML = ''; box.appendChild(renderer.domElement);
     const scene = new T.Scene();
     scene.add(new T.HemisphereLight(0xffffff, 0x8a8f98, 1.15));
-    const sun = new T.DirectionalLight(0xffffff, 1.1); sun.position.set(-60, 90, 40); scene.add(sun);
+    const sun = new T.DirectionalLight(0xffffff, 1.1); sun.position.set(-60, 90, 40); scene.add(sun); scene.add(sun.target);
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
     const camera = new T.PerspectiveCamera(40, W() / H(), 0.5, 2000);
     const root = new T.Group(); root.rotation.y = Math.PI / 2 - (model.north || 0) * Math.PI / 180; scene.add(root);
+    root.updateMatrixWorld(true);
+    const wp = a => root.localToWorld(new T.Vector3(a[0], a[2], -a[1]));                                // model [x, y, z] → world point
+    const wd = a => wp(a).sub(root.localToWorld(new T.Vector3(0, 0, 0))).normalize();                   // model direction → world
+    const wdir = (az, el) => { const r = Math.PI / 180, n = (model.north || 0) * r; return wd([Math.sin(az * r - n) * Math.cos(el * r), Math.cos(az * r - n) * Math.cos(el * r), Math.sin(el * r)]); };
 
     const M = {
       done: new T.MeshLambertMaterial({ color: COL.done }), prog: new T.MeshLambertMaterial({ color: COL.prog }),
-      late: new T.MeshLambertMaterial({ color: COL.late }), nl: new T.MeshLambertMaterial({ color: COL.nl }),
+      late: new T.MeshLambertMaterial({ color: COL.late, emissive: 0xff2a00, emissiveIntensity: 0 }), nl: new T.MeshLambertMaterial({ color: COL.nl }),
       ns: new T.MeshLambertMaterial({ color: COL.ns, transparent: true, opacity: 0.16, depthWrite: false }),
       off: new T.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.05, depthWrite: false }),
       sel: new T.MeshLambertMaterial({ color: 0xF2C200, emissive: 0x332800 })
     };
-    const nsc = {}; const NSC = c => nsc[c] || (nsc[c] = new T.MeshLambertMaterial({ color: new T.Color(c), transparent: true, opacity: 0.38, depthWrite: false }));
+    Object.values(M).forEach(m => m.side = T.DoubleSide);
+    const plane = new T.Plane(new T.Vector3(0, -1, 0), 1e6);
+    const nsc = {}; const NSC = c => nsc[c] || (nsc[c] = new T.MeshLambertMaterial({ color: new T.Color(c), transparent: true, opacity: 0.38, depthWrite: false, side: T.DoubleSide, clippingPlanes: [plane] }));
     const lineM = new T.LineBasicMaterial({ color: 0x1d2a3a, transparent: true, opacity: 0.28 });
     const lineG = new T.LineBasicMaterial({ color: 0x4a5866, transparent: true, opacity: 0.13, depthWrite: false });
+    const lineDet = new T.MeshLambertMaterial({ color: 0x5b6670, transparent: true, opacity: 0.35, depthWrite: false });
     const meshes = [];
+    const R = realKit(T, renderer, scene, sun);
+    // element dates for the build sequence (day numbers): planned from the baseline, actual from P6 / site entries
+    const dn = v => v ? Math.floor(Date.parse(String(v).slice(0, 10) + 'T00:00:00Z') / 864e5) : null, tdn = dn(td);
+    const dates = e => { const as = (e.act || []).map(c => A[c]).filter(Boolean); if (!as.length) return null;
+      const ps = as.map(a => dn(a.bl_start)).filter(v => v != null), pf = as.map(a => dn(a.bl_finish)).filter(v => v != null);
+      const st = as.map(a => dn(a.entry?.act_start || a.act_start)).filter(v => v != null), allDone = as.every(a => a.done);
+      const fi = as.map(a => dn(a.entry?.act_finish || a.act_finish)).filter(v => v != null);
+      return { ps: ps.length ? Math.min(...ps) : null, pf: pf.length ? Math.max(...pf) : null, as: st.length ? Math.min(...st) : (as.some(a => a.started || a.done) ? tdn : null),
+        af: allDone ? (fi.length ? Math.max(...fi) : tdn) : null, pct: as.reduce((s, a) => s + (a.done ? 100 : +a.pct || 0), 0) / as.length }; };
+    const TIER = g => g === 'PIL' || g === 'FDN' ? -1 : g === 'RF' || g === 'TR' || g === 'PAR' ? 3 : MEP.has(g) ? 2 : ARCH.has(g) ? 1 : 0;
     for (const e of model.el) {
       let g;
       const h = Math.max(0.02, e.z[1] - e.z[0]);
       if (e.c) { g = new T.CylinderGeometry(e.r, e.r, h, 12); g.translate(e.c[0], e.z[0] + h / 2, -e.c[1]); }
+      else if (e.vp && e.vx) {   // shape drawn in a vertical face (e.g. the minaret crescent): profile [along y, z], thickness along x
+        g = new T.ExtrudeGeometry(new T.Shape(e.vp.map(p => new T.Vector2(p[0], p[1]))), { depth: Math.max(0.02, e.vx[1] - e.vx[0]), bevelEnabled: false, curveSegments: 24 });
+        g.applyMatrix4(new T.Matrix4().set(0, 0, 1, e.vx[0], 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 0, 1));
+      }
+      else if ((g = R.pane(e))) { /* thin glass pane */ }
       else {
         const shp = (e.pp || [e.p]).map(pp => new T.Shape(pp.map(p => new T.Vector2(p[0], p[1]))));
         if (!e.pp) for (const hl of e.hl || []) shp[0].holes.push(new T.Path(hl.map(p => new T.Vector2(p[0], p[1]))));
         g = new T.ExtrudeGeometry(shp, { depth: h, bevelEnabled: false, curveSegments: 6 });
         g.rotateX(-Math.PI / 2); g.translate(0, e.z[0], 0);
       }
-      const m = new T.Mesh(g, M.ns); m.userData.e = e;
+      const m = new T.Mesh(g, M.ns); m.userData.e = e; m.userData.d = dates(e); m.userData.tier = e.a === 'EXT' ? 0 : TIER(e.g);
+      const glassy = e.g === 'DW' && !/decorative|wooden|external door/i.test(e.n || '');
+      m.castShadow = !glassy; m.receiveShadow = true;
+      const det = R.detail(e); if (det) { m.add(det); m.userData.det = det; }
       const big = e.g === 'GRD' || e.g === 'PAV' || e.g === 'LSC';
       if (!big) { const ln = new T.LineSegments(new T.EdgesGeometry(g, 35), lineM); m.add(ln); m.userData.ln = ln; }
       m.renderOrder = big ? -1 : 0;
@@ -90,19 +355,112 @@
     controls.target.copy(c); camera.position.set(c.x - sz * 0.55, c.y + sz * 0.6, c.z + sz * 0.75); controls.update();
     const home = { p: camera.position.clone(), t: controls.target.clone() };
 
-    let raf = 0; const draw = () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; renderer.render(scene, camera); }); };
+    // model-space boxes (for views, lamps, section)
+    const mbox = f => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9; for (const e of model.el) { if (!f(e)) continue; for (const q of e.pp ? e.pp.flat() : e.p || [[e.c[0] - e.r, e.c[1] - e.r], [e.c[0] + e.r, e.c[1] + e.r]]) { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); } z1 = Math.max(z1, e.z[1]); } return x1 < x0 ? null : { x0, y0, x1, y1, z1, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 }; };
+    const B = { msq: mbox(e => e.a === 'MSQ' && e.g === 'GS'), res: mbox(e => e.a === 'RES' && e.g === 'GS'), min: mbox(e => e.g === 'MIN'), park: mbox(e => e.g === 'SHD'),
+      hall: mbox(e => e.g === 'FLR' && /male prayer/i.test(e.room || '') && !/female/i.test(e.room || '')) || mbox(e => e.a === 'MSQ' && e.g === 'TR'), all: mbox(e => e.a !== 'EXT') };
+    // night lighting: washes along the mosque and residence walls, the minaret, the car park; lamps inside the prayer hall
+    if (B.msq) { const L = [], b = B.msq, n = phone ? 2 : 3;
+      for (let i = 0; i < n; i++) { const k = (i + 0.5) / n; L.push([b.x0 + (b.x1 - b.x0) * k, b.y0 - 2.5, 2.4], [b.x0 + (b.x1 - b.x0) * k, b.y1 + 2.5, 2.4], [b.x0 - 2.5, b.y0 + (b.y1 - b.y0) * k, 2.4], [b.x1 + 2.5, b.y0 + (b.y1 - b.y0) * k, 2.4]); }
+      if (B.min) L.push([B.min.x0 - 2, B.min.y0 - 2, 14], [B.min.cx - 3, B.min.cy, B.min.z1 - 3]);
+      if (B.res && !phone) L.push([B.res.x0 - 2, B.res.cy, 1.5], [B.res.cx, B.res.y1 + 2, 1.5]);
+      if (B.park && !phone) L.push([B.park.cx, B.park.cy, 6]);
+      R.setLamps(L.map(q => { const w = wp(q); return [w.x, w.y, w.z, q[2] > 5 ? 240 : 60, q[2] > 5 ? 30 : 15]; }));
+      if (B.hall) { const h = B.hall; R.setHall([[h.cx, h.cy, 6.5], [h.x0 + (h.x1 - h.x0) * 0.22, h.cy, 6.5], [h.x0 + (h.x1 - h.x0) * 0.78, h.cy, 6.5]].map(q => { const w = wp(q); return [w.x, w.y, w.z, 55]; })); }
+    }
+
+    // trees, people and cars (realistic views)
+    const trees = R.trees(model.el.filter(e => e.g === 'LSC' && e.p), phone); if (trees) { root.add(trees); trees.visible = false; }
+    const props = R.props(model.el, phone); root.add(props); props.visible = false;
+
+    const state = { date: td, area: '', group: '', showNs: true, sel: null, layer: 'all', mode: 'prog', real: false,
+      basis: 'split', bdate: td, hour: 15, cut: '', cutPos: 0.5, explode: 0, inside: false };
+    const allD = meshes.map(m => m.userData.d).filter(Boolean);
+    const range = { start: Math.min(tdn, ...allD.flatMap(d => [d.ps, d.as]).filter(v => v != null)) - 7, end: Math.max(tdn, ...allD.map(d => d.pf).filter(v => v != null)) + 10, today: tdn };
+    const iso = n => new Date(n * 864e5).toISOString().slice(0, 10);
+    const fPlan = (d, n) => d.ps == null || d.pf == null ? 0 : n < d.ps ? 0 : n >= d.pf ? 1 : Math.max(0.03, (n - d.ps) / Math.max(1, d.pf - d.ps));
+    const fAct = (d, n) => { if (d.as == null) return 0; const x = Math.min(n, tdn); if (x < d.as) return 0; if (d.af != null) return x >= d.af ? 1 : Math.max(0.03, (x - d.as) / Math.max(1, d.af - d.as));
+      const now = Math.max(0.06, Math.min(0.95, d.pct / 100)); return tdn <= d.as ? now : Math.max(0.03, now * Math.min(1, (x - d.as) / (tdn - d.as))); };
+    const mode = () => state.mode || (state.real ? 'real' : 'prog');
+    const baseShow = (e, md) => {   // which elements the realistic / build / inside views draw
+      const inA = !state.area || e.a === state.area, inG = !state.group || e.g === state.group, ly = LAYER(e.g), own = state.layer === 'all' || state.layer === ly;
+      let show = inA && inG && (own || (CONTEXT[state.layer] && CONTEXT[state.layer].has(e.g)));
+      if (state.inside) return show && ly !== 'mep';
+      if (md === 'build' || state.explode > 0 || state.cut) return show && (md === 'build' || state.explode > 0 || state.layer === 'mep' || ly !== 'mep');
+      if (show && !state.group && state.layer !== 'mep' && (ly === 'mep' || e.g === 'CLG' || e.g === 'WFN')) show = false;   // hidden inside
+      if (show && !state.group && state.layer !== 'str' && (e.z[1] < -0.25 || e.g === 'FDN' || e.g === 'PIL')) show = false;   // below ground
+      return show;
+    };
+    const place = (m, f, off) => { const e = m.userData.e; m.scale.y = f; m.position.y = e.z[0] * (1 - f) + off; };
+    const EXH = [-9, 0, 13, 26, 39];   // exploded view: foundations down; architecture, MEP and roofs lifted
+    const lift = m => state.explode > 0 && mode() !== 'prog' ? EXH[m.userData.tier + 1] * state.explode : 0;
+    let stats = { plan: 0, act: 0, n: 0 };
+    function applyBuild(basis) {
+      const n = dn(state.bdate); let np = 0, na = 0, nn = 0;
+      for (const m of meshes) {
+        const e = m.userData.e, d = m.userData.d, fp = d ? fPlan(d, n) : (n >= range.end - 10 ? 1 : 0), fa = d ? fAct(d, n) : 0;
+        if (d) { nn++; if (fp >= 1) np++; if (fa >= 1) na++; }
+        const show = m.userData.bs, f = basis === 'plan' ? fp : fa, behind = basis !== 'plan' && fa <= 0 && fp >= 1 && e.g !== 'GRD' && e.g !== 'PAV' && e.g !== 'LSC';
+        if (!show || (f <= 0 && !behind)) { m.visible = false; continue; }
+        m.visible = true; m.material = behind ? R.MAT.behind : state.sel === m ? M.sel : R.mat(e); place(m, behind ? 1 : f, 0);
+        if (m.userData.ln) m.userData.ln.visible = false;
+        if (m.userData.det) { m.userData.det.visible = !behind && f >= 1; m.userData.det.material = m.userData.det.userData.own || R.detMat(e); }
+      }
+      stats = { plan: np, act: na, n: nn };
+    }
+    const splitDir = () => W() >= H() * 1.05 ? 'h' : 'v';
+    function render() {
+      const w = W(), h = H(), md = mode();
+      if (md === 'build' && state.basis === 'split') {
+        const hz = splitDir() === 'h', f0 = camera.fov; renderer.setScissorTest(true);
+        if (hz) camera.fov = Math.min(84, 2 * Math.atan(Math.tan(f0 * Math.PI / 360) * 1.75) * 180 / Math.PI);   // side by side: each half still shows the whole building
+        for (let i = 0; i < 2; i++) { applyBuild(i ? 'actual' : 'plan');
+          const vx = hz ? i * w / 2 : 0, vy = hz ? 0 : (1 - i) * h / 2, vw = hz ? w / 2 : w, vh = hz ? h : h / 2;
+          renderer.setViewport(vx, vy, vw, vh); renderer.setScissor(vx, vy, vw, vh); camera.aspect = vw / vh; camera.updateProjectionMatrix(); renderer.render(scene, camera); }
+        renderer.setScissorTest(false); camera.fov = f0; camera.aspect = w / h; camera.updateProjectionMatrix();
+      } else { renderer.setViewport(0, 0, w, h); if (Math.abs(camera.aspect - w / h) > 1e-4) { camera.aspect = w / h; camera.updateProjectionMatrix(); } renderer.render(scene, camera); }
+      o.onFrame && o.onFrame(renderer.domElement);
+    }
+    let raf = 0; const draw = () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; render(); }); };
     controls.addEventListener('change', draw);
     const ro = new ResizeObserver(() => { renderer.setSize(W(), H()); camera.aspect = W() / H(); camera.updateProjectionMatrix(); draw(); });
     ro.observe(box);
 
-    const state = { date: td, area: '', group: '', showNs: true, sel: null, layer: 'all' };
+    // section cut
+    // (the buildings only: the ground, paving, trees and cars stay whole)
+    renderer.localClippingEnabled = true;
+    { const skip = new Set([R.MAT.grass, R.MAT.sand, R.MAT.pavV, R.MAT.pavP, R.MAT.kerb, R.MAT.fabric, R.MAT.steel]);
+      [...Object.values(R.MAT), ...Object.values(M), lineM, lineG, lineDet].forEach(x => { if (!skip.has(x)) x.clippingPlanes = [plane]; }); }
+    function applyCut() {
+      const b = B.all; if (!state.cut || !b) { plane.set(new T.Vector3(0, -1, 0), 1e6); return; }
+      const k = Math.max(0, Math.min(1, state.cutPos));
+      const pt = state.cut === 'x' ? [b.x0 - 1 + (b.x1 - b.x0 + 2) * k, b.cy, 0] : state.cut === 'y' ? [b.cx, b.y0 - 1 + (b.y1 - b.y0 + 2) * k, 0] : [b.cx, b.cy, -1 + (b.z1 + 2) * k];
+      const nrm = wd(state.cut === 'x' ? [-1, 0, 0] : state.cut === 'y' ? [0, -1, 0] : [0, 0, -1]);
+      plane.setFromNormalAndCoplanarPoint(nrm, wp(pt));
+    }
+
+    let late = 0, info = null;
     function paint() {
-      const cnt = {};
+      const cnt = {}, md = mode(); late = 0;
+      info = R.light({ mode: md, date: td, hour: state.hour, lat: o.lat ?? 24.45, lon: o.lon ?? 54.38, c, wdir, inside: state.inside, ghost: md === 'build', hideGround: state.explode > 0 || state.cut === 'z' && false, phone });
+      applyCut();
+      const ext = (!state.area || state.area === 'EXT') && !state.inside && state.explode === 0;
+      if (trees) trees.visible = md === 'real' && ext && (!state.group || state.group === 'LSC');
+      props.visible = md === 'real' && ext && !state.group && state.layer === 'all';
       for (const m of meshes) {
         const e = m.userData.e, s = elAt(e, A, state.date, td);
         m.userData.s = s;
         const inA = !state.area || e.a === state.area, inG = !state.group || e.g === state.group;
         const k = e.a + '|' + e.g; (cnt[k] = cnt[k] || { done: 0, prog: 0, late: 0, ns: 0, nl: 0, n: 0 })[s]++; cnt[k].n++;
+        if (md !== 'prog') {   // realistic / build: the building as designed, finish materials, shadows
+          const show = m.userData.bs = baseShow(e, md);
+          if (md === 'build') continue;
+          m.visible = show; m.material = state.sel === m ? M.sel : R.mat(e); place(m, 1, lift(m));
+          if (m.userData.ln) m.userData.ln.visible = false;
+          if (m.userData.det) { m.userData.det.visible = show; m.userData.det.material = m.userData.det.userData.own || R.detMat(e); }
+          continue;
+        }
+        place(m, 1, 0);
         const ly = LAYER(e.g), own = state.layer === 'all' || state.layer === ly;
         const inL = own || (CONTEXT[state.layer] && CONTEXT[state.layer].has(e.g));
         let mat = s === 'ns' && e.col ? NSC(e.col) : M[s];   // not started: faint finish colour (2.21.0)
@@ -110,35 +468,126 @@
         else if (s === 'ns' && !state.showNs) mat = M.off;
         else if (s === 'ns' && state.layer === 'all' && !state.group && (e.g === 'CLG' || e.g === 'WFN' || e.g === 'FLR' || ly === 'mep')) mat = M.off;   // keep the view readable
         else if (!own && s !== 'ns') mat = M.ns;   // other layers as faint context
+        if (mat === M.late) late++;
         if (state.sel === m) mat = M.sel;
         m.material = mat;
         m.visible = !(mat === M.off && (e.g === 'GRD' || e.g === 'PAV' || e.g === 'LSC'));
         if (m.userData.ln) { m.userData.ln.visible = mat !== M.off && !(mat === M.ns && e.z[1] < -0.3); m.userData.ln.material = mat === M.ns ? lineG : lineM; }
+        if (m.userData.det) { m.userData.det.visible = m.visible && mat !== M.off; m.userData.det.material = mat === M.ns || mat === nsc[e.col] ? lineDet : mat; }
       }
+      if (md === 'build') applyBuild(state.basis === 'split' ? 'actual' : state.basis);
+      pulse();
       draw();
       return cnt;
+    }
+    // late elements pulse gently in the progress view
+    let pulseT = 0;
+    function pulse() {
+      const on = mode() === 'prog' && late > 0 && !document.hidden;
+      if (on && !pulseT) pulseT = setInterval(() => { if (!renderer.domElement.isConnected) { clearInterval(pulseT); pulseT = 0; return; } M.late.emissiveIntensity = 0.28 * (0.5 + 0.5 * Math.sin(performance.now() / 380)); draw(); }, 90);
+      if (!on && pulseT) { clearInterval(pulseT); pulseT = 0; M.late.emissiveIntensity = 0; }
+    }
+
+    // camera moves: saved views, tour, inside
+    let anim = 0;
+    const stopAnim = () => { if (anim) cancelAnimationFrame(anim); anim = 0; };
+    function fly(p, tg, ms, done, fov) {   // p, tg in world coordinates
+      stopAnim(); const p0 = camera.position.clone(), t0 = controls.target.clone(), s = performance.now(), f0 = camera.fov, f1 = fov || (state.inside ? 68 : 40);
+      const step = now => { const k = Math.min(1, (now - s) / ms), e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+        camera.position.lerpVectors(p0, p, e); controls.target.lerpVectors(t0, tg, e); if (f0 !== f1) { camera.fov = f0 + (f1 - f0) * e; camera.updateProjectionMatrix(); } camera.lookAt(controls.target); render();
+        if (k < 1) anim = requestAnimationFrame(step); else { anim = 0; controls.update(); done && done(); } };
+      anim = requestAnimationFrame(step);
+    }
+    const VIEWS = (() => { const v = {}, m = B.msq, a = B.all, h = B.hall; if (!m) return v;
+      const H0 = Math.max(m.x1 - m.x0, m.y1 - m.y0);
+      v.aerial = { p: [a.cx + H0 * 0.75, m.y0 - H0 * 1.2, H0 * 0.9], t: [m.cx, m.cy - 2, 3] };                       // as the tender aerial render (from the car park side)
+      if (h) v.render = { p: [h.x0 - 15.3, h.y1 + 12.1, 1.7], t: [h.x0 + 7.7, h.y1 - 10.9, 6.5], fov: 52 };           // as the tender render of the glass corner
+      v.entrance = { p: [m.cx - 14, m.y0 - 26, 9], t: [m.cx, m.y0 + 13, 5], fov: 50 };                               // south entrance under the canopy
+      if (h) v.qibla = { p: [h.cx + 9, h.y1 + 27, 3], t: [h.cx + 2, h.y1 - 7, 6], fov: 50 };                         // north facade: mihrab block, glass, screen
+      if (B.min) v.minaret = { p: [B.min.cx - 15, B.min.cy - 13, 22], t: [B.min.cx, B.min.cy, 25.5] };
+      if (B.res) v.residence = { p: [B.res.x0 - 16, B.res.y0 - 12, 7], t: [B.res.cx, B.res.cy, 2.5] };
+      if (B.park) v.parking = { p: [B.park.cx + 24, B.park.cy + 20, 15], t: [B.park.cx, B.park.cy, 0] };
+      return v; })();
+    Object.assign(VIEWS, o.views || {});
+    function setInside(on) {
+      if (!!state.inside === !!on) return; state.inside = !!on; stopAnim();
+      if (on) { const h = B.hall, eye = 0.77 + 1.62, p = wp([h.x1 - (h.x1 - h.x0) * 0.18, h.cy, eye]), tg = wp([h.x1 - (h.x1 - h.x0) * 0.18 - 0.1, h.cy + 0.02, eye]);
+        camera.fov = 68; camera.near = 0.08; camera.updateProjectionMatrix(); controls.minDistance = 0.05; controls.maxDistance = 0.2; controls.maxPolarAngle = Math.PI * 0.92; controls.minPolarAngle = Math.PI * 0.12;
+        controls.rotateSpeed = -0.45; controls.enableZoom = false; controls.enablePan = false; camera.position.copy(p); controls.target.copy(tg); controls.update(); }
+      else { camera.fov = 40; camera.near = 0.5; camera.updateProjectionMatrix(); controls.minDistance = 5; controls.maxDistance = 600; controls.maxPolarAngle = Math.PI * 0.495; controls.minPolarAngle = 0;
+        controls.rotateSpeed = 1; controls.enableZoom = true; controls.enablePan = true; camera.position.copy(home.p); controls.target.copy(home.t); controls.update(); }
+    }
+    function walk(dist) {   // inside: step forward / back at eye height, stopped by the hall walls
+      if (!state.inside) return; const f = new T.Vector3().subVectors(controls.target, camera.position); f.y = 0; if (f.lengthSq() < 1e-9) return; f.normalize();
+      const p = camera.position.clone().addScaledVector(f, dist), tg = controls.target.clone().addScaledVector(f, dist), lim = B.hall, q = root.worldToLocal(p.clone());
+      if (lim && (q.x < lim.x0 + 0.9 || q.x > lim.x1 - 0.9 || -q.z < lim.y0 + 0.9 || -q.z > lim.y1 - 0.9)) return;
+      fly(p, tg, 450);
     }
 
     // tap an element → details
     const ray = new T.Raycaster(), v2 = new T.Vector2(); let down = null;
-    renderer.domElement.addEventListener('pointerdown', ev => { down = [ev.clientX, ev.clientY]; });
+    renderer.domElement.addEventListener('pointerdown', ev => { down = [ev.clientX, ev.clientY]; stopAnim(); });
     renderer.domElement.addEventListener('pointerup', ev => {
       if (!down || Math.hypot(ev.clientX - down[0], ev.clientY - down[1]) > 6) return;
+      const md = mode(); if (md === 'build' && state.basis === 'split') return;
       const r = renderer.domElement.getBoundingClientRect();
       v2.set((ev.clientX - r.left) / r.width * 2 - 1, -(ev.clientY - r.top) / r.height * 2 + 1);
       ray.setFromCamera(v2, camera);
-      const hit = ray.intersectObjects(meshes.filter(m => m.visible && m.material !== M.off), false)
+      const cut = h => !state.cut || !h.object.material.clippingPlanes || plane.distanceToPoint(h.point) >= 0;
+      if (state.inside) {   // tap the floor to walk there
+        const h = ray.intersectObjects(meshes.filter(m => m.visible), false).filter(cut)[0]; if (!h) return; const g = h.object.userData.e.g;
+        if (g === 'FLR' || g === 'GS') { const d = new T.Vector3().subVectors(controls.target, camera.position), p = new T.Vector3(h.point.x, camera.position.y, h.point.z); fly(p, p.clone().add(d), 700); }
+        return;
+      }
+      if (md !== 'prog') { const h = ray.intersectObjects(meshes.filter(m => m.visible && m.material !== R.MAT.behind), false).filter(cut)[0]; state.sel = h ? h.object : null; paint(); o.onPick && o.onPick(state.sel ? state.sel.userData.e : null, state.sel ? state.sel.userData.s : null); return; }
+      const hit = ray.intersectObjects(meshes.filter(m => m.visible && m.material !== M.off), false).filter(cut)
         .find(h => h.object.material !== M.ns || state.showNs);
-      const prefer = hit ? ray.intersectObjects(meshes.filter(m => m.visible && m.material !== M.off && m.material !== M.ns), false)[0] || hit : null;
+      const prefer = hit ? ray.intersectObjects(meshes.filter(m => m.visible && m.material !== M.off && m.material !== M.ns), false).filter(cut)[0] || hit : null;
       state.sel = prefer ? prefer.object : null; paint();
       o.onPick && o.onPick(state.sel ? state.sel.userData.e : null, state.sel ? state.sel.userData.s : null);
     });
 
+    // 3D file for AR (USDZ on iPhone / iPad) or other viewers (GLB): the outside of the buildings and the site, plain colours, 1:100 for AR
+    async function exportFile(kind) {
+      const keep = new Set(['CLD', 'DW', 'PAR', 'RF', 'TR', 'MIN', 'GS', 'COL', 'PAV', 'LSC', 'KRB', 'SHD']), sc = kind === 'usdz' ? 0.01 : 1, buf = new Map();
+      const ctr = wp([B.all.cx, B.all.cy, 0]), v = new T.Vector3(), nrm = new T.Vector3(), nm = new T.Matrix3();
+      const put = (geo, mw, mat) => { const g = geo.index ? geo.toNonIndexed() : geo, P = g.attributes.position, N = g.attributes.normal; if (!P || !N) return;
+        const key = mat.uuid; let b = buf.get(key); if (!b) buf.set(key, b = { mat, p: [], n: [] }); nm.getNormalMatrix(mw);
+        for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(mw).sub(ctr).multiplyScalar(sc); b.p.push(v.x, v.y, v.z); nrm.fromBufferAttribute(N, i).applyMatrix3(nm).normalize(); b.n.push(nrm.x, nrm.y, nrm.z); } };
+      const inst = (im, base) => { const m4 = new T.Matrix4(), w = new T.Matrix4(); for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, m4); w.multiplyMatrices(base, m4); put(im.geometry, w, im.material); } };
+      const rm = root.matrixWorld;
+      for (const m of meshes) { const e = m.userData.e; if (!keep.has(e.g) || e.z[1] < -0.25) continue; put(m.geometry, rm, R.mat(e));
+        const d = m.userData.det; if (d) { if (d.isInstancedMesh) inst(d, rm); else put(d.geometry, rm, d.userData.own || d.material); } }
+      if (trees && kind !== 'usdz') trees.children.forEach(im => inst(im, rm));
+      props.children.forEach(im => inst(im, rm));
+      const out = new T.Scene(); let tris = 0;
+      for (const b of buf.values()) { const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(b.p, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(b.n, 3)); tris += b.p.length / 9;
+        const s = b.mat, glass = s === R.MAT.glass;
+        out.add(new T.Mesh(g, new T.MeshStandardMaterial({ color: s.userData.flat ?? (s.color ? s.color.getHex() : 0xcccccc), metalness: glass ? 0.85 : Math.min(0.6, s.metalness || 0), roughness: glass ? 0.12 : s.roughness ?? 0.85 }))); }
+      out.updateMatrixWorld(true);
+      if (kind === 'usdz') { const X = await libX('USDZExporter.js'); const u8 = await new X.USDZExporter().parse(out, { quickLookCompatible: true }); return { blob: new Blob([u8], { type: 'model/vnd.usdz+zip' }), tris }; }
+      const X = await libX('GLTFExporter.js'); const ab = await new Promise((res, rej) => new X.GLTFExporter().parse(out, res, rej, { binary: true }));
+      return { blob: new Blob([ab], { type: 'model/gltf-binary' }), tris };
+    }
+
     return {
-      state, paint, A,
-      reset() { camera.position.copy(home.p); controls.target.copy(home.t); controls.update(); draw(); },
-      top() { camera.position.set(c.x, c.y + sz * 1.5, c.z + 0.01); controls.target.copy(c); controls.update(); draw(); },
-      dispose() { cancelAnimationFrame(raf); ro.disconnect(); controls.dispose(); meshes.forEach(m => { m.geometry.dispose(); m.userData.ln && m.userData.ln.geometry.dispose(); }); renderer.dispose(); renderer.domElement.remove(); }
+      state, paint, A, range, iso, dn, views: VIEWS, canvas: renderer.domElement, phone,
+      info: () => info, stats: () => stats, splitDir,
+      look(p, t) { setInside(false); camera.position.copy(wp(p)); controls.target.copy(wp(t)); controls.update(); draw(); },
+      view(k, ms) { const v = VIEWS[k]; if (!v) return; if (state.inside) { setInside(false); paint(); } fly(wp(v.p), wp(v.t), ms ?? 1400, null, v.fov); },
+      tour(keys, opt) { const list = keys.filter(k => VIEWS[k]); let i = 0; opt = opt || {}; if (state.inside) { setInside(false); paint(); }
+        const next = () => { if (i >= list.length) { opt.onDone && opt.onDone(); return; } const k = list[i++], v = VIEWS[k]; opt.onStep && opt.onStep(k);
+          fly(wp(v.p), wp(v.t), opt.ms || 3600, () => { const s = performance.now(), hold = now => { if (now - s < (opt.hold || 900)) { render(); anim = requestAnimationFrame(hold); } else { anim = 0; next(); } }; anim = requestAnimationFrame(hold); }, v.fov); };
+        next(); },
+      stop: stopAnim, moving: () => !!anim,
+      inside(on) { setInside(on); paint(); }, walk,
+      frame() { render(); },
+      buildTo(d) { state.bdate = d; if (!(state.basis === 'split')) applyBuild(state.basis); render(); },
+      exportFile,
+      reset() { if (state.inside) { setInside(false); paint(); } stopAnim(); camera.position.copy(home.p); controls.target.copy(home.t); controls.update(); draw(); },
+      top() { if (state.inside) { setInside(false); paint(); } stopAnim(); camera.position.set(c.x, c.y + sz * 1.5, c.z + 0.01); controls.target.copy(c); controls.update(); draw(); },
+      dispose() { cancelAnimationFrame(raf); stopAnim(); if (pulseT) clearInterval(pulseT); ro.disconnect(); controls.dispose();
+        meshes.forEach(m => { m.geometry.dispose(); m.userData.ln && m.userData.ln.geometry.dispose(); m.userData.det && m.userData.det.geometry.dispose(); }); R.dispose(); renderer.dispose(); renderer.domElement.remove(); }
     };
   }
 
