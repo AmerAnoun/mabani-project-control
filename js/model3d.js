@@ -51,9 +51,8 @@
     // with faint joints and a slight tone difference from panel to panel (ADM perspective: plain white planes, not coursed masonry)
     const stoneC = vein => cv(512, 256, (x, w, h) => { x.fillStyle = '#fff'; x.fillRect(0, 0, w, h);
       if (vein) for (let i = 0; i < 90; i++) { x.strokeStyle = `rgba(150,120,80,${0.05 + rand() * 0.09})`; x.lineWidth = 1 + rand() * 2.5; const y = rand() * h; x.beginPath(); x.moveTo(0, y); x.bezierCurveTo(w * .3, y + (rand() - .5) * 8, w * .6, y + (rand() - .5) * 8, w, y + (rand() - .5) * 6); x.stroke(); }
-      else for (let i = 0; i < 1400; i++) { x.fillStyle = `rgba(0,0,0,${rand() * 0.035})`; x.fillRect(rand() * w, rand() * h, 2, 2); }
-      if (!vein) { for (let i = 0; i < 26; i++) { x.fillStyle = `rgba(120,112,100,${0.012 + rand() * 0.02})`; x.beginPath(); x.ellipse(rand() * w, rand() * h, 30 + rand() * 90, 14 + rand() * 40, 0, 0, 6.3); x.fill(); }
-        x.strokeStyle = 'rgba(105,100,92,.20)'; x.lineWidth = 1.5; x.strokeRect(0, 0, w, h); return; }
+      else for (let i = 0; i < 1400; i++) { x.fillStyle = `rgba(0,0,0,${rand() * 0.02})`; x.fillRect(rand() * w, rand() * h, 2, 2); }
+      if (!vein) { x.strokeStyle = 'rgba(105,100,92,.20)'; x.lineWidth = 1.5; x.strokeRect(0, 0, w, h); return; }      // 2.28.4: no tone patches (they read as stains)
       x.strokeStyle = 'rgba(90,80,65,.32)'; x.lineWidth = 2;
       for (let r = 0; r <= 2; r++) { x.beginPath(); x.moveTo(0, r * h / 2); x.lineTo(w, r * h / 2); x.stroke(); }
       for (let r = 0; r < 2; r++) for (let k = 0; k <= 2; k++) { const xx = k * w / 2 + (r % 2) * w / 4; x.beginPath(); x.moveTo(xx, r * h / 2); x.lineTo(xx, (r + 1) * h / 2); x.stroke(); } });
@@ -380,7 +379,7 @@
         const U = f.slice(o + n * 3, o + n * 5); o += n * 5;
         if (m.k === 'ground' || m.k === 'lattice' || !pack.urls[m.img]) continue;
         const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(P, 3));
-        const tx = TL.load(pack.urls[m.img], () => draw()); tx.colorSpace = T.SRGBColorSpace; tx.anisotropy = 4; let mt;
+        const tx = TL.load(pack.urls[m.img], () => draw()); tx.colorSpace = T.SRGBColorSpace; tx.generateMipmaps = false; tx.minFilter = T.LinearFilter; let mt;      // 2.28.4: no mipmaps on a light map (small copies mix neighbouring surfaces: dark edges from a distance)
         if (pack.man.light) {   // light only: the picture holds sun + sky + bounced light; the surface keeps its own sharp tile texture, laid out in metres on each face
           const UV0 = new Float32Array(n * 2);
           for (let t = 0; t + 2 < n; t += 3) { const a = t * 3, ex = P[a + 3] - P[a], ey = P[a + 4] - P[a + 1], ez = P[a + 5] - P[a + 2], fx = P[a + 6] - P[a], fy = P[a + 7] - P[a + 1], fz = P[a + 8] - P[a + 2];
