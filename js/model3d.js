@@ -89,7 +89,7 @@
       const g = e.g, n = e.n || '';
       if (g === 'CLD') return isTrav(e) ? MAT.trav : MAT.white;
       if (g === 'MIN') return /crescent/i.test(n) ? MAT.gold : MAT.white;
-      if (g === 'DW') return /decorative/i.test(n) ? MAT.screen : /wooden|external door/i.test(n) ? MAT.wood : /handrail/i.test(n) ? MAT.rail : MAT.glass;
+      if (g === 'DW') return /decorative/i.test(n) ? MAT.screen : /wooden|external door/i.test(n) ? MAT.wood : /handrail/i.test(n) ? MAT.rail : /ladder/i.test(n) ? MAT.steel : MAT.glass;
       if (g === 'PAR') return e.z[1] > 11 ? MAT.trav : MAT.white;
       if (g === 'RF' || g === 'TR') return MAT.roof;
       if (g === 'BLK' || g === 'COL' || g === 'WFN' || g === 'CLG') return MAT.plaster;
@@ -103,7 +103,7 @@
     // mullions / frames: boxes along the long side of a glazing element (curtain wall 1.25 m x 1.60 m grid, windows / screens frame + one transom)
     const unit = new T.BoxGeometry(1, 1, 1);
     let detail = function (e) {
-      if (e.g !== 'DW' || !e.p || /decorative|wooden|external door|handrail/i.test(e.n || '')) return null;
+      if (e.g !== 'DW' || !e.p || /decorative|wooden|external door|handrail|ladder/i.test(e.n || '')) return null;
       const P = e.p; let best = null;
       for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!best || L > best.L) best = { a, b, L }; }
       if (!best || best.L < 0.4) return null;
@@ -151,10 +151,9 @@
       for (let i = 0; i < speck; i++) { x.fillStyle = `rgba(${rand() < .5 ? '255,255,255' : '0,0,0'},${0.04 + rand() * 0.08})`; x.fillRect(rand() * w, rand() * w, 1 + rand() * 2, 1 + rand() * 2); }
       x.strokeStyle = joint; x.lineWidth = px; x.strokeRect(0, 0, w, w); });
     // carpet: one prayer place 0.60 m wide in a row 1.20 m deep (rows across the qibla direction), a light band between rows and a small arch
-    const carpetC = cv(128, 256, (x, w, h) => { x.fillStyle = '#4d7c83'; x.fillRect(0, 0, w, h);
-      for (let i = 0; i < 2600; i++) { x.fillStyle = `rgba(${rand() < .5 ? '255,255,255' : '0,0,0'},${rand() * 0.05})`; x.fillRect(rand() * w, rand() * h, 1, 1); }
-      x.fillStyle = '#c9b98a'; x.fillRect(0, 0, w, 10); x.fillStyle = '#3d666c'; x.fillRect(0, 10, w, 4);
-      x.strokeStyle = 'rgba(214,198,150,.55)'; x.lineWidth = 3; x.beginPath(); x.moveTo(18, h - 16); x.lineTo(18, 96); x.quadraticCurveTo(18, 50, w / 2, 34); x.quadraticCurveTo(w - 18, 50, w - 18, 96); x.lineTo(w - 18, h - 16); x.stroke(); });
+    const carpetC = cv(128, 256, (x, w, h) => { x.fillStyle = '#3f93a6'; x.fillRect(0, 0, w, h);      // colours sampled from the interior perspectives of the tender drawings
+      for (let i = 0; i < 700; i++) { x.strokeStyle = `rgba(${rand() < .5 ? '255,255,255' : '0,40,60'},${0.03 + rand() * 0.07})`; x.lineWidth = 1; const y = rand() * h, x0 = rand() * w; x.beginPath(); x.moveTo(x0, y); x.lineTo(x0 + 10 + rand() * 40, y); x.stroke(); }
+      x.fillStyle = '#e4e1d6'; x.fillRect(0, 0, w, 50); x.fillStyle = 'rgba(40,90,100,.35)'; x.fillRect(0, 50, w, 2); });
     // square-kufic style meander (a geometric texture, not a text), tile 0.65 m
     const kuficC = (bg, fg) => cv(256, 256, (x, w) => { x.fillStyle = bg; x.fillRect(0, 0, w, w); x.strokeStyle = fg; x.lineWidth = 12; x.lineCap = 'square'; const u = w / 8;
       const L = (...p) => { x.beginPath(); x.moveTo(p[0] * u, p[1] * u); for (let i = 2; i < p.length; i += 2) x.lineTo(p[i] * u, p[i + 1] * u); x.stroke(); };
@@ -168,15 +167,16 @@
     MAT.kufic = S({ color: 0xffffff, map: tex(kuficC('#b8923d', '#f0d68a'), 1 / 0.65, 1 / 0.65), metalness: 0.7, roughness: 0.35, emissive: 0x2a1f06 });
     MAT.kufw = S({ color: 0xffffff, map: tex(kuficC('#e4dccb', '#cfc5ae'), 1 / 0.65, 1 / 0.65), roughness: 0.9 });
     MAT.cove = S({ color: 0xFFF1CF, emissive: 0xFFE2A6, emissiveIntensity: 1.6, roughness: 1 });
+    MAT.cryst = S({ color: 0xFFFFFF, emissive: 0xFFF0CC, emissiveIntensity: 0.9, roughness: 0.15, transparent: true, opacity: 0.42, side: T.DoubleSide, depthWrite: false });
     MAT.coping = S({ color: 0xCFC7B6, roughness: 0.8 }); MAT.rail = S({ color: 0xCFE3EA, metalness: 0.3, roughness: 0.08, transparent: true, opacity: 0.38 });   // clear glass handrails MAT.behind = new T.MeshLambertMaterial({ color: 0xB3412E, transparent: true, opacity: 0.3, depthWrite: false });
     MAT.pavV.userData.flat = 0x8f8b84; MAT.pavP.userData.flat = 0xd6c7a8;
     Object.values(MAT).forEach(m => { if (m !== MAT.glass) m.side = T.DoubleSide; });   // so a section cut does not look hollow
     const mat0 = mat;
     mat = function (e) {
       if (e.g === 'FLR') return /carpet/i.test(e.n) ? MAT.carpet : /travertine/i.test(e.n) ? MAT.trav : /granite/i.test(e.n) ? MAT.granite : /wet|tiling/i.test(e.n) ? MAT.tile : /porcelain/i.test(e.n) ? MAT.porc : /terrazzo/i.test(e.n) ? MAT.terr : MAT.floor;
-      if (e.g === 'CLG') return /hidden light/i.test(e.n) ? MAT.cove : MAT.clg;
+      if (e.g === 'CLG') return /crystal/i.test(e.n) ? MAT.cryst : /hidden light/i.test(e.n) ? MAT.cove : /gold/i.test(e.n) ? MAT.gold : /travertine/i.test(e.n) ? MAT.trav : MAT.clg;
       if (e.g === 'GS' && /^Entrance/.test(e.n || '')) return MAT.granite;
-      if (e.g === 'WFN') return /gold/i.test(e.n) ? MAT.kufic : /kufic|wallpaper/i.test(e.n) ? MAT.kufw : /travertine/i.test(e.n) ? MAT.trav : /stucco|inner frame/i.test(e.n) ? MAT.stucco : mat0(e);
+      if (e.g === 'WFN') return /gold/i.test(e.n) ? MAT.kufic : /kufic|wallpaper/i.test(e.n) ? MAT.kufw : /travertine/i.test(e.n) ? MAT.trav : /porcelain/i.test(e.n) ? MAT.tile : /stucco|inner frame|quran/i.test(e.n) ? MAT.stucco : mat0(e);
       return mat0(e);
     };
     const frameOf = e => {   // long side, thickness and extents of a wall-like element
@@ -191,7 +191,7 @@
     };
     // glazing drawn as a thin pane in the middle of the wall, so the frames and the wall give it a reveal
     function pane(e) {
-      if (e.g !== 'DW' || e.pp || e.hl && e.hl.length || /decorative|wooden|external door|handrail/i.test(e.n || '')) return null;
+      if (e.g !== 'DW' || e.pp || e.hl && e.hl.length || /decorative|wooden|external door|handrail|ladder/i.test(e.n || '')) return null;
       const f = frameOf(e); if (!f || !f.rect || f.th < 0.12) return null;
       const h = Math.max(0.02, e.z[1] - e.z[0]), g = new T.BoxGeometry(f.L, h, 0.05), tm = (f.t0 + f.t1) / 2, sm = (f.s0 + f.s1) / 2;
       g.rotateY(Math.atan2(f.dy, f.dx)); g.translate(f.a[0] + f.dx * sm + f.nx * tm, e.z[0] + h / 2, -(f.a[1] + f.dy * sm + f.ny * tm));
@@ -394,6 +394,7 @@
       if (B.res && !phone) L.push([B.res.x0 - 2, B.res.cy, 1.5], [B.res.cx, B.res.y1 + 2, 1.5]);
       if (B.park && !phone) L.push([B.park.cx, B.park.cy, 6]);
       R.setLamps(L.map(q => { const w = wp(q); return [w.x, w.y, w.z, q[2] > 5 ? 240 : 60, q[2] > 5 ? 30 : 15]; }));
+      for (const e of model.el) if (e.g === 'FLR' && /carpet/i.test(e.n || '') && /female/i.test(e.room || '') && e.p) { let sx = 0, sy = 0; for (const q of e.p) { sx += q[0]; sy += q[1]; } const w = wp([sx / e.p.length, sy / e.p.length, 4.6]); R.setHall([[w.x, w.y, w.z, 38]]); }
       if (B.hall) { const h = B.hall; R.setHall([[h.cx, h.cy, 6.5], [h.x0 + (h.x1 - h.x0) * 0.22, h.cy, 6.5], [h.x0 + (h.x1 - h.x0) * 0.78, h.cy, 6.5]].map(q => { const w = wp(q); return [w.x, w.y, w.z, 55]; })); }
     }
 
@@ -562,7 +563,8 @@
     const EYE = 1.62;
     function stepTo(wx, wz, keepDir) {   // walk towards a point given in world x / z
       const a = root.worldToLocal(camera.position.clone()), b = root.worldToLocal(new T.Vector3(wx, camera.position.y, wz)), feet = a.y - EYE;
-      const L = Math.hypot(b.x - a.x, b.z - a.z); if (L < 0.05) return; let t = hitT(a.x, -a.z, b.x, -b.z, feet);
+      const L = Math.hypot(b.x - a.x, b.z - a.z); if (L < 0.05) return; const ox = -(b.z - a.z) / L * 0.35, oz = (b.x - a.x) / L * 0.35;
+      let t = Math.min(hitT(a.x, -a.z, b.x, -b.z, feet), hitT(a.x + ox, -(a.z + oz), b.x + ox, -(b.z + oz), feet), hitT(a.x - ox, -(a.z - oz), b.x - ox, -(b.z - oz), feet));
       if (t < 1) t = Math.max(0, t - 0.4 / L); if (t <= 0.02) return;
       const nx = a.x + (b.x - a.x) * t, nz = a.z + (b.z - a.z) * t, f = floorAt(nx, -nz, feet); if (f === null) return;
       const p = root.localToWorld(new T.Vector3(nx, f + EYE, nz)), d = keepDir || new T.Vector3().subVectors(controls.target, camera.position);
