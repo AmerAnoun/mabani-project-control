@@ -3395,7 +3395,32 @@ Document Controller – MABANI`;
     const byId = {}; D.rows.forEach(r => byId[r.id] = r);
     fileSheet({ title: d.record_only ? t('Record only') : byId[d.procurement_item_id]?.material || t('Delivery note'), sub: `${fmt(d.received_date).replace(/[⁦⁩]/g, '')} · DN ${d.dn_number || '–'}${d.supplier ? ' · ' + d.supplier : ''}`,
       bucket: 'delivery-notes', path: d.file_path, by: d.entered_by, shared: true, what: t('this delivery note'), note: d.procurement_item_id ? t('The item keeps its first delivery date from the remaining delivery notes.') : '',
+      extra: canProcFiles() ? { label: t('Edit details and quantity'), run: () => dnEdit(d, D) } : null,
       replace: async files => api.replaceDnFile(d, await docFromFiles(files)), remove: () => api.delDn(d), after: () => quiet(renderProcurement) });
+  }
+  // correct a saved delivery note (number, dates, supplier, item, quantity, LPO reference) – the procurement team, like "Edit LPO"
+  function dnEdit(d, D) {
+    const rows = D.rows.slice().sort((a, b) => ((b.id === d.procurement_item_id) - (a.id === d.procurement_item_id)) || a.sn - b.sn);
+    sheet(`<h2 style="margin:0 0 4px">${t('Edit delivery note')}</h2><div class="small muted">${t('Correct the details, the item and the quantity. The file stays the same.')}</div>
+      <div class="two" style="margin-top:10px"><div class="field"><label>${t('DN number')}</label><input class="input" id="xno" dir="ltr" value="${esc(d.dn_number || '')}"></div><div class="field"><label>${t('DN date (printed)')}</label><input class="input" type="date" id="xpd" max="${today()}" value="${esc(d.printed_date || '')}"></div></div>
+      <div class="field"><label>${t('Received on site')}</label><input class="input" type="date" id="xdt" max="${today()}" value="${esc(d.received_date || '')}"></div>
+      <div class="field"><label>${t('Supplier')}</label><input class="input" id="xsu" value="${esc(d.supplier || '')}" list="xsul"><datalist id="xsul">${[...new Set(D.lpos.map(l => l.supplier).filter(Boolean))].map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>
+      <div class="field"><label>${t('Procurement item')}</label><select class="input" id="xit"><option value="">${t('Choose the item delivered')}</option>${rows.map(r => `<option value="${r.id}" ${r.id === d.procurement_item_id ? 'selected' : ''}>${esc(r.material)}</option>`).join('')}</select></div>
+      <div class="two">${unitList()}<div class="field"><label>${t('Quantity delivered')}</label><input class="input" id="xqty" inputmode="decimal" dir="ltr" placeholder="${t('optional')}" value="${esc(d.qty ?? '')}"></div><div class="field"><label>${t('Unit')}</label><input class="input" id="xunit" list="unitl" placeholder="m³, ton, nos…" value="${esc(d.unit || '')}"></div></div>
+      <div class="field"><label>${t('Order / LPO reference')}</label><input class="input" id="xor" dir="ltr" list="xorl" value="${esc(d.order_ref || '')}"><datalist id="xorl">${D.lpos.filter(l => l.po_number).map(l => `<option value="${esc(l.po_number)}">`).join('')}</datalist></div>
+      <button class="btn block" id="xgo">${t('Save changes')}</button>`, (el, close) => { el.guard = true;
+      $('#xgo', el).onclick = async () => {
+        const item = +$('#xit', el).value || null, dt = $('#xdt', el).value, raw = $('#xqty', el).value.trim(), q = numF(raw);
+        if (!dt || dt > today()) return toast(t('Enter the date received – not in the future.'), true);
+        if (!item) return toast(t('Choose the item delivered'), true);
+        if (raw && q == null) return toast(t('Enter the quantity as a number.'), true);
+        const b = $('#xgo', el); b.disabled = true; b.textContent = t('Saving…');
+        try {
+          await api.updateDn(d.id, { dn_number: $('#xno', el).value.trim() || null, printed_date: $('#xpd', el).value || null, received_date: dt, supplier: $('#xsu', el).value.trim() || null,
+            procurement_item_id: item, record_only: false, qty: q, unit: q == null ? null : $('#xunit', el).value.trim() || null, order_ref: $('#xor', el).value.trim() || null });
+          toast(t('Delivery note updated')); close(); S.memo.proc = null; quiet(renderProcurement); }
+        catch (err) { toast(err.message, true); b.disabled = false; b.textContent = t('Save changes'); } };
+    });
   }
   const squashRef = x => String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   function dnForm(D, pre = {}) {
