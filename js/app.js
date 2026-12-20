@@ -703,7 +703,7 @@
       consEmailSheet({ title: hm ? 'Email – High Management report' : 'Email – Detailed report and dashboard', sub: `${esc(label)} · ${t('Data date')} ${fmt(pick.data_date)}`,
         to: ML.to, cc: ML.cc, remember: hm ? 'weekly_hm' : 'weekly_det',
         note: hm ? 'Add the logs PDF to the email in Outlook before you send it.' : '',
-        subject: `RE: ${short.toUpperCase()} - ${hm ? '' : 'Detailed '}Site Weekly Report-${no}`,      // wording given by Amer 20-Dec (as Roma's emails of report 09)
+        subject: `${short.toUpperCase()} - ${hm ? '' : 'Detailed '}Site Weekly Report-${no}`,      // wording given by Amer 20-Dec (as Roma's emails of report 09; no "RE:")
         body: () => `Dear ${hm ? 'Sir/Ma’am' : 'Sir'},\n\nGood Day!\n\nPlease find attached the ${hm ? '' : 'Detailed '}Site Weekly Report-${no} dated ${issued}.\n\n`,
         files: async () => hm ? [await get(pick.pptx_hm_path, pick.pptx_hm_path.split('/').pop(), PP)]
           : [pick.pptx_det_path ? await get(pick.pptx_det_path, pick.pptx_det_path.split('/').pop(), PP) : null, pick.pdf_path ? await get(pick.pdf_path, issuedName(pick, 'pdf'), 'application/pdf') : null].filter(Boolean),
