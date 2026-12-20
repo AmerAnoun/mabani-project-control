@@ -727,6 +727,7 @@
   // ------------------------------------------------------------ KEY ISSUES (site raises, planner approves at issue)
   async function renderIssues() {
     const pid = S.project.id, rv = can('review'), site = can('site_progress') && !isAdmin();
+    IS.stale = true;      // Issue the report re-reads the key issues on its next visit
     shell('Key issues', `<div class="empty">${t('Loading…')}</div>`, { back: true });
     const list = await api.issues(pid);
     const mine = x => x.entered_by === S.me.id;
@@ -918,7 +919,7 @@
         if (!setupRow?.data?.baseline?.length) throw new Error(t('The plan set-up is missing. Publish the dashboard workbook once (Programme (P6) page).'));
         if (!exp) throw new Error(t('Load the P6 update export in Programme (P6) first.'));
         const text = new TextDecoder('latin1').decode(exp.bytes), prog = window.DashCalc.progressFromXER(window.XER, text);
-        Object.assign(IS, { pid, setup: setupRow.data, exp, text, prog, reps, fin, issues, photos: photos.filter(p => purposeOf(p) === 'progress'), dd: prog.dataDate, type: 'Weekly', pick: null, extra: null, look: null, sel: null, caps: null, built: null });
+        Object.assign(IS, { pid, setup: setupRow.data, exp, text, prog, reps, fin, issues, photos: photos.filter(p => purposeOf(p) === 'progress'), dd: prog.dataDate, type: 'Weekly', pick: null, extra: null, look: null, sel: null, seen: null, issT: Date.now(), stale: false, caps: null, built: null });
       } catch (err) { shell('Issue the report', `<div class="card">${esc(err.message)}</div>`, { back: true }); IS.pid = null; return; }
     }
     const weekly = IS.type === 'Weekly', dd = IS.dd;
@@ -932,8 +933,13 @@
     const mp = await weekManpower(dd);
     const calc = window.DashCalc.calc(IS.setup, IS.prog, { dataDate: dd, reportType: IS.type, prevActual: prevSnap ? prevSnap.data.actual : null, manpowerActual: mp ? mp.avg : null });
     // issues: approved ones ticked; proposed ones unticked until the planner ticks them (= approves)
+    // 2.26.3: the page keeps its state between visits, but the key issues are re-read after a visit to the Key issues page (and every minute):
+    // issues added there after this page was first opened were missing from the issued dashboard (week 10, 20-Dec).
+    if (IS.stale || Date.now() - (IS.issT || 0) > 60000) { try { IS.issues = await api.issues(pid); } catch (e) { console.warn(e); } IS.stale = false; IS.issT = Date.now(); }
     const open = IS.issues.filter(x => x.status !== 'closed');
-    if (!IS.sel) { IS.sel = {}; open.forEach(x => IS.sel[x.id] = x.status === 'active'); }
+    if (!IS.sel) { IS.sel = {}; IS.seen = {}; }
+    if (!IS.seen) IS.seen = {};
+    open.forEach(x => { if (!(x.id in IS.sel) || (IS.seen[x.id] !== undefined && IS.seen[x.id] !== x.status && x.status === 'active')) IS.sel[x.id] = x.status === 'active'; IS.seen[x.id] = x.status; });
     if (!IS.look) IS.look = autoLookahead(IS.prog, dd, weekly).join('\n');
     // photos: one per frame from this period's PROGRESS photos only (not safety / QA-QC / closeout) (area match first, then the latest not used)
     const frames = (S.project.info?.photo_frames || []).slice(0, 6);
