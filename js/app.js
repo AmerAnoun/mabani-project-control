@@ -3679,7 +3679,7 @@ Document Controller – MABANI`;
         <div class="m3-leg">${leg.map(([k, l, c]) => `<span><i style="background:${c}"></i>${t(l)}</span>`).join('')}</div>
         <div class="m3-split" id="m3sp" hidden><span>${t('Planned')}</span><span>${t('Actual')}</span></div>
         <div class="m3-cap" id="m3cap" hidden></div>
-        <div class="m3-walk" id="m3walk" hidden><button class="m3-b" data-wk="2.2" aria-label="${t('Walk forward')}">▲</button><button class="m3-b" data-wk="-2.2" aria-label="${t('Walk back')}">▼</button></div>
+        <div class="m3-walk" id="m3walk" hidden><button class="m3-b" data-wk="2.2" style="grid-area:1/2" aria-label="${t('Walk forward')}">▲</button><button class="m3-b" data-tn="30" style="grid-area:2/1" aria-label="${t('Turn left')}">◀</button><button class="m3-b" data-wk="-2.2" style="grid-area:2/2" aria-label="${t('Walk back')}">▼</button><button class="m3-b" data-tn="-30" style="grid-area:2/3" aria-label="${t('Turn right')}">▶</button></div>
         <img class="m3-ren" id="m3ren" alt="" hidden></div>
       <div class="chips" style="margin:10px 0 0">${chip('data-mv', 'prog', 'Progress view', MS.mode === 'prog')}${chip('data-mv', 'real', 'Realistic view', MS.mode === 'real')}${chip('data-mv', 'build', 'Build sequence', MS.mode === 'build')}</div>
       <p class="small muted" id="m3rn" style="margin:4px 2px 0"></p>
@@ -3818,6 +3818,7 @@ Document Controller – MABANI`;
     $('#m3cp').oninput = e => { MS.cutPos = +e.target.value; if (!MS.cut) { MS.cut = 'x'; $$('[data-ct]').forEach(x => x.classList.toggle('on', x.dataset.ct === 'x')); } apply(); };
     $('#m3ex').oninput = e => { MS.explode = +e.target.value; if (MS.inside) { MS.inside = false; V.inside(false); } apply(); };
     $$('[data-wk]').forEach(b => b.onclick = () => V && V.walk(+b.dataset.wk));
+    $$('[data-tn]').forEach(b => b.onclick = () => V && V.turn && V.turn(+b.dataset.tn));
     $('#m3tour').onclick = () => { if (V.moving()) { V.stop(); $('#m3tour').textContent = '▶ ' + t('Tour'); recStop(); return; } tour(); };
     $('#m3rec').onclick = () => { if (REC.on) { V.stop(); stopBuild(); recStop(); $('#m3tour').textContent = '▶ ' + t('Tour'); return; } if (!recStart()) return;
       if (MS.mode === 'build') { MS.bd = null; playBuild(recStop); } else tour(recStop); };

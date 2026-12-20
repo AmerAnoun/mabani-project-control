@@ -645,7 +645,7 @@
         next(); },
       stop: stopAnim, moving: () => !!anim,
       inside(on) { setInside(on); paint(); }, walk,
-      turn(deg) { if (!state.inside) return; const d = new T.Vector3().subVectors(controls.target, camera.position).applyAxisAngle(new T.Vector3(0, 1, 0), deg * Math.PI / 180); controls.target.copy(camera.position).add(d); controls.update(); paint(); },
+      turn(deg) { if (!state.inside) return; stopAnim(); const d = new T.Vector3().subVectors(controls.target, camera.position).applyAxisAngle(new T.Vector3(0, 1, 0), deg * Math.PI / 180); controls.target.copy(camera.position).add(d); controls.update(); paint(); },
       pos() { const q = root.worldToLocal(camera.position.clone()); return [+q.x.toFixed(2), +(-q.z).toFixed(2), +q.y.toFixed(2)]; },
       frame() { render(); },
       buildTo(d) { state.bdate = d; if (!(state.basis === 'split')) applyBuild(state.basis); render(); },
