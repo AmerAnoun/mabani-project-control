@@ -100,6 +100,9 @@ class USDZExporter {
 
 		}
 
+		// MABANI PMCS: image anchoring – the reference image (a printed drawing) travels inside the package
+		if ( options.ar.image ) files[ options.ar.image.name ] = options.ar.image.data;
+
 		// 64 byte alignment
 		// https://github.com/101arrowz/fflate/issues/39#issuecomment-777263109
 
@@ -206,7 +209,13 @@ function buildSceneStart( options ) {
 		)
 		{
 		token preliminary:anchoring:type = "${options.ar.anchoring.type}"
-		token preliminary:planeAnchoring:alignment = "${options.ar.planeAnchoring.alignment}"
+${ options.ar.image ? `		rel preliminary:imageAnchoring:referenceImage = </Root/Scenes/Scene/AnchoringReferenceImage>
+
+		def Preliminary_ReferenceImage "AnchoringReferenceImage"
+		{
+			uniform asset image = @${ options.ar.image.name }@
+			uniform double physicalWidth = ${ options.ar.image.widthCm }
+		}` : `		token preliminary:planeAnchoring:alignment = "${options.ar.planeAnchoring.alignment}"` }
 
 `;
 
