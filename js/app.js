@@ -1665,6 +1665,10 @@
   const dsrNo = (list, day, C) => { const same = list.find(r => r.day === day); if (same) return same.report_no; let n = 0;
     for (let d = dsrStart(); d <= day; d = addDays(d, 1)) if (calWd(C, d)) n++; return `${S.project.code}-DSR-${String(Math.max(1, n)).padStart(3, '0')}`; };
   // 2.16.1 (Amer 17-Dec): the report is dated the next working day and covers the data (cut-off) date before it
+  // 2.24.0 (Amer 20-Dec): signatures kept with the project (projects.info.signs – private data, never in the code) and placed by the app.
+  //   use 'dsr' = contractor signature of the daily report (that person issues without signing);
+  //   'hse_prepared' / 'hse_approved' = the Approvals table of the weekly HSE report, only while the name in that row is still that person (match)
+  const preSign = (use, name) => Object.values(S.project?.info?.signs || {}).find(x => x && x.sig && (x.use || []).includes(use) && (name == null || !x.match || String(name).toLowerCase().includes(x.match))) || null;
   const dsrFile = r => `${r.report_no} - Data ${DashFmt(r.day)}${r.status === 'signed' && r.consultant?.scan_path ? ' (signed)' : ''}.pdf`;
   const stepWd = (C, d, k) => { let x = d; for (let i = 0; i < 30; i++) { x = new Date(Date.parse(x + 'T00:00:00Z') + k * 864e5).toISOString().slice(0, 10); if (calWd(C, x)) return x; } return x; };
   const nextWd = (C, d) => stepWd(C, d, 1), prevWd = (C, d) => stepWd(C, d, -1);
@@ -1914,7 +1918,8 @@ Kindly sign and return the signed copies at your earliest convenience.
     if ($('#dsi')) $('#dsi').onclick = async () => {
       // 2.16.2 (Amer 17-Dec): an admin correcting a report issued by someone else can keep that person as signatory
       // 2.16.6: also for a new report – the latest report signed by someone else gives the signatory (Amer issuing back-dated reports for Tareef)
-      const base = isAdmin() ? (issued?.contractor?.sig && issued.contractor.by && issued.contractor.by !== S.me.id ? issued.contractor : list.filter(r => r.contractor?.sig && r.contractor.by && r.contractor.by !== S.me.id).sort((a, c) => String(c.issued_at || c.day).localeCompare(String(a.issued_at || a.day)))[0]?.contractor) : null;
+      const pre = preSign('dsr');   // 2.24.0: the signatory's signature is kept with the project – no signing step
+      const base = isAdmin() ? (pre && pre.uid && pre.uid !== S.me.id ? { name: pre.name, sig: pre.sig, by: pre.uid, title: 'Project Manager / Site Engineer' } : issued?.contractor?.sig && issued.contractor.by && issued.contractor.by !== S.me.id ? issued.contractor : list.filter(r => r.contractor?.sig && r.contractor.by && r.contractor.by !== S.me.id).sort((a, c) => String(c.issued_at || c.day).localeCompare(String(a.issued_at || a.day)))[0]?.contractor) : null;
       if (base && confirm(t('Keep {n} as the contractor signatory (his signature and name)? Cancel to sign yourself.', { n: base.name || '' }))) {
         const btn = $('#dsi'); btn.disabled = true; $('#dsst').textContent = t('Making the PDF…');
         try { const content = { ...dsrContent(M, no), prepared: base.name || issued?.content?.prepared };
@@ -1926,7 +1931,7 @@ Kindly sign and return the signed copies at your earliest convenience.
         return;
       }
       const prevSig = (() => { try { return JSON.parse(localStorage.getItem('pmcs-sig:' + S.me.id) || 'null'); } catch { return null; } })();
-      let sig = prevSig && confirm(t('Use your saved signature ({n})? Cancel to sign again.', { n: prevSig.name })) ? { ...prevSig, at: new Date().toISOString() } : null;
+      let sig = pre && pre.uid === S.me.id ? { name: pre.name, sig: pre.sig, at: new Date().toISOString() } : prevSig && confirm(t('Use your saved signature ({n})? Cancel to sign again.', { n: prevSig.name })) ? { ...prevSig, at: new Date().toISOString() } : null;
       if (!sig) { sig = await signPad(t('Contractor signature'), meName(), t('Signed for Rapid Building General Contracting (Mabani).')); if (!sig) return;
         try { localStorage.setItem('pmcs-sig:' + S.me.id, JSON.stringify({ name: sig.name, sig: sig.sig })); } catch (e) {} }
       const btn = $('#dsi'); btn.disabled = true; $('#dsst').textContent = t('Making the PDF…');
@@ -2051,7 +2056,8 @@ Kindly sign and return the signed copies at your earliest convenience.
       sec('6. Safety signs & safety equipment on site', tbl(['Item', 'Available', 'Condition', 'Remarks'], m.signs.map(x => `<tr>${td(x.item)}${td(x.avail)}${td(x.cond)}${td(x.remarks)}</tr>`), ['40%', '11%', '13%', '36%'], 'sm')),
       sec('7. Main site activities & key risks this week', tbl(['Activity', 'Location', 'Key Hazards', 'Control Measures'], m.risks.map(x => `<tr>${td(x.act)}${td(x.loc)}${td(x.haz)}${td(x.ctrl)}</tr>`), ['22%', '14%', '30%', '34%'], 'sm')),
       sec('8. HSE plan for next week', `<ol class="pl">${m.plan.map(x => `<li>${e(x.replace(/^\s*\d+[.)]\s*/, ''))}</li>`).join('')}</ol>`),
-      sec('9. Approvals', tbl(['Role', 'Name', 'Signature', 'Date'], m.approvals.map(x => `<tr class="sg">${td(x.role)}${td(x.name)}<td></td>${td(x.date)}</tr>`), ['30%', '28%', '24%', '18%'])),
+      sec('9. Approvals', tbl(['Role', 'Name', 'Signature', 'Date'], m.approvals.map(x => { const ps = /prepared/i.test(x.role || '') ? preSign('hse_prepared', x.name) : /approved|reviewed/i.test(x.role || '') ? preSign('hse_approved', x.name) : null;
+        return `<tr class="sg">${td(x.role)}${td(x.name)}<td>${ps ? `<img src="${ps.sig}" alt="Signature" style="height:30px;max-width:100%;display:block;margin:0 auto">` : ''}</td>${td(x.date)}</tr>`; }), ['30%', '28%', '24%', '18%'])),
       { page: true }, sec('Incident / accident log', tbl(m.heads.incidents, m.incidents.map(rw => `<tr>${rw.map(v => td(v)).join('')}</tr>`), null, 'xs')),
       sec('Safety observations – unsafe acts & conditions', m.observations.length ? tbl(m.heads.observations, m.observations.map(rw => `<tr>${rw.map(v => td(v)).join('')}</tr>`), null, 'xs') : '<p>No observations recorded.</p>'),
       sec('Inspections, toolbox talks & training', m.activities.length ? tbl(m.heads.activities, m.activities.map(rw => `<tr>${rw.map(v => td(v)).join('')}</tr>`), null, 'xs') : '<p>None recorded.</p>'),
@@ -3811,7 +3817,7 @@ Document Controller – MABANI`;
     $$('[data-ps]').forEach(b => b.onclick = () => { MS.paper = b.dataset.ps; $$('[data-ps]').forEach(x => x.classList.toggle('on', x === b)); });
     if ($('#m3snap')) $('#m3snap').onclick = async ev => { const b = ev.currentTarget, ps = MS.paper || 'A3'; arBusy(b, true);
       try { const img = await api.model3dSheet(S.project.id); if (!img) throw new Error(t('The site layout sheet is not uploaded yet.'));
-        const r = await V.exportFile('usdz', { snap: { m: model.sheet.m, w: PAPER[ps] / 100, img } }), a = document.createElement('a'), ios = a.relList && a.relList.supports && a.relList.supports('ar');
+        const r = await V.exportFile('usdz', { snap: { m: model.sheet.m, w: PAPER[ps] / 100 * (model.sheet.wf || 1), img } })   // wf = the marker's share of the sheet's long side, a = document.createElement('a'), ios = a.relList && a.relList.supports && a.relList.supports('ar');
         if (ios) { a.rel = 'ar'; a.href = URL.createObjectURL(r.blob); a.appendChild(document.createElement('img')); document.body.appendChild(a); a.click(); a.remove(); }
         else { save(r.blob, `${S.project.code} - 3D model on the site layout (${ps}).usdz`); toast(t('Saved. Open the file on an iPhone or iPad to see it in AR.')); } }
       catch (e) { toast(e && e.message && /sheet/i.test(e.message) ? e.message : t('The 3D file could not be made on this device.'), true); } arBusy(b, false); };

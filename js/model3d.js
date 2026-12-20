@@ -549,7 +549,7 @@
 
     // 3D file for AR (USDZ on iPhone / iPad) or other viewers (GLB): the outside of the buildings and the site, flat finish colours, light trees, 1:100 for AR
     // opt.snap = { m: [a, b, tx, c, d, ty], w, img }: the model is locked onto a printed drawing used as an image marker.
-    //   m maps model metres to the sheet, in sheet widths from the sheet centre (u to the right, v down); w = printed sheet width in metres;
+    //   m maps model metres to the marker image, in image widths from its centre (u to the right, v down); w = printed width of the marker image in metres;
     //   img = the sheet as JPEG bytes. The paving and planting are left out: the drawing shows them.
     async function exportFile(kind, opt) {
       const snap = opt && opt.snap;
@@ -564,8 +564,10 @@
         [R.MAT.grass, 0x6F9B49], [R.MAT.sand, 0xE5D5AD], [R.MAT.pavP, 0xC9B79C], [R.MAT.pavV, 0x7E7A74], [R.MAT.kerb, 0xB5B2AB], [R.MAT.floor, 0xDDD3BF]]);
       if (trees) [0x6E573F, 0x4B7632, 0x5C8A38].forEach((c, k) => trees.children[k] && PAL.set(trees.children[k].material, c));
       let rm = root.matrixWorld;
-      if (snap) { const [a, b, tx, c, d, ty] = snap.m, w = snap.w, k = Math.hypot(a, b);   // root-local (X = east, Y = up, Z = −north) → marker frame (X right, Y out of the sheet, Z down the sheet)
-        rm = new T.Matrix4().set(w * a, 0, -w * b, w * tx, 0, w * k, 0, 0, w * c, 0, -w * d, w * ty, 0, 0, 0, 1); }
+      if (snap) { const [a, b, tx, c, d, ty] = snap.m, w = snap.w, k = Math.hypot(a, b);
+        // root-local (X = east, Y = up, Z = −north) → marker frame as AR Quick Look uses it: X to the right of the image, Y up the image, Z out of the image
+        // (found on Amer's iPhone 20-Dec: with Y as the normal the model lay on its side)
+        rm = new T.Matrix4().set(w * a, 0, -w * b, w * tx, -w * c, 0, w * d, -w * ty, 0, w * k, 0, 0, 0, 0, 0, 1); }
       for (const m of meshes) { const e = m.userData.e; if (!keep.has(e.g) || e.z[1] < -0.25) continue; put(m.geometry, rm, R.mat(e));
         const d = m.userData.det; if (d) { if (d.isInstancedMesh) inst(d, rm); else put(d.geometry, rm, d.userData.own || d.material); } }
       // trees: low-polygon copies of the viewer's trees (30 triangles each), so the file stays light enough to build on a phone.
