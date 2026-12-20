@@ -392,7 +392,7 @@
     else T('doc', '#/authorities', I.doc, 'Authorities', cnt(live.nocOverdue, '{n} NOC / permit stages overdue') || ns('NOC / permits – download the matrix'));
     if (can('site_progress') || can('review') || can('view_progress')) T('prog', '#/issues', I.info, 'Key issues', cnt(rv0 ? live.issuesWaiting : 0, '{n} waiting for your approval') || cnt(live.issuesOpen, '{n} open', 'info') || ns(mine('site_progress') ? 'Raise issues for the report' : can('review') ? 'Issues and risks' : 'Raised by the site'), mine('site_progress'));
     if (isAdmin()) T('prog', '#/admin/import', I.upload, 'Programme (P6)', ns('Import XER'));
-    const GROUPS = [['prog', 'Progress'], ['site', 'Site'], ['hse', 'HSE'], ['com', 'Commercial', 'الشؤون التجارية'], ['doc', 'Documents'], ['rep', 'Reports']];   // 3rd item: Arabic for the hub name where the dictionary word means something else
+    const GROUPS = [['prog', 'Progress'], ['site', 'Site'], ['hse', 'HSE'], ['com', 'Commercial', 'الشؤون المالية'], ['doc', 'Documents'], ['rep', 'Reports']];   // 3rd item: Arabic for the hub name where the dictionary word means something else
     const tileHtml = x => { const n = NEWK[x.h] ? newCount(NEWK[x.h]) : 0;
       return `<button class="tile" onclick="location.hash='${x.h}'">${n ? `<b class="tdot" title="${t('{n} new', { n })}">${n > 99 ? '99+' : n}</b>` : ''}<div class="ic">${x.ic}</div><div class="t">${t(x.tt)}</div>${x.sub}</button>`; };
     // Today: due first, then counts waiting, then the person's own entries not done yet, then the ones done
