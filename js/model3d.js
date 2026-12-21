@@ -67,7 +67,7 @@
     const pavC = col => cv(256, 256, (x, w) => { x.fillStyle = col; x.fillRect(0, 0, w, w); x.strokeStyle = 'rgba(0,0,0,.18)'; x.lineWidth = 2;
       for (let i = 0; i <= 8; i++) { x.beginPath(); x.moveTo(0, i * w / 8); x.lineTo(w, i * w / 8); x.stroke(); }
       for (let r = 0; r < 8; r++) for (let k = 0; k <= 4; k++) { const xx = k * w / 4 + (r % 2) * w / 8; x.beginPath(); x.moveTo(xx, r * w / 8); x.lineTo(xx, (r + 1) * w / 8); x.stroke(); } });
-    const tPavV = tex(pavC('#8f8b84'), 1 / 1.6, 1 / 1.6), tPavP = tex(pavC('#d6c7a8'), 1 / 1.6, 1 / 1.6);
+    const tPavV = tex(pavC('#8f8b84'), 1 / 1.6, 1 / 1.6), tPavP = tex(pavC('#c2beb6'), 1 / 1.6, 1 / 1.6);      // 2.29.2: pedestrian paving light grey as on the perspectives (the stamped site layout gives no colour)
     // sky (background + reflections in the glass)
     const skyC = cv(16, 256, (x, w, h) => { const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#5b8fd6'); g.addColorStop(0.45, '#a9c9ef'); g.addColorStop(0.5, '#e9eef2'); g.addColorStop(0.52, '#cdbf9f'); g.addColorStop(1, '#b9a982'); x.fillStyle = g; x.fillRect(0, 0, w, h); });
     const sky = new T.CanvasTexture(skyC); sky.mapping = T.EquirectangularReflectionMapping; sky.colorSpace = T.SRGBColorSpace;
@@ -205,7 +205,7 @@
     MAT.cove = S({ color: 0xFFF1CF, emissive: 0xFFE2A6, emissiveIntensity: 1.6, roughness: 1 });
     MAT.cryst = S({ color: 0xFFFFFF, emissive: 0xFFF0CC, emissiveIntensity: 0.9, roughness: 0.15, transparent: true, opacity: 0.42, side: T.DoubleSide, depthWrite: false });
     MAT.coping = S({ color: 0xCFC7B6, roughness: 0.8 }); MAT.rail = S({ color: 0xCFE3EA, metalness: 0.3, roughness: 0.08, transparent: true, opacity: 0.38 });   // clear glass handrails MAT.behind = new T.MeshLambertMaterial({ color: 0xB3412E, transparent: true, opacity: 0.3, depthWrite: false });
-    MAT.pavV.userData.flat = 0x8f8b84; MAT.pavP.userData.flat = 0xd6c7a8;
+    MAT.pavV.userData.flat = 0x8f8b84; MAT.pavP.userData.flat = 0xc2beb6;
     Object.values(MAT).forEach(m => { if (m !== MAT.glass) m.side = T.DoubleSide; });   // so a section cut does not look hollow
     const mat0 = mat;
     mat = function (e) {
@@ -690,7 +690,7 @@
       const inst = (im, base, geo) => { const m4 = new T.Matrix4(), w = new T.Matrix4(); for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, m4); w.multiplyMatrices(base, m4); put(geo || im.geometry, w, im.material); } };
       // no textures and no sun in these files: stronger flat colours, so roofs, stone, sheds, paving and planting read apart
       const PAL = new Map([[R.MAT.trav, 0xC6AB80], [R.MAT.white, 0xF3EFE6], [R.MAT.roof, 0x9D9B95], [R.MAT.coping, 0xEAE4D6], [R.MAT.fabric, 0xE2D6BC], [R.MAT.steel, 0x5E656C],
-        [R.MAT.grass, 0x6F9B49], [R.MAT.sand, 0xE5D5AD], [R.MAT.pavP, 0xC9B79C], [R.MAT.pavV, 0x7E7A74], [R.MAT.kerb, 0xB5B2AB], [R.MAT.floor, 0xDDD3BF], [R.MAT.rail, 0xD5E6EC], [R.MAT.granite, 0xD3CEC4]]);
+        [R.MAT.grass, 0x6F9B49], [R.MAT.sand, 0xE5D5AD], [R.MAT.pavP, 0xB8B4AC], [R.MAT.pavV, 0x7E7A74], [R.MAT.kerb, 0xB5B2AB], [R.MAT.floor, 0xDDD3BF], [R.MAT.rail, 0xD5E6EC], [R.MAT.granite, 0xD3CEC4]]);
       if (trees) [0x6E573F, 0x4B7632, 0x5C8A38].forEach((c, k) => trees.children[k] && PAL.set(trees.children[k].material, c));
       let rm = root.matrixWorld;
       if (snap) { const [a, b, tx, c, d, ty] = snap.m, w = snap.w, k = Math.hypot(a, b);
