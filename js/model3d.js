@@ -496,7 +496,7 @@
       let show = inA && inG && (own || (CONTEXT[state.layer] && CONTEXT[state.layer].has(e.g)));
       if (state.inside) return show && ly !== 'mep';
       if (md === 'build' || state.explode > 0 || state.cut) return show && (md === 'build' || state.explode > 0 || state.layer === 'mep' || ly !== 'mep');
-      if (show && !state.group && state.layer !== 'mep' && (ly === 'mep' && !/outdoor|package units|exhaust fan|roof water tank|ductwork on roof|air terminal|horn speaker|wall light \(external/i.test(e.n || '') || e.g === 'CLG' || e.g === 'WFN')) show = false;   // hidden inside (2.28.1: roof equipment stays visible)
+      if (show && !state.group && state.layer !== 'mep' && (ly === 'mep' && !/outdoor|package units|exhaust fan|roof water tank|ductwork on roof|air terminal|horn speaker|wall light \(external/i.test(e.n || '') || !state.camIn && (e.g === 'CLG' || e.g === 'WFN'))) show = false;   // hidden inside, unless the camera itself is inside a building (2.29.8) (2.28.1: roof equipment stays visible)
       if (show && !state.group && state.layer !== 'str' && (e.z[1] < -0.25 || e.g === 'FDN' || e.g === 'PIL')) show = false;   // below ground
       return show;
     };
@@ -532,6 +532,10 @@
     }
     let raf = 0; const draw = () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; render(); }); };
     controls.addEventListener('change', draw);
+    // 2.29.8: when the camera is moved into a building in the outside view, show the interior finishes and ceilings and switch the hall lamps on (they were hidden there: plain walls, no mihrab frame)
+    const camInNow = () => { if (state.inside || mode() !== 'real') return false; const l = root.worldToLocal(camera.position.clone()), x = l.x, y = -l.z, z = l.y;
+      const inB = b => b && x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1; return z < 11 && (inB(B.msq) || inB(B.res)); };
+    controls.addEventListener('change', () => { if (camInNow() !== !!state.camIn) paint(); });
     const ro = new ResizeObserver(() => { renderer.setSize(W(), H()); camera.aspect = W() / H(); camera.updateProjectionMatrix(); draw(); });
     ro.observe(box);
 
@@ -550,12 +554,12 @@
 
     let late = 0, info = null;
     function paint() {
-      const cnt = {}, md = mode(); late = 0;
+      const cnt = {}, md = mode(); late = 0; state.camIn = camInNow();
       const hqOn = !!bakedG && md === 'real' && !state.inside && state.hq !== false && !state.area && !state.group && state.layer === 'all' && !(state.explode > 0) && !state.cut;
       if (bakedG) bakedG.visible = hqOn;
       if (bakedG && hqOn) { const live = Math.abs(state.hour - bakedG.userData.hour) > 0.5;      // 2.29.4: baked sun only at its own hour
         bakedG.children.forEach(ms => { const u = ms.userData; if (!u.mb) return; const want = live ? u.ml : u.mb; if (ms.material !== want) ms.material = want; ms.castShadow = ms.receiveShadow = live; }); }
-      info = R.light({ mode: md, date: td, hour: state.hour, lat: o.lat ?? 24.45, lon: o.lon ?? 54.38, c, wdir, inside: state.inside, ghost: md === 'build', hideGround: state.explode > 0 || state.cut === 'z' && false, phone });
+      info = R.light({ mode: md, date: td, hour: state.hour, lat: o.lat ?? 24.45, lon: o.lon ?? 54.38, c, wdir, inside: state.inside || !!state.camIn, ghost: md === 'build', hideGround: state.explode > 0 || state.cut === 'z' && false, phone });
       applyCut();
       const ext = (!state.area || state.area === 'EXT') && !state.inside && state.explode === 0;
       if (trees) trees.visible = md === 'real' && ext && (!state.group || state.group === 'LSC');
@@ -568,7 +572,7 @@
         if (md !== 'prog') {   // realistic / build: the building as designed, finish materials, shadows
           const show = m.userData.bs = baseShow(e, md);
           if (md === 'build') continue;
-          m.visible = show && !(hqOn && bakedKeys.has(bkKey(e))); m.material = state.sel === m ? M.sel : R.mat(e); place(m, 1, lift(m));
+          m.visible = show && !(hqOn && e.g !== 'WFN' && bakedKeys.has(bkKey(e))); m.material = state.sel === m ? M.sel : R.mat(e); place(m, 1, lift(m));      // 2.29.8: wall finishes are not in the lighting package
           if (m.userData.ln) m.userData.ln.visible = false;
           if (m.userData.det) { m.userData.det.visible = show; m.userData.det.material = m.userData.det.userData.own || R.detMat(e); }
           continue;
