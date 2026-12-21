@@ -202,8 +202,8 @@
     MAT.stucco = S({ color: 0xF3EEE2, roughness: 0.95 });
     MAT.kufic = S({ color: 0xffffff, map: tex(kuficC('#b8923d', '#f0d68a'), 1 / 0.65, 1 / 0.65), metalness: 0.7, roughness: 0.35, emissive: 0x2a1f06 });
     MAT.kufw = S({ color: 0xffffff, map: tex(kuficC('#e4dccb', '#cfc5ae'), 1 / 0.65, 1 / 0.65), roughness: 0.9 });
-    MAT.cove = S({ color: 0xFFF6EA, emissive: 0xFFEBD2, emissiveIntensity: 1.6, roughness: 1 });
-    MAT.cryst = S({ color: 0xFFFFFF, emissive: 0xFFF1DE, emissiveIntensity: 0.9, roughness: 0.15, transparent: true, opacity: 0.42, side: T.DoubleSide, depthWrite: false });
+    MAT.cove = S({ color: 0xFFF8F0, emissive: 0xFFF2E2, emissiveIntensity: 1.6, roughness: 1 });
+    MAT.cryst = S({ color: 0xFFFFFF, emissive: 0xFFF6EA, emissiveIntensity: 0.9, roughness: 0.15, transparent: true, opacity: 0.42, side: T.DoubleSide, depthWrite: false });
     MAT.coping = S({ color: 0xCFC7B6, roughness: 0.8 }); MAT.rail = S({ color: 0xCFE3EA, metalness: 0.3, roughness: 0.08, transparent: true, opacity: 0.38 });   // clear glass handrails MAT.behind = new T.MeshLambertMaterial({ color: 0xB3412E, transparent: true, opacity: 0.3, depthWrite: false });
     MAT.pavV.userData.flat = 0x8f8b84; MAT.pavP.userData.flat = 0xc2beb6;
     MAT.glassOp = S({ color: 0x51697A, metalness: 0.8, roughness: 0.07, envMapIntensity: 1.7 });   // 2.29.3: opaque glass (ladies' prayer room), same tint and grid as the clear glass
@@ -301,9 +301,9 @@
     const stars = (() => { const n = 500, p = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const a = rand() * 6.283, e = 0.12 + rand() * 1.4, R = 900; p[i * 3] = R * Math.cos(e) * Math.cos(a); p[i * 3 + 1] = R * Math.sin(e); p[i * 3 + 2] = R * Math.cos(e) * Math.sin(a); }
       const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(p, 3)); const m = new T.Points(g, new T.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, fog: false })); m.visible = false; m.frustumCulled = false; scene.add(m); return m; })();
     const lamps = []; let lampsOn = null;
-    function setLamps(list) { for (const [x, y, z, I, dist, col] of list) { const L = new T.PointLight(col || 0xffe7c9, 0, dist || 16, 2); L.position.set(x, y, z); L.userData.I = I; scene.add(L); lamps.push(L); } }
+    function setLamps(list) { for (const [x, y, z, I, dist, col] of list) { const L = new T.PointLight(col || 0xfff0dc, 0, dist || 16, 2); L.position.set(x, y, z); L.userData.I = I; scene.add(L); lamps.push(L); } }
     const hallLamps = [];
-    function setHall(list) { for (const [x, y, z, I] of list) { const L = new T.PointLight(0xffefdb, 0, 30, 1.6); L.position.set(x, y, z); L.userData.I = I; scene.add(L); hallLamps.push(L); } }
+    function setHall(list) { for (const [x, y, z, I] of list) { const L = new T.PointLight(0xfff4e6, 0, 30, 1.6); L.position.set(x, y, z); L.userData.I = I; scene.add(L); hallLamps.push(L); } }
     let cur = null;
     function light(o) {   // o: { mode, date, hour, lat, lon, c, wdir(az, el), inside, ghost }
       const key = [o.mode, o.date, o.hour, o.inside, o.ghost].join('|'); if (key === cur) return null; cur = key;
@@ -328,7 +328,7 @@
       sun.shadow.bias = -0.0008; sun.shadow.normalBias = o.phone ? 0.22 : 0.12;      // 2.29.4: about one and a half shadow-map texels (stripes on walls and roofs at low sun)
       hemi.intensity = 0.16 + 0.74 * ss(-6, 10, el) + (o.inside ? 0.35 : 0); hemi.color.copy(mixH(0x5a6c96, 0xffffff, ss(-6, 8, el))); hemi.groundColor.copy(mixH(0x1a1d26, 0x8a8f98, ss(-6, 8, el)));
       // night: lit interiors behind the glass, glowing crescent, facade lighting, stars
-      MAT.glass.emissive.set(0xffe9cf); MAT.glass.emissiveIntensity = 0.9 * nf; MAT.glassOp.emissive.set(0xffe9cf); MAT.glassOp.emissiveIntensity = 0.45 * nf; MAT.gold.emissive.set(0x9a6a14); MAT.gold.emissiveIntensity = 0.4 + 2.2 * nf;
+      MAT.glass.emissive.set(0xfff1e0); MAT.glass.emissiveIntensity = 0.9 * nf; MAT.glassOp.emissive.set(0xfff1e0); MAT.glassOp.emissiveIntensity = 0.45 * nf; MAT.gold.emissive.set(0x9a6a14); MAT.gold.emissiveIntensity = 0.4 + 2.2 * nf;
       stars.visible = nf > 0.3; stars.material.opacity = nf;
       lamps.forEach(L => L.intensity = L.userData.I * nf); hallLamps.forEach(L => L.intensity = L.userData.I * Math.max(nf, o.inside ? 0.55 : 0));
       return { el, az: sp.az, night: nf };
@@ -469,11 +469,11 @@
       hall: mbox(e => e.g === 'FLR' && /male prayer/i.test(e.room || '') && !/female/i.test(e.room || '')) || mbox(e => e.a === 'MSQ' && e.g === 'TR'), all: mbox(e => e.a !== 'EXT') };
     // night lighting: washes along the mosque and residence walls, the minaret, the car park; lamps inside the prayer hall
     if (B.msq) { const L = [], b = B.msq, n = phone ? 2 : 3;
-      for (let i = 0; i < n; i++) { const k = (i + 0.5) / n; L.push([b.x0 + (b.x1 - b.x0) * k, b.y0 - 2.5, 2.4], [b.x0 + (b.x1 - b.x0) * k, b.y1 + 2.5, 2.4], [b.x0 - 2.5, b.y0 + (b.y1 - b.y0) * k, 2.4], [b.x1 + 2.5, b.y0 + (b.y1 - b.y0) * k, 2.4]); }
-      if (B.min) L.push([B.min.x0 - 2, B.min.y0 - 2, 14], [B.min.cx - 3, B.min.cy, B.min.z1 - 3]);
-      if (B.res && !phone) L.push([B.res.x0 - 2, B.res.cy, 1.5], [B.res.cx, B.res.y1 + 2, 1.5]);
-      if (B.park && !phone) L.push([B.park.cx, B.park.cy, 6]);
-      R.setLamps(L.map(q => { const w = wp(q); return [w.x, w.y, w.z, q[2] > 5 ? 240 : 60, q[2] > 5 ? 30 : 15]; }));
+      for (let i = 0; i < n; i++) { const k = (i + 0.5) / n; L.push([b.x0 + (b.x1 - b.x0) * k, b.y0 - 3.5, 4.6, 46, 20], [b.x0 + (b.x1 - b.x0) * k, b.y1 + 3.5, 4.6, 46, 20], [b.x0 - 3.5, b.y0 + (b.y1 - b.y0) * k, 4.6, 46, 20], [b.x1 + 3.5, b.y0 + (b.y1 - b.y0) * k, 4.6, 46, 20]); }      // 2.29.7: higher, further off the wall and weaker: no hot pools on the paving
+      if (B.min) L.push([B.min.x0 - 5.5, B.min.y0 - 5.5, 12, 150, 42], [B.min.cx - 7, B.min.cy + 2, B.min.z1 - 6, 150, 42]);      // 2.29.7: about 7 m off the shaft (were 2 to 3 m: a burnt-out spot)
+      if (B.res && !phone) L.push([B.res.x0 - 3, B.res.cy, 3.6, 30, 16], [B.res.cx, B.res.y1 + 3, 3.6, 30, 16]);
+      if (B.park && !phone) L.push([B.park.cx, B.park.cy, 9, 120, 36]);
+      R.setLamps(L.map(q => { const w = wp(q); return [w.x, w.y, w.z, q[3], q[4]]; }));
       for (const e of model.el) if (e.g === 'FLR' && /carpet/i.test(e.n || '') && /female/i.test(e.room || '') && e.p) { let sx = 0, sy = 0; for (const q of e.p) { sx += q[0]; sy += q[1]; } const w = wp([sx / e.p.length, sy / e.p.length, 4.6]); R.setHall([[w.x, w.y, w.z, 38]]); }
       if (B.hall) { const h = B.hall; R.setHall([[h.cx, h.cy, 6.5], [h.x0 + (h.x1 - h.x0) * 0.22, h.cy, 6.5], [h.x0 + (h.x1 - h.x0) * 0.78, h.cy, 6.5]].map(q => { const w = wp(q); return [w.x, w.y, w.z, 55]; })); }
     }
