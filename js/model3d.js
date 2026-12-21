@@ -80,7 +80,7 @@
       roof: S({ color: 0xD4D2CC, roughness: 0.95 }), conc: S({ color: 0xB8B5AE }), floor: S({ color: 0xE9E2D3, roughness: 0.6 }),
       glass: S({ color: 0x2C3C49, metalness: 0.9, roughness: 0.06, transparent: true, opacity: 0.9, envMapIntensity: 1.3 }),
       frame: S({ color: 0x3E4449, metalness: 0.6, roughness: 0.4 }), wood: S({ color: 0x7A4E31, roughness: 0.6 }),
-      screen: S({ color: 0xECEAE3, metalness: 0.1, roughness: 0.6, alphaMap: tMash, alphaTest: 0.5, side: T.DoubleSide }),
+      screen: S({ color: 0x2E3033, metalness: 0.35, roughness: 0.55, alphaMap: tMash, alphaTest: 0.5, side: T.DoubleSide }),   // 2.28.6: dark metal lattice as on the stamped perspectives
       gold: S({ color: 0xE0B85A, metalness: 0.75, roughness: 0.3, emissive: 0x3a2a08 }),
       grass: S({ color: 0x7FA257, roughness: 1 }), sand: S({ color: 0xE1D2B0, roughness: 1 }), pavV: S({ color: 0xffffff, map: tPavV }), pavP: S({ color: 0xffffff, map: tPavP }),
       kerb: S({ color: 0xC7C4BE }), fabric: S({ color: 0xF4F3EF, roughness: 0.7, side: T.DoubleSide }), steel: S({ color: 0x8E959C, metalness: 0.5, roughness: 0.5 }),
@@ -105,7 +105,7 @@
     // mullions / frames: boxes along the long side of a glazing element (curtain wall 1.25 m x 1.60 m grid, windows / screens frame + one transom)
     const unit = new T.BoxGeometry(1, 1, 1);
     let detail = function (e) {
-      if (e.g !== 'DW' || !e.p || /decorative|wooden|external door|handrail|ladder/i.test(e.n || '')) return null;
+      if (e.g !== 'DW' || !e.p || /decorative|wooden|external door|handrail|ladder|casing/i.test(e.n || '')) return null;
       const P = e.p; let best = null;
       for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!best || L > best.L) best = { a, b, L }; }
       if (!best || best.L < 0.4) return null;
@@ -113,11 +113,12 @@
       let s0 = 1e9, s1 = -1e9, t0 = 1e9, t1 = -1e9;
       for (const p of P) { const s = (p[0] - best.a[0]) * dx + (p[1] - best.a[1]) * dy, t = (p[0] - best.a[0]) * nx + (p[1] - best.a[1]) * ny; s0 = Math.min(s0, s); s1 = Math.max(s1, s); t0 = Math.min(t0, t); t1 = Math.max(t1, t); }
       const L = s1 - s0, th = Math.max(0.08, (t1 - t0) + 0.04), tm = (t0 + t1) / 2, z0 = e.z[0], z1 = e.z[1], H = z1 - z0;
-      const cw = /curtain/i.test(e.n || ''), mw = cw ? 1.25 : 1.0, tw = cw ? 1.6 : H / 2;
-      const nv = Math.max(1, Math.round(L / mw)), nh = Math.max(1, Math.round(H / tw));
+      // 2.28.6: curtain wall grid as on stamped A200 / A201: bays of about 2.05 m, transoms 1.20, 3.60, 6.00 and 8.16 m above the floor (+1.95, +4.35, +6.75, +8.91 in the mosque)
+      const cw = /curtain/i.test(e.n || ''), mw = cw ? 2.05 : 1.0, fw = cw ? 0.06 : 0.07, zb = z0 < 3 ? z0 : 0.75;
+      const nv = Math.max(1, Math.round(L / mw)), lv = cw ? [z0].concat([1.2, 3.6, 6.0, 8.16].map(d => zb + d).filter(z => z > z0 + 0.4 && z < z1 - 0.4), [z1]) : [z0, z0 + H / 2, z1];
       const boxes = [];
-      for (let i = 0; i <= nv; i++) boxes.push([s0 + L * i / nv, z0 + H / 2, 0.07, H]);
-      for (let j = 0; j <= nh; j++) boxes.push([s0 + L / 2, z0 + H * j / nh, L, 0.07]);
+      for (let i = 0; i <= nv; i++) boxes.push([s0 + L * i / nv, z0 + H / 2, fw, H]);
+      for (const z of lv) boxes.push([s0 + L / 2, z, L, fw]);
       const im = new T.InstancedMesh(unit, MAT.frame, boxes.length), M4 = new T.Matrix4(), q = new T.Quaternion(), ang = Math.atan2(dy, dx);
       q.setFromAxisAngle(new T.Vector3(0, 1, 0), ang);
       boxes.forEach(([s, z, w, h], k) => { const x = best.a[0] + dx * s + nx * tm, y = best.a[1] + dy * s + ny * tm;
@@ -227,7 +228,7 @@
     };
     // glazing drawn as a thin pane in the middle of the wall, so the frames and the wall give it a reveal
     function pane(e) {
-      if (e.g !== 'DW' || e.pp || e.hl && e.hl.length || /decorative|wooden|external door|handrail|ladder/i.test(e.n || '')) return null;
+      if (e.g !== 'DW' || e.pp || e.hl && e.hl.length || /decorative|wooden|external door|handrail|ladder|casing/i.test(e.n || '')) return null;
       const f = frameOf(e); if (!f || !f.rect || f.th < 0.12) return null;
       const h = Math.max(0.02, e.z[1] - e.z[0]), g = new T.BoxGeometry(f.L, h, 0.05), tm = (f.t0 + f.t1) / 2, sm = (f.s0 + f.s1) / 2;
       g.rotateY(Math.atan2(f.dy, f.dx)); g.translate(f.a[0] + f.dx * sm + f.nx * tm, e.z[0] + h / 2, -(f.a[1] + f.dy * sm + f.ny * tm));
