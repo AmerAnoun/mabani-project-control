@@ -208,7 +208,7 @@
     Object.values(MAT).forEach(m => { if (m !== MAT.glass) m.side = T.DoubleSide; });   // so a section cut does not look hollow
     const mat0 = mat;
     mat = function (e) {
-      if (e.g === 'HVC' && /outdoor|package units/i.test(e.n || '')) return MAT.tank;      // 2.28.2: light casing for the roof AC units
+      if (e.g === 'HVC' && /outdoor|package units/i.test(e.n || '')) return MAT.tank; if (e.g === 'ELE' && /wall light \(external/i.test(e.n || '')) return MAT.grille;      // 2.28.5: external wall lights      // 2.28.2: light casing for the roof AC units
       if (e.g === 'FLR') return /carpet/i.test(e.n) ? MAT.carpet : /travertine/i.test(e.n) ? MAT.trav : /granite/i.test(e.n) ? MAT.granite : /wet|tiling/i.test(e.n) ? MAT.tile : /porcelain/i.test(e.n) ? MAT.porc : /terrazzo/i.test(e.n) ? MAT.terr : MAT.floor;
       if (e.g === 'CLG') return /crystal/i.test(e.n) ? MAT.cryst : /hidden light/i.test(e.n) ? MAT.cove : /gold/i.test(e.n) ? MAT.gold : /travertine/i.test(e.n) ? MAT.trav : MAT.clg;
       if (e.g === 'GS' && /^Entrance/.test(e.n || '')) return MAT.granite;
@@ -491,7 +491,7 @@
       let show = inA && inG && (own || (CONTEXT[state.layer] && CONTEXT[state.layer].has(e.g)));
       if (state.inside) return show && ly !== 'mep';
       if (md === 'build' || state.explode > 0 || state.cut) return show && (md === 'build' || state.explode > 0 || state.layer === 'mep' || ly !== 'mep');
-      if (show && !state.group && state.layer !== 'mep' && (ly === 'mep' && !/outdoor|package units|exhaust fan|roof water tank|ductwork on roof|air terminal|horn speaker/i.test(e.n || '') || e.g === 'CLG' || e.g === 'WFN')) show = false;   // hidden inside (2.28.1: roof equipment stays visible)
+      if (show && !state.group && state.layer !== 'mep' && (ly === 'mep' && !/outdoor|package units|exhaust fan|roof water tank|ductwork on roof|air terminal|horn speaker|wall light \(external/i.test(e.n || '') || e.g === 'CLG' || e.g === 'WFN')) show = false;   // hidden inside (2.28.1: roof equipment stays visible)
       if (show && !state.group && state.layer !== 'str' && (e.z[1] < -0.25 || e.g === 'FDN' || e.g === 'PIL')) show = false;   // below ground
       return show;
     };
