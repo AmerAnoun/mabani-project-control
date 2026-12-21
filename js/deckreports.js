@@ -123,6 +123,7 @@
     group(done).forEach(t => { hl.push({ text: `${t} completed.`, why: 'P6 actual finish in the period' }); });
     group(started).forEach(t => hl.push({ text: `${t} started.`, why: 'P6 actual start in the period' }));
     group(going.concat(started)).forEach(t => conL.push({ text: `${t} in progress.`, why: 'P6 status' }));
+    group(done).forEach(t => conL.push({ text: `${t} completed.`, why: 'P6 actual finish in the period' }));   // so the Construction list is never blank when the period's work has just finished
     returned.sort((x, y) => x.date.localeCompare(y.date)).forEach(r => { const t = `${r.label} ${CODE[r.code]} on ${d4(r.date)}.`; hl.push({ text: t, why: r.log }); eng.push({ text: t, why: r.log }); });
     if (submitted.length) { const t = `Submitted ${submitted.length === 1 ? 'on ' + d4(submitted[0].date) : 'in the period'}: ${submitted.map(s => s.label).join(', ')}.`; hl.push({ text: t, why: 'Submittal log' }); eng.push({ text: t, why: 'Submittal log' }); }
     hl.push({ text: `Overall progress: planned ${pc(M.planned)}, actual ${pc(M.actual)} (SPI ${M.spi.toFixed(2)}); forecast completion ${d4(M.forecast)}.`, why: 'Calculated' });
