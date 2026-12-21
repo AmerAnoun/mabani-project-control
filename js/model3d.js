@@ -325,7 +325,7 @@
       sun.castShadow = true;
       const sc = sun.shadow.camera; sc.left = -75; sc.right = 75; sc.top = 75; sc.bottom = -75; sc.near = 1; sc.far = 380; sc.updateProjectionMatrix();
       const sm = o.phone ? 1024 : 2048; if (sun.shadow.mapSize.x !== sm) { sun.shadow.mapSize.set(sm, sm); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
-      sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
+      sun.shadow.bias = -0.0008; sun.shadow.normalBias = o.phone ? 0.22 : 0.12;      // 2.29.4: about one and a half shadow-map texels (stripes on walls and roofs at low sun)
       hemi.intensity = 0.16 + 0.74 * ss(-6, 10, el) + (o.inside ? 0.35 : 0); hemi.color.copy(mixH(0x5a6c96, 0xffffff, ss(-6, 8, el))); hemi.groundColor.copy(mixH(0x1a1d26, 0x8a8f98, ss(-6, 8, el)));
       // night: lit interiors behind the glass, glowing crescent, facade lighting, stars
       MAT.glass.emissive.set(0xffc070); MAT.glass.emissiveIntensity = 0.9 * nf; MAT.glassOp.emissive.set(0xffc070); MAT.glassOp.emissiveIntensity = 0.45 * nf; MAT.gold.emissive.set(0x9a6a14); MAT.gold.emissiveIntensity = 0.4 + 2.2 * nf;
@@ -373,7 +373,7 @@
       if (g === 'SHD') return l.includes('column') ? 'steel' : 'fabric';
       return null; };
     function setBaked(pack) {   // pack = { man: { meshes: [{ k, n, img }] }, bin: ArrayBuffer (per mesh: n × xyz then n × uv, float32, model axes), urls: { img: url } }
-      if (bakedG) { root.remove(bakedG); bakedG.traverse(o => { if (o.isMesh) { o.geometry.dispose(); if (o.material.lightMap) o.material.lightMap.dispose(); else if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }); bakedG = null; bakedKeys.clear(); }
+      if (bakedG) { root.remove(bakedG); bakedG.traverse(o => { if (o.isMesh) { o.geometry.dispose(); const u = o.userData; if (u.mb) { u.mb.lightMap.dispose(); u.mb.dispose(); if (u.ml.aoMap) u.ml.aoMap.dispose(); u.ml.dispose(); } else { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } } }); bakedG = null; bakedKeys.clear(); }
       if (!pack || !pack.man || !pack.bin) return;
       const G = new T.Group(), f = new Float32Array(pack.bin), TL = new T.TextureLoader(); let o = 0;
       for (const m of pack.man.meshes) { const n = m.n, P = new Float32Array(n * 3);
@@ -381,7 +381,7 @@
         const U = f.slice(o + n * 3, o + n * 5); o += n * 5;
         if (m.k === 'ground' || m.k === 'lattice' || !pack.urls[m.img]) continue;
         const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(P, 3));
-        const tx = TL.load(pack.urls[m.img], () => draw()); tx.colorSpace = T.SRGBColorSpace; tx.generateMipmaps = false; tx.minFilter = T.LinearFilter; let mt;      // 2.28.4: no mipmaps on a light map (small copies mix neighbouring surfaces: dark edges from a distance)
+        const tx = TL.load(pack.urls[m.img], () => draw()); tx.colorSpace = T.SRGBColorSpace; tx.generateMipmaps = false; tx.minFilter = T.LinearFilter; let mt, ml = null;      // 2.28.4: no mipmaps on a light map (small copies mix neighbouring surfaces: dark edges from a distance)
         if (pack.man.light) {   // light only: the picture holds sun + sky + bounced light; the surface keeps its own sharp tile texture, laid out in metres on each face
           const UV0 = new Float32Array(n * 2);
           for (let t = 0; t + 2 < n; t += 3) { const a = t * 3, ex = P[a + 3] - P[a], ey = P[a + 4] - P[a + 1], ez = P[a + 5] - P[a + 2], fx = P[a + 6] - P[a], fy = P[a + 7] - P[a + 1], fz = P[a + 8] - P[a + 2];
@@ -390,9 +390,12 @@
               if (Math.abs(ny) > 0.7 || hz < 1e-6) { UV0[(t + j) * 2] = x; UV0[(t + j) * 2 + 1] = z; } else { UV0[(t + j) * 2] = (z * nx - x * nz) / hz; UV0[(t + j) * 2 + 1] = y; } } }
           g.setAttribute('uv', new T.BufferAttribute(UV0, 2)); g.setAttribute('uv1', new T.BufferAttribute(U, 2)); tx.channel = 1;
           const b = R.MAT[m.k]; mt = new T.MeshBasicMaterial({ color: b ? b.color : 0xffffff, map: b && b.map || null, lightMap: tx, lightMapIntensity: Math.PI * (pack.man.gain || 1.3), side: T.DoubleSide });
+          // 2.29.4: the baked light holds one sun position (15:00). For every other hour the same surface is lit live (sun or moon with shadows, lamps), with the baked sky occlusion on it when the package has one
+          g.computeVertexNormals(); ml = b ? b.clone() : new T.MeshStandardMaterial({ color: 0xcccccc, roughness: 0.85 }); ml.side = T.DoubleSide;
+          if (m.ao && pack.urls[m.ao]) { const ax = TL.load(pack.urls[m.ao], () => draw()); ax.channel = 1; ax.generateMipmaps = false; ax.minFilter = T.LinearFilter; ml.aoMap = ax; ml.aoMapIntensity = 1; }
         } else { g.setAttribute('uv', new T.BufferAttribute(U, 2)); mt = new T.MeshBasicMaterial({ map: tx, side: T.DoubleSide }); }
-        const mesh = new T.Mesh(g, mt); mesh.userData.baked = m.k; G.add(mesh); bakedKeys.add(m.k); }
-      G.visible = false; root.add(G); bakedG = G; }
+        const mesh = new T.Mesh(g, mt); mesh.userData.baked = m.k; if (ml) { mesh.userData.mb = mt; mesh.userData.ml = ml; } G.add(mesh); bakedKeys.add(m.k); }
+      G.userData.hour = pack.man.hour || 15; G.visible = false; root.add(G); bakedG = G; }
     const wp = a => root.localToWorld(new T.Vector3(a[0], a[2], -a[1]));                                // model [x, y, z] → world point
     const wd = a => wp(a).sub(root.localToWorld(new T.Vector3(0, 0, 0))).normalize();                   // model direction → world
     const wdir = (az, el) => { const r = Math.PI / 180, n = (model.north || 0) * r; return wd([Math.sin(az * r - n) * Math.cos(el * r), Math.cos(az * r - n) * Math.cos(el * r), Math.sin(el * r)]); };
@@ -550,6 +553,8 @@
       const cnt = {}, md = mode(); late = 0;
       const hqOn = !!bakedG && md === 'real' && !state.inside && state.hq !== false && !state.area && !state.group && state.layer === 'all' && !(state.explode > 0) && !state.cut;
       if (bakedG) bakedG.visible = hqOn;
+      if (bakedG && hqOn) { const live = Math.abs(state.hour - bakedG.userData.hour) > 0.5;      // 2.29.4: baked sun only at its own hour
+        bakedG.children.forEach(ms => { const u = ms.userData; if (!u.mb) return; const want = live ? u.ml : u.mb; if (ms.material !== want) ms.material = want; ms.castShadow = ms.receiveShadow = live; }); }
       info = R.light({ mode: md, date: td, hour: state.hour, lat: o.lat ?? 24.45, lon: o.lon ?? 54.38, c, wdir, inside: state.inside, ghost: md === 'build', hideGround: state.explode > 0 || state.cut === 'z' && false, phone });
       applyCut();
       const ext = (!state.area || state.area === 'EXT') && !state.inside && state.explode === 0;

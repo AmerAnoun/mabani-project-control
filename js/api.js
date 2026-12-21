@@ -65,7 +65,7 @@
       async modelBaked(pid) {
         const dir = `${pid}/model/baked/`, u = await sb.storage.from('reports').createSignedUrl(dir + 'baked.json', 300); if (u.error || !u.data) return null;
         const r = await fetch(u.data.signedUrl, { cache: 'no-store' }); if (!r.ok) return null; const man = await r.json();
-        const names = ['baked.bin', ...man.meshes.map(m => m.img)], s = await sb.storage.from('reports').createSignedUrls(names.map(n => dir + n), 900); if (s.error || !s.data) return null;
+        const names = ['baked.bin', ...man.meshes.map(m => m.img), ...man.meshes.map(m => m.ao).filter(Boolean)], s = await sb.storage.from('reports').createSignedUrls(names.map(n => dir + n), 900); if (s.error || !s.data) return null;
         const urls = {}; s.data.forEach((x, i) => { if (x.signedUrl) urls[names[i]] = x.signedUrl; }); if (!urls['baked.bin']) return null;
         const b = await fetch(urls['baked.bin']); if (!b.ok) return null; return { man, bin: await b.arrayBuffer(), urls };
       },
