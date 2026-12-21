@@ -91,7 +91,7 @@
       const g = e.g, n = e.n || '';
       if (g === 'CLD') return isTrav(e) ? MAT.trav : MAT.white;
       if (g === 'MIN') return /crescent/i.test(n) ? MAT.gold : MAT.white;
-      if (g === 'DW') return /decorative/i.test(n) ? MAT.screen : /wooden|external door/i.test(n) ? MAT.wood : /handrail/i.test(n) ? MAT.rail : /ladder/i.test(n) ? MAT.steel : MAT.glass;
+      if (g === 'DW') return /decorative/i.test(n) ? MAT.screen : /wooden|external door/i.test(n) ? MAT.wood : /handrail/i.test(n) ? MAT.rail : /ladder/i.test(n) ? MAT.steel : e.op ? MAT.glassOp : MAT.glass;   // 2.29.3: e.op = glass that must not be seen through
       if (g === 'PAR') return e.z[1] > 11 ? MAT.trav : MAT.white;
       if (g === 'RF' || g === 'TR') return MAT.roof;
       if (g === 'BLK' || g === 'COL' || g === 'WFN' || g === 'CLG') return MAT.plaster;
@@ -206,6 +206,7 @@
     MAT.cryst = S({ color: 0xFFFFFF, emissive: 0xFFF0CC, emissiveIntensity: 0.9, roughness: 0.15, transparent: true, opacity: 0.42, side: T.DoubleSide, depthWrite: false });
     MAT.coping = S({ color: 0xCFC7B6, roughness: 0.8 }); MAT.rail = S({ color: 0xCFE3EA, metalness: 0.3, roughness: 0.08, transparent: true, opacity: 0.38 });   // clear glass handrails MAT.behind = new T.MeshLambertMaterial({ color: 0xB3412E, transparent: true, opacity: 0.3, depthWrite: false });
     MAT.pavV.userData.flat = 0x8f8b84; MAT.pavP.userData.flat = 0xc2beb6;
+    MAT.glassOp = S({ color: 0x51697A, metalness: 0.8, roughness: 0.07, envMapIntensity: 1.7 });   // 2.29.3: opaque glass (ladies' prayer room), same tint and grid as the clear glass
     Object.values(MAT).forEach(m => { if (m !== MAT.glass) m.side = T.DoubleSide; });   // so a section cut does not look hollow
     const mat0 = mat;
     mat = function (e) {
@@ -310,7 +311,7 @@
       ground.visible = real && !o.hideGround; ground.material.transparent = !!o.ghost; ground.material.opacity = o.ghost ? 0.45 : 1; ground.material.depthWrite = !o.ghost;
       if (!real) { scene.background = null; scene.environment = null; sun.castShadow = false; sun.intensity = 1.1; sun.color.set(0xffffff); sun.position.set(-60, 90, 40); sun.target.position.set(0, 0, 0);
         hemi.intensity = 1.15; hemi.color.set(0xffffff); hemi.groundColor.set(0x8a8f98); stars.visible = false; lamps.forEach(L => L.intensity = 0); hallLamps.forEach(L => L.intensity = 0);
-        MAT.glass.emissiveIntensity = 0; return { el: 90, night: 0 }; }
+        MAT.glass.emissiveIntensity = 0; MAT.glassOp.emissiveIntensity = 0; return { el: 90, night: 0 }; }
       const sp = sunAt(o.date, o.hour, o.lat, o.lon), el = sp.el, kDay = ss(-2, 12, el), nf = ss(4, -6, el);
       // sky
       const top = mixH(mixH(0x33507e, 0x5b8fd6, kDay), 0x060a16, nf), hor = mixH(mixH(0xf0a35c, 0xdfe9f3, kDay), 0x18203a, nf), gnd = mixH(mixH(0x9a7f5c, 0xcdbf9f, kDay), 0x10131c, nf);
@@ -327,7 +328,7 @@
       sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
       hemi.intensity = 0.16 + 0.74 * ss(-6, 10, el) + (o.inside ? 0.35 : 0); hemi.color.copy(mixH(0x5a6c96, 0xffffff, ss(-6, 8, el))); hemi.groundColor.copy(mixH(0x1a1d26, 0x8a8f98, ss(-6, 8, el)));
       // night: lit interiors behind the glass, glowing crescent, facade lighting, stars
-      MAT.glass.emissive.set(0xffc070); MAT.glass.emissiveIntensity = 0.9 * nf; MAT.gold.emissive.set(0x9a6a14); MAT.gold.emissiveIntensity = 0.4 + 2.2 * nf;
+      MAT.glass.emissive.set(0xffc070); MAT.glass.emissiveIntensity = 0.9 * nf; MAT.glassOp.emissive.set(0xffc070); MAT.glassOp.emissiveIntensity = 0.45 * nf; MAT.gold.emissive.set(0x9a6a14); MAT.gold.emissiveIntensity = 0.4 + 2.2 * nf;
       stars.visible = nf > 0.3; stars.material.opacity = nf;
       lamps.forEach(L => L.intensity = L.userData.I * nf); hallLamps.forEach(L => L.intensity = L.userData.I * Math.max(nf, o.inside ? 0.55 : 0));
       return { el, az: sp.az, night: nf };
@@ -706,7 +707,7 @@
       props.children.forEach(im => inst(im, rm));
       const out = new T.Scene(); let tris = 0;
       for (const b of buf.values()) { const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(b.p, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(b.n, 3)); tris += b.p.length / 9;
-        const s = b.mat, glass = s === R.MAT.glass;
+        const s = b.mat, glass = s === R.MAT.glass || s === R.MAT.glassOp;
         out.add(new T.Mesh(g, new T.MeshStandardMaterial({ color: PAL.get(s) ?? s.userData.flat ?? (s.color ? s.color.getHex() : 0xcccccc), metalness: glass ? 0.85 : Math.min(0.6, s.metalness || 0), roughness: glass ? 0.12 : s.roughness ?? 0.85 }))); }
       out.updateMatrixWorld(true);
       if (kind === 'usdz') { const X = await libX('USDZExporter.js'); const u8 = await new X.USDZExporter().parse(out, snap ? { quickLookCompatible: true, ar: { anchoring: { type: 'image' }, planeAnchoring: { alignment: 'horizontal' }, image: { name: 'sheet.jpg', data: snap.img, widthCm: Math.round(snap.w * 1000) / 10 } } } : { quickLookCompatible: true }); return { blob: new Blob([u8], { type: 'model/vnd.usdz+zip' }), tris }; }
