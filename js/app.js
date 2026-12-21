@@ -2611,7 +2611,7 @@ Kindly sign and return the signed copies at your earliest convenience.
           ${r.sub_expected ? `<span>${t('Expected delivery')}</span><b>${fmt(r.sub_expected)}</b>` : ''}${r.sub_delivery ? `<span>${t('Delivered')}</span><b>${fmt(r.sub_delivery)}</b>` : ''}
           ${r.sub_note ? `<span>${t('Note')}</span><b>${esc(r.sub_note)}</b>` : ''}</div>` : ''}
         ${can('po_dates') ? `<button class="btn block" id="scu" style="margin-top:8px">${t(isSup(r.sc) ? 'Update status from the supplier' : 'Update status from the subcontractor')}</button><button class="btn ghost block" id="scl" style="margin-top:8px">${t(isSup(r.sc) ? 'Add the supplier’s LPO / order for this item' : 'Add the subcontractor’s LPO for this item')}</button>` : ''}</div>` : ''}
-      ${r.lpos.map((l, k) => `<button class="btn ghost block" style="margin-top:${k ? 8 : 10}px" data-view="lpos|${esc(l.file_path)}|LPO ${esc(l.po_number)}">${t('View LPO')} <span dir="ltr">${esc(l.po_number)}</span> · ${fmt(l.po_date)}${lpoQ(l, r.id) ? ' · ' + fq(lpoQ(l, r.id).q, lpoQ(l, r.id).u) : ''}${k === 0 && r.lpos.length > 1 ? ' · ' + t('first LPO – used in reports') : ''}</button>`).join('')}
+      ${r.lpos.map((l, k) => `<button class="btn ghost block" style="margin-top:${k ? 8 : 10}px" data-view="lpos|${esc(l.file_path)}|LPO ${esc(l.po_number)}">${t('View LPO')} <span dir="ltr">${esc(l.po_number)}</span> · ${fmt(l.po_date)}${lpoQ(l, r.id) ? ' · ' + fq(lpoQ(l, r.id).q, lpoQ(l, r.id).u) : ''}${k === 0 && r.lpos.length > 1 ? ' · ' + t('first LPO – used in reports') : ''}</button>${lpoNote(l, lpoQ(l, r.id)) ? `<div class="small muted" style="margin:4px 4px 0">${lpoNote(l, lpoQ(l, r.id))}</div>` : ''}`).join('')}
       ${r.psc ? `<div class="card flat" style="margin-top:10px"><div class="small muted">${t(isSup(r.psc) ? 'Planned supplier' : 'Planned subcontractor')}</div><b>${esc(r.psc.supplier || '')}</b><p class="small muted" style="margin:6px 0 0">${t('Agreement not signed yet – the item keeps its normal status until the signed agreement is uploaded on the card.')}</p></div>` : ''}
       ${can('po_dates') && D.lpos.some(x => isSC(x)) && (!r.psc || canPlan()) ? `<div class="field" style="margin-top:12px"><label>${t('Under subcontract / supplier')}</label><select class="input" id="scmv"><option value="">${t('Not under a subcontract')}</option>${D.lpos.filter(x => isSC(x) && (!x.planned || canPlan())).map(x => `<option value="${x.id}" ${cardOf(r)?.id === x.id ? 'selected' : ''}>${esc(x.supplier || '')} · ${x.planned ? t('Planned') : esc(x.po_number)}</option>`).join('')}</select></div>` : ''}
       ${r.added_by ? `<p class="small muted" style="margin-top:10px">${t('Added from the LPO form (not in the baseline list).')}</p>${mine(r.added_by) && !r.lpos.length ? `<button class="btn ghost block" id="pdel" style="color:var(--late)">${t('Delete this item')}</button>` : ''}` : ''}
@@ -2713,6 +2713,13 @@ Kindly sign and return the signed copies at your earliest convenience.
   const numF = v => { v = String(v ?? '').replace(/[, ]/g, ''); return v !== '' && !isNaN(+v) ? +v : null; };
   const fq = (n, u) => n == null ? '–' : `${Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 })}${u ? ' ' + esc(u) : ''}`;
   const lpoQ = (l, id) => l?.details?.qty?.[id] || null;
+  // 2.29.0: an LPO shared with another project. q = this project's quantity (the one used in every total), t = quantity on the LPO, o = the other project
+  const nzq = v => v === '' || v == null || isNaN(+String(v).replace(/[, ]/g, '')) ? null : +String(v).replace(/[, ]/g, '');
+  const lpoShared = x => !!x && ((nzq(x.t) != null && nzq(x.t) !== nzq(x.q)) || !!String(x.o || '').trim());
+  const shareTxt = x => !lpoShared(x) ? '' : nzq(x.t) != null && nzq(x.q) != null && nzq(x.t) !== nzq(x.q) ? t('{a} of {b} for this project', { a: fq(nzq(x.q)), b: fq(nzq(x.t), x.u) }) + (String(x.o || '').trim() ? ' · ' + t('{a} to {p}', { a: fq(nzq(x.t) - nzq(x.q), x.u), p: esc(String(x.o).trim()) }) : '') : t('shared with {p}', { p: esc(String(x.o || '').trim()) });
+  const shareRow = (x, at) => `<details class="fdet shr" style="margin:2px 0 8px" ${lpoShared(x) ? 'open' : ''}><summary class="small" style="padding:6px 0;font-weight:600">${t('Shared with another project')}</summary><div class="qrow"><div class="small" style="flex:1;min-width:0">${t('Quantity on the LPO')}</div><input class="input sm" ${at('t')} inputmode="decimal" dir="ltr" placeholder="${t('Total')}" value="${esc(x?.t ?? '')}" style="width:86px"><input class="input sm" ${at('o')} placeholder="${t('Other project')}" value="${esc(x?.o || '')}" style="width:86px"></div><p class="small muted" style="margin:0 0 8px">${t('The quantity above is this project’s share. It is the one counted in Ordered and Left to deliver.')}</p></details>`;
+  const shareVal = (v, tt, o) => { tt = nzq(tt); o = String(o || '').trim(); return { ...(tt != null && tt !== v ? { t: tt } : {}), ...(o ? { o } : {}) }; };
+  const lpoNote = (l, x) => [shareTxt(x), l.remarks ? esc(l.remarks) : ''].filter(Boolean).join(' · ');
   // 2.9.9: an item can be ordered from several suppliers – in a supplier / subcontractor card only that party's LPOs and delivery notes count
   const dnKey = (d, r, D) => { const ls = r.lpos || [], ref = squashRef(d.order_ref);
     const l = (ref && ls.find(x => squashRef(x.po_number) === ref)) || (d.supplier && ls.find(x => supKey(x.supplier) === supKey(d.supplier)));
@@ -2733,7 +2740,7 @@ Kindly sign and return the signed copies at your earliest convenience.
     const q = qtyOf(r, D), same = (a, b) => !a || !b || a === b;
     const bal = (a, b, ua, ub) => a != null && b != null && same(ua, ub) ? fq(a - b, ua || ub) : '–';
     return `<div class="qgrid"><div><span>${t('BOQ quantity')}</span><b class="pl">${q.boq != null ? fq(q.boq, q.bu) : `<i class="muted">${t(q.boqN ? 'See the BOQ lines' : 'Not linked to the BOQ')}</i>`}</b></div>
-      <div><span>${t('Ordered')}</span><b class="ac">${fq(q.ord, q.ou)}</b>${q.ol.length && !q.ordAll ? `<em>${t('{a} of {n} LPOs have a quantity', { a: q.ol.filter(x => x.q?.q != null).length, n: q.ol.length })}</em>` : ''}</div>
+      <div><span>${t('Ordered')}</span><b class="ac">${fq(q.ord, q.ou)}</b>${q.ol.length && !q.ordAll ? `<em>${t('{a} of {n} LPOs have a quantity', { a: q.ol.filter(x => x.q?.q != null).length, n: q.ol.length })}</em>` : ''}${q.ol.filter(x => lpoShared(x.q)).map(x => `<em>${shareTxt(x.q)}</em>`).join('')}</div>
       <div><span>${t('Delivered')}</span><b class="ac">${fq(q.del, q.du)}</b>${q.dl.length && !q.delAll ? `<em>${t('{a} of {n} DNs have a quantity', { a: q.dl.filter(d => d.qty != null).length, n: q.dl.length })}</em>` : ''}</div>
       <div><span>${t('Left to order')}</span><b>${bal(q.boq, q.ord, q.bu, q.ou)}</b></div><div><span>${t('Left to deliver')}</span><b>${bal(q.ord, q.del, q.ou, q.du)}</b></div></div>
       ${q.mixed ? `<div class="warnline">${t('Different units are used for this item – totals may not add up. Check the units.')}</div>` : ''}`;
@@ -2855,10 +2862,11 @@ Kindly sign and return the signed copies at your earliest convenience.
         <span class="sb ${pst(r)[0]}">${t(pst(r)[1])}</span></div>
       ${others.length ? `<div class="small muted" style="margin:2px 0 4px">${t('Also ordered from {n} – quantities here are this supplier’s only', { n: others.map(p => esc(p.name)).join(', ') })}</div>` : ''}
       <div class="pib-q"><span>${t('BOQ')} <b class="pl">${q.boq != null ? fq(q.boq, q.bu) : '–'}</b></span><span>${t('Ordered')} <b class="ac">${fq(q.ord, q.ou)}</b></span><span>${t('Delivered')} <b class="ac">${fq(q.del, q.du)}</b></span></div>
-      <div class="pib-d">${q.ol.length ? q.ol.map(({ l, q: x }) => `<button class="dchip" data-nk="lpo|${l.id}" data-view="lpos|${esc(l.file_path)}|LPO ${esc(l.po_number)}">${nbadge(isNew('lpo', l.id))}<b>LPO</b> <span dir="ltr">${esc(l.po_number)}</span> · ${fmt(l.po_date)}${x?.q != null ? ' · ' + fq(x.q, x.u) : ''}</button>`).join('')
+      <div class="pib-d">${q.ol.length ? q.ol.map(({ l, q: x }) => `<button class="dchip" data-nk="lpo|${l.id}" data-view="lpos|${esc(l.file_path)}|LPO ${esc(l.po_number)}">${nbadge(isNew('lpo', l.id))}<b>LPO</b> <span dir="ltr">${esc(l.po_number)}</span> · ${fmt(l.po_date)}${x?.q != null ? ' · ' + fq(x.q, x.u) : ''}${lpoShared(x) && nzq(x.t) != null ? ' ' + t('of {b}', { b: fq(nzq(x.t)) }) : ''}</button>`).join('')
         : r.po_source === 'subcontractor' ? `<span class="dchip off"><b>${t('Order')}</b> ${fmt(r.po_date)}${r.po_number ? ' · <span dir="ltr">' + esc(r.po_number) + '</span>' : ''} · ${t('reported')}</span>` : `<span class="dchip off">${t('No LPO yet')}</span>`}
         ${q.dl.length ? q.dl.sort((a, b) => a.received_date < b.received_date ? -1 : 1).map(d => `<button class="dchip dn" data-nk="dn|${d.id}" data-view="delivery-notes|${esc(d.file_path)}|DN ${esc(d.dn_number || '')}">${nbadge(isNew('dn', d.id))}<b>DN</b> <span dir="ltr">${esc(d.dn_number || '–')}</span> · ${fmt(d.received_date)}${d.qty != null ? ' · ' + fq(d.qty, d.unit) : ''}</button>`).join('')
-        : r.sub_delivery ? `<span class="dchip off dn"><b>${t('Delivered')}</b> ${fmt(r.sub_delivery)} · ${t('reported')}</span>` : `<span class="dchip off dn">${t('No delivery note yet')}</span>`}</div></div>`;
+        : r.sub_delivery ? `<span class="dchip off dn"><b>${t('Delivered')}</b> ${fmt(r.sub_delivery)} · ${t('reported')}</span>` : `<span class="dchip off dn">${t('No delivery note yet')}</span>`}</div>
+      ${q.ol.filter(({ l, q: x }) => lpoNote(l, x)).map(({ l, q: x }) => `<div class="small muted" style="margin:2px 2px 0"><span dir="ltr">${esc(l.po_number)}</span>: ${lpoNote(l, x)}</div>`).join('')}</div>`;
   }
   const bindViews = el => $$('[data-view]', el).forEach(b => b.onclick = e => { e.stopPropagation(); const [bk, p, ti] = b.dataset.view.split('|');
     if (b.dataset.nk) { const [k, r] = b.dataset.nk.split('|'); markSeen([[k, r]]); b.querySelector('.ndot')?.remove(); } openFile(bk, p, p.split('/').pop(), ti); });
@@ -2866,17 +2874,19 @@ Kindly sign and return the signed copies at your earliest convenience.
   function qtySheet(r, D) {
     const q = qtyOf(r, D), u0 = q.ou || q.du || r.boq_unit || '';
     const line = (k, label, qq, uu) => `<div class="qrow"><div class="small" style="flex:1;min-width:0">${label}</div><input class="input sm" data-q="${k}" inputmode="decimal" dir="ltr" placeholder="${t('Qty')}" value="${qq ?? ''}" style="width:96px"><input class="input sm" data-u="${k}" list="unitl" placeholder="${t('Unit')}" value="${esc(uu || u0)}" style="width:76px"></div>`;
+    const lline = (l, x) => line('l' + l.id, `<b dir="ltr">${esc(l.po_number)}</b> · ${fmt(l.po_date)}`, x?.q, x?.u) + shareRow(x, k => `data-${k}="l${l.id}"`);
     sheet(`<h2 style="margin:0 0 4px">${t('Quantities')}</h2><div class="small muted">${esc(r.material)}</div>${unitList()}
-      ${q.ol.length ? `<div class="small muted" style="margin:12px 0 4px">${t('Ordered – per LPO')}</div>${q.ol.map(({ l, q: x }) => line('l' + l.id, `<b dir="ltr">${esc(l.po_number)}</b> · ${fmt(l.po_date)}`, x?.q, x?.u)).join('')}` : `<p class="small muted">${t('No LPO for this item yet.')}</p>`}
+      ${q.ol.length ? `<div class="small muted" style="margin:12px 0 4px">${t('Ordered – per LPO')}</div>${q.ol.map(({ l, q: x }) => lline(l, x)).join('')}` : `<p class="small muted">${t('No LPO for this item yet.')}</p>`}
       ${q.dl.length ? `<div class="small muted" style="margin:12px 0 4px">${t('Delivered – per delivery note')}</div>${q.dl.map(d => line('d' + d.id, `<b dir="ltr">DN ${esc(d.dn_number || '–')}</b> · ${fmt(d.received_date)}`, d.qty, d.unit)).join('')}` : ''}
       <p class="small muted" style="margin-top:10px">${t('BOQ quantity comes from the BOQ section (coming soon).')}</p>
       <button class="btn block" id="qgo">${t('Save')}</button>`, (el, close) => { el.guard = true;
       $('#qgo', el).onclick = async () => {
         const b = $('#qgo', el); b.disabled = true;
         try {
-          for (const { l } of q.ol) { const v = numF($(`[data-q="l${l.id}"]`, el).value), u = $(`[data-u="l${l.id}"]`, el).value.trim() || null, old = lpoQ(l, r.id);
-            if ((old?.q ?? null) === v && (old?.u || null) === (v == null ? old?.u || null : u)) continue;
-            const qty = { ...(l.details?.qty || {}) }; if (v == null) delete qty[r.id]; else qty[r.id] = { q: v, u };
+          for (const { l } of q.ol) { const v = numF($(`[data-q="l${l.id}"]`, el).value), tt = nzq($(`[data-t="l${l.id}"]`, el).value); if (v != null && tt != null && tt < v) { b.disabled = false; return toast(t('The quantity on the LPO cannot be less than this project’s quantity.'), true); } }
+          for (const { l } of q.ol) { const v = numF($(`[data-q="l${l.id}"]`, el).value), u = $(`[data-u="l${l.id}"]`, el).value.trim() || null, old = lpoQ(l, r.id), sh = shareVal(v, $(`[data-t="l${l.id}"]`, el).value, $(`[data-o="l${l.id}"]`, el).value);
+            if ((old?.q ?? null) === v && (old?.u || null) === (v == null ? old?.u || null : u) && (old?.t ?? null) === (sh.t ?? null) && (old?.o || null) === (sh.o || null)) continue;
+            const qty = { ...(l.details?.qty || {}) }; if (v == null) delete qty[r.id]; else qty[r.id] = { q: v, u, ...sh };
             const x = await api.updateLpo(l.id, { details: { ...(l.details || {}), qty } }); l.details = x.details; }
           for (const d of q.dl) { const v = numF($(`[data-q="d${d.id}"]`, el).value), u = $(`[data-u="d${d.id}"]`, el).value.trim() || null;
             if ((d.qty ?? null) === v && (d.unit || null) === (v == null ? d.unit || null : u)) continue;
@@ -3334,7 +3344,7 @@ Document Controller – MABANI`;
       if ($('#eback', el)) $('#eback', el).onclick = () => { close(); back.go(); };
       const rows = () => { $$('#eqty [data-iq]', el).forEach(x => { Q[x.dataset.iq] = { ...(Q[x.dataset.iq] || {}), [x.dataset.k]: x.dataset.k === 'q' ? x.value : x.value }; });
         const rs = D.rows.filter(r => pick.has(r.id)); $('#ecnt', el).textContent = t('{n} selected', { n: rs.length });
-        $('#eqty', el).innerHTML = rs.length ? rs.map(r => `<div class="qrow"><div class="small" style="flex:1;min-width:0">${esc(r.material)}</div><input class="input sm" data-iq="${r.id}" data-k="q" inputmode="decimal" dir="ltr" placeholder="${t('Qty')}" value="${esc(Q[r.id]?.q ?? '')}" style="width:96px"><input class="input sm" data-iq="${r.id}" data-k="u" list="unitl" placeholder="${t('Unit')}" value="${esc(Q[r.id]?.u || '')}" style="width:76px"></div>`).join('')
+        $('#eqty', el).innerHTML = rs.length ? rs.map(r => `<div class="qrow"><div class="small" style="flex:1;min-width:0">${esc(r.material)}</div><input class="input sm" data-iq="${r.id}" data-k="q" inputmode="decimal" dir="ltr" placeholder="${t('Qty')}" value="${esc(Q[r.id]?.q ?? '')}" style="width:96px"><input class="input sm" data-iq="${r.id}" data-k="u" list="unitl" placeholder="${t('Unit')}" value="${esc(Q[r.id]?.u || '')}" style="width:76px"></div>${shareRow(Q[r.id], k => `data-iq="${r.id}" data-k="${k}"`)}`).join('')
           : `<p class="small muted" style="margin:0">${t('Tick the items first.')}</p>`; };
       rows();
       $$('#eit input', el).forEach(c => c.onchange = () => { c.checked ? pick.add(+c.value) : pick.delete(+c.value); rows(); });
@@ -3343,7 +3353,8 @@ Document Controller – MABANI`;
         const no = $('#eno', el).value.trim(), dt = $('#edt', el).value;
         if (!no) return toast(t('Enter the LPO number.'), true); if (!dt || dt > today()) return toast(t('Enter the LPO date – not in the future.'), true);
         if (!pick.size) return toast(t('Tick at least one item – or delete the LPO.'), true);
-        const qty = {}; $$('#eqty [data-iq][data-k="q"]', el).forEach(x => { const v = numF(x.value); if (v != null) qty[x.dataset.iq] = { q: v, u: $(`#eqty [data-iq="${x.dataset.iq}"][data-k="u"]`, el).value.trim() || null }; });
+        const qty = {}; let badQ = false; $$('#eqty [data-iq][data-k="q"]', el).forEach(x => { const v = numF(x.value), g = k => $(`#eqty [data-iq="${x.dataset.iq}"][data-k="${k}"]`, el).value; if (v != null) { if (nzq(g('t')) != null && nzq(g('t')) < v) badQ = true; qty[x.dataset.iq] = { q: v, u: g('u').trim() || null, ...shareVal(v, g('t'), g('o')) }; } });
+        if (badQ) return toast(t('The quantity on the LPO cannot be less than this project’s quantity.'), true);
         const b = $('#ego', el); b.disabled = true; b.textContent = t('Saving…');
         try { const ids = [...pick], was = l.item_ids || [];
           await api.updateLpo(l.id, { po_number: no, po_date: dt, supplier: $('#esu', el).value.trim() || null, remarks: $('#ere', el).value.trim() || null, item_ids: ids, details: { ...(l.details || {}), qty } });
@@ -3402,9 +3413,10 @@ Document Controller – MABANI`;
       const qv = {}; const qtyRows = () => { $$('#lqty [data-iq]', el).forEach(x => { qv[x.dataset.iq] = { ...(qv[x.dataset.iq] || {}), [x.dataset.k]: x.value }; });
         const rows = D.rows.filter(r => pick.has(r.id)); $('#lqtw', el).classList.toggle('hidden', isSC(type));
         $('#lqty', el).innerHTML = rows.length ? rows.map(r => { const u0 = qv[r.id]?.u ?? (r.lpos?.map(l => lpoQ(l, r.id)?.u).find(Boolean) || r.boq_unit || '');
-          return `<div class="qrow"><div class="small" style="flex:1;min-width:0">${esc(r.material)}</div><input class="input sm" data-iq="${r.id}" data-k="q" inputmode="decimal" dir="ltr" placeholder="${t('Qty')}" value="${esc(qv[r.id]?.q || '')}" style="width:96px"><input class="input sm" data-iq="${r.id}" data-k="u" list="unitl" placeholder="${t('Unit')}" value="${esc(u0)}" style="width:76px"></div>`; }).join('')
+          return `<div class="qrow"><div class="small" style="flex:1;min-width:0">${esc(r.material)}</div><input class="input sm" data-iq="${r.id}" data-k="q" inputmode="decimal" dir="ltr" placeholder="${t('Qty')}" value="${esc(qv[r.id]?.q || '')}" style="width:96px"><input class="input sm" data-iq="${r.id}" data-k="u" list="unitl" placeholder="${t('Unit')}" value="${esc(u0)}" style="width:76px"></div>${shareRow(qv[r.id], k => `data-iq="${r.id}" data-k="${k}"`)}`; }).join('')
           : `<p class="small muted" style="margin:0">${t('Tick the items first.')}</p>`; };
-      const readQty = () => { const out = {}; $$('#lqty [data-iq][data-k="q"]', el).forEach(x => { const v = numF(x.value); if (v != null) out[x.dataset.iq] = { q: v, u: $(`#lqty [data-iq="${x.dataset.iq}"][data-k="u"]`, el).value.trim() || null }; }); return out; };
+      const readQty = () => { const out = {}; $$('#lqty [data-iq][data-k="q"]', el).forEach(x => { const v = numF(x.value), g = k => $(`#lqty [data-iq="${x.dataset.iq}"][data-k="${k}"]`, el).value; if (v != null) out[x.dataset.iq] = { q: v, u: g('u').trim() || null, ...shareVal(v, g('t'), g('o')) }; }); return out; };
+      const badShare = () => $$('#lqty [data-iq][data-k="q"]', el).some(x => { const v = numF(x.value), tt = nzq($(`#lqty [data-iq="${x.dataset.iq}"][data-k="t"]`, el).value); return v != null && tt != null && tt < v; });
       const bindPick = c => c.onchange = () => { c.checked ? pick.add(+c.value) : pick.delete(+c.value); $('#lcnt', el).textContent = pick.size ? t('{n} selected', { n: pick.size }) : ''; more(); qtyRows(); };
       $$('.lpi input', el).forEach(bindPick);
       $('#lnew', el).onclick = () => { $('#lnewf', el).classList.toggle('hidden'); $('#lnm', el).value = $('#lq', el).value; $('#lnm', el).focus(); };
@@ -3426,6 +3438,7 @@ Document Controller – MABANI`;
         if (dt > today()) return toast(t('The date cannot be in the future.'), true);
         if (isSC(type)) { const other = D.rows.filter(r => pick.has(r.id) && r.sc); if (other.length && !confirm(t('{m} is already under a subcontract. Move it to this one?', { m: other.map(r => r.material).join(', ') }))) return; }
         if (!pick.size) return toast(t('Tick at least one item.'), true);
+        if (!isSC(type) && badShare()) return toast(t('The quantity on the LPO cannot be less than this project’s quantity.'), true);
         if (D.lpos.some(l => (l.po_number || '').toLowerCase() === no.toLowerCase()) && !confirm(t('LPO {n} was already entered. Add it again?', { n: no }))) return;
         const b = $('#lgo', el); b.disabled = true; b.textContent = t('Saving…');
         try { const doc = await docFromFiles(files); const ext = /pdf$/i.test(doc.type) || /\.pdf$/i.test(doc.name || '') ? 'pdf' : 'pdf';
