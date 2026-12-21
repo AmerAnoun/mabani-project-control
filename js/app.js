@@ -399,7 +399,7 @@
     // Today: due first, then counts waiting, then the person's own entries not done yet, then the ones done
     const rank = x => /class="s due"/.test(x.sub) ? 0 : /class="s info"/.test(x.sub) ? 1 : /class="s done"/.test(x.sub) ? 3 : 2;
     const todayList = tiles.filter(x => x.mine || rank(x) < 2).sort((a, b) => rank(a) - rank(b));
-    const todayHtml = S.perms.length ? `<div class="today"><h2>${t('Today')}</h2>${todayList.length ? `<div class="trows">${todayList.map(x => `<button class="trow" onclick="location.hash='${x.h}'"><span class="ic">${x.ic}</span><span class="t">${t(x.tt)}</span>${x.sub}</button>`).join('')}</div>` : `<div class="small muted">${t('Nothing is waiting for you today.')}</div>`}</div>` : '';
+    const todayHtml = S.perms.length ? `<div class="today"><h2>${t('Your tasks')}</h2>${todayList.length ? `<div class="trows">${todayList.map(x => `<button class="trow" onclick="location.hash='${x.h}'"><span class="ic">${x.ic}</span><span class="t">${t(x.tt)}</span>${x.sub}</button>`).join('')}</div>` : `<div class="small muted">${t('Nothing is waiting for you today.')}</div>`}</div>` : '';
     const groupsHtml = GROUPS.map(([g, l, ar]) => { const list = tiles.filter(x => x.g === g); return list.length ? `<div class="hgroup"><h2>${isAr() && ar ? ar : t(l)}</h2><div class="tiles">${list.map(tileHtml).join('')}</div></div>` : ''; }).join('');
     shell(null, `
       <div class="hello"><div class="date">${dateTxt}</div><h1>${t(greet)}، ${esc(displayName(S.me))}</h1>
@@ -937,6 +937,11 @@
         if (!setupRow?.data?.baseline?.length) throw new Error(t('The plan set-up is missing. Publish the dashboard workbook once (Programme (P6) page).'));
         if (!exp) throw new Error(t('Load the P6 update export in Programme (P6) first.'));
         const text = new TextDecoder('latin1').decode(exp.bytes), prog = window.DashCalc.progressFromXER(window.XER, text);
+        // 2.28.8: contract terms for the report when the finance update does not carry them: project terms, else the latest issued report that has them
+        const terms0 = { ...(await api.terms(pid).catch(() => null) || {}) };
+        for (const r of reps.slice().sort((a, b) => String(b.data_date).localeCompare(String(a.data_date))).slice(0, 6)) { if (terms0.advance_pct != null && terms0.retention_pct != null) break;
+          const pc = await api.commercial(r.id).catch(() => null); if (pc) { terms0.advance_pct = terms0.advance_pct ?? pc.advance_pct ?? null; terms0.retention_pct = terms0.retention_pct ?? pc.retention_pct ?? null; } }
+        IS.terms0 = terms0;
         Object.assign(IS, { pid, setup: setupRow.data, exp, text, prog, reps, fin, issues, photos: photos.filter(p => purposeOf(p) === 'progress'), dd: prog.dataDate, type: 'Weekly', pick: null, extra: null, look: null, sel: null, seen: null, issT: Date.now(), stale: false, caps: null, built: null });
       } catch (err) { shell('Issue the report', `<div class="card">${esc(err.message)}</div>`, { back: true }); IS.pid = null; return; }
     }
@@ -1012,8 +1017,8 @@
       const issues = IS.issues.filter(x => x.status !== 'closed' && IS.sel[x.id]).map(x => x.text).slice(0, 5);
       const look = String(IS.look || '').split('\n').map(x => x.trim()).filter(Boolean).slice(0, 5);
       const photos = frames.map((f, i) => { const p = ph(IS.pick[i]); return { area: f.area, caption: IS.caps[i] || '', date: p ? p.taken_on : null, file: p ? (p.file_path || '').split('/').pop() : '', _p: p }; });
-      const commercial = { contract_sum: c.contract_sum ?? IS.setup.contract_sum, ipc_no: c.ipc_no ?? 0, certified: c.certified ?? 0, paid: c.paid ?? 0, advance_pct: c.advance_pct ?? null, advance_recovered: c.advance_recovered ?? 0,
-        retention_pct: c.retention_pct ?? null, retention_held: c.retention_held ?? 0, vo_approved_no: c.vo_approved_no ?? 0, vo_approved_value: c.vo_approved_value ?? 0, vo_pending_no: c.vo_pending_no ?? 0, vo_pending_value: c.vo_pending_value ?? 0 };
+      const commercial = { contract_sum: c.contract_sum ?? IS.setup.contract_sum, ipc_no: c.ipc_no ?? 0, certified: c.certified ?? 0, paid: c.paid ?? 0, advance_pct: c.advance_pct ?? IS.terms0?.advance_pct ?? null, advance_recovered: c.advance_recovered ?? 0,
+        retention_pct: c.retention_pct ?? IS.terms0?.retention_pct ?? null, retention_held: c.retention_held ?? 0, vo_approved_no: c.vo_approved_no ?? 0, vo_approved_value: c.vo_approved_value ?? 0, vo_pending_no: c.vo_pending_no ?? 0, vo_pending_value: c.vo_pending_value ?? 0 };
       const data = { ...calc, issues, lookahead: look, photos: photos.map(({ _p, ...x }) => x), commencement: IS.setup.commencement, completion: IS.setup.completion };
       delete data.checks; delete data.activities; delete data.matched; delete data.planned_value; delete data.data_date;
       return { snap: { data_date: dd, report_type: IS.type, report_no: no, data, commercial }, photos };
@@ -3938,6 +3943,10 @@ Document Controller – MABANI`;
       <div class="lg"><span><i style="height:0;border-top:2px dashed var(--slate);border-radius:0;vertical-align:3px"></i>${t('Work done (by progress)')}</span><span><i style="background:var(--teal)"></i>${t('Certified')}</span><span><i style="background:#C9A227"></i>${t('Paid')}</span></div>`;
   }
   function commercialCard(com, d, hist) {
+    // 2.28.8 (Amer 21-Dec: "what happened to the advanced payment gauge?"): advance % and retention % are contract terms. A report issued before the first finance update
+    // was saved without them, which hid the advance gauge and showed retention 0%. Take them from the latest earlier report that has them.
+    if (com.advance_pct == null || com.retention_pct == null) { const back = k => { const h = (hist || []).slice().reverse().find(x => x.c && x.c[k] != null); return h ? h.c[k] : null; };
+      com = { ...com, advance_pct: com.advance_pct ?? back('advance_pct'), retention_pct: com.retention_pct ?? back('retention_pct') }; }
     const cs = com.contract_sum || 0, rev = cs + (com.vo_approved_value || 0);
     const cert = com.certified || 0, paid = Math.min(com.paid || 0, cert || com.paid || 0), wd = d.earned_value ?? ((d.actual || 0) * cs);
     const adv = cs * (com.advance_pct || 0), rec = com.advance_recovered || 0, ret = com.retention_held || 0;
