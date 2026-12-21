@@ -2713,6 +2713,8 @@ Kindly sign and return the signed copies at your earliest convenience.
   const numF = v => { v = String(v ?? '').replace(/[, ]/g, ''); return v !== '' && !isNaN(+v) ? +v : null; };
   const fq = (n, u) => n == null ? '–' : `${Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 })}${u ? ' ' + esc(u) : ''}`;
   const lpoQ = (l, id) => l?.details?.qty?.[id] || null;
+  // 2.29.1: a reference read off a form sometimes carries the labels printed beside it ("# Date PO20261129-9") – keep the reference only
+  const cleanRef = s => String(s || '').replace(/^(?:\s*(?:[#:]|date\b|ref\.?(?=[\s:#])|no\.?(?=[\s:#])|number\b|purchase order\b|lpo(?=[\s:#])))+\s*/i, '').trim() || String(s || '').trim();
   // 2.29.0: an LPO shared with another project. q = this project's quantity (the one used in every total), t = quantity on the LPO, o = the other project
   const nzq = v => v === '' || v == null || isNaN(+String(v).replace(/[, ]/g, '')) ? null : +String(v).replace(/[, ]/g, '');
   const lpoShared = x => !!x && ((nzq(x.t) != null && nzq(x.t) !== nzq(x.q)) || !!String(x.o || '').trim());
@@ -3398,7 +3400,7 @@ Document Controller – MABANI`;
         $('#lscn', el).classList.toggle('hidden', !sc); $('#lscd', el).classList.toggle('hidden', !sc); $('#lgo', el).textContent = t(sp ? 'Save supplier agreement' : sc ? 'Save subcontract' : 'Save LPO'); more(); qtyRows(); });
       $('#lpcgo', el).onclick = () => { const o = parseClaude($('#lpc', el).value); if (!o.kind || o.kind === 'DN') return toast(t('Paste the LPO or contract answer from Claude.'), true);
         const ty = o.kind === 'CONTRACT' ? (/supplier|supply/i.test(o.type || '') ? 'supplier' : 'subcontract') : 'lpo'; if (!pre.parent) $(`#ltype [data-t="${ty}"]`, el)?.click();
-        setV(el, '#lno', o['lpo no'] || o['reference no'] || o['contract no']); setV(el, '#ldt', o['lpo date'] || o['contract date'] || o.date); setV(el, '#lsu', o.supplier || o.party || o.subcontractor);
+        setV(el, '#lno', cleanRef(o['lpo no'] || o['reference no'] || o['contract no'])); setV(el, '#ldt', o['lpo date'] || o['contract date'] || o.date); setV(el, '#lsu', o.supplier || o.party || o.subcontractor);
         const miss = []; o.items.forEach(it => { const r = nmMatch(D.rows, it.name); if (!r) return miss.push(it.name); const c = $(`#lit input[value="${r.id}"]`, el); if (c && !c.checked) { c.checked = true; c.onchange(); } if (it.q != null) { const qi = $(`#lqty [data-iq="${r.id}"][data-k="q"]`, el), ui = $(`#lqty [data-iq="${r.id}"][data-k="u"]`, el); if (qi) qi.value = it.q; if (ui && it.u) ui.value = it.u; } });
         if (ty !== 'lpo') { const m = { amount: '#scv', pricing: '#scpb', breakdown: '#scbk', duration: '#scdu', start: '#scs', finish: '#scf', scope: '#scw', payment: '#sc_payment', advance: '#sc_advance', retention: '#sc_retention', security: '#sc_security', penalty: '#sc_penalty', dlp: '#sc_dlp', warranty: '#sc_warranty', contact: '#scn', position: '#sct', mobile: '#scp', office: '#sco2', email: '#sce', address: '#sca' };
           Object.entries(m).forEach(([k, sel]) => setV(el, sel, k === 'amount' ? String(numF(String(o[k] || '').replace(/[^\d.]/g, '')) ?? '') : k === 'pricing' ? (/lump/i.test(o[k] || '') ? 'Lump sum' : /supply/i.test(o[k] || '') ? 'Unit rates – supply only' : /measur|unit/i.test(o[k] || '') ? 'Re-measured (unit rates)' : '') : o[k]));
@@ -3583,7 +3585,7 @@ Document Controller – MABANI`;
       $('#df2', el).onchange = e => { setFiles([...e.target.files], e.target.files.length === 1 ? e.target.files[0].name : t('{n} photos', { n: e.target.files.length })); if (files.length) autoRead(files); };
       $('#dscan', el).onclick = () => scanDoc((fs, cs) => { setFiles(fs, t('Scanned – {n} page(s)', { n: fs.length })); autoRead(fs, cs); }, t('Scan delivery note'));
       $('#dpcgo', el).onclick = () => { const o = parseClaude($('#dpc', el).value); if (o.kind && o.kind !== 'DN') return toast(t('This is not a delivery-note answer.'), true);
-        setV(el, '#dno', o['dn no'] || o['dn number']); setV(el, '#dpd', o['dn date'] || o.date); setV(el, '#dsu', o.supplier); setV(el, '#dor', o['lpo ref'] || o['lpo no'] || o['order ref']);
+        setV(el, '#dno', o['dn no'] || o['dn number']); setV(el, '#dpd', o['dn date'] || o.date); setV(el, '#dsu', o.supplier); setV(el, '#dor', cleanRef(o['lpo ref'] || o['lpo no'] || o['order ref']));
         if (o.received) setV(el, '#ddt', o.received);
         const it = o.items[0] || (o.item ? { name: o.item } : null), r = it && nmMatch(D.rows, it.name); if (r) setV(el, '#dit', String(r.id));
         const q = it?.q ?? numF(o.quantity); if (q != null) { setV(el, '#dqty', q); setV(el, '#dunit', it?.u || o.unit); }
