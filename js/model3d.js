@@ -207,6 +207,29 @@
     MAT.coping = S({ color: 0xCFC7B6, roughness: 0.8 }); MAT.rail = S({ color: 0xCFE3EA, metalness: 0.3, roughness: 0.08, transparent: true, opacity: 0.38 });   // clear glass handrails MAT.behind = new T.MeshLambertMaterial({ color: 0xB3412E, transparent: true, opacity: 0.3, depthWrite: false });
     MAT.pavV.userData.flat = 0x8f8b84; MAT.pavP.userData.flat = 0xc2beb6;
     MAT.glassOp = S({ color: 0x51697A, metalness: 0.8, roughness: 0.07, envMapIntensity: 1.7 });   // 2.29.3: opaque glass (ladies' prayer room), same tint and grid as the clear glass
+    // 2.29.9 (Amer 21-Dec "yes": both prayer hall entrances as per the tender schedules): black frames and steel pull handles of the hall screen W 06, carved teak leaf of the door D 01
+    MAT.frameBk = S({ color: 0x1B1D20, metalness: 0.55, roughness: 0.42 }); MAT.pull = S({ color: 0xC9CED2, metalness: 0.9, roughness: 0.28 });
+    // leaf 1.30 x 3.00 m in the left 448 px (six-pointed stars on a triangular grid of 0.867 m with hexagons, bars and Y pieces between them, as drawn on the schedule); right strip: plain teak (frame) over steel (handle)
+    const starC = bump => cv(512, 1024, (x, W, H) => { const kx = 448 / 1.3, ky = H / 3, a = 1.3 / 1.5, h = 0.75, bd = 0.075; let sd = 4711; const rr = () => (sd = (sd * 16807) % 2147483647) / 2147483647;   // own random numbers, so the other textures and the trees stay as they were
+      const path = pts => { x.beginPath(); pts.forEach((p, i) => i ? x.lineTo(p[0] * kx, p[1] * ky) : x.moveTo(p[0] * kx, p[1] * ky)); x.closePath(); };
+      const piece = (pts, c) => { path(pts); x.fillStyle = bump ? '#ffffff' : '#93603A'; x.fill(); x.lineWidth = 3; x.strokeStyle = bump ? '#000000' : '#36200F'; x.stroke();
+        path(pts.map(p => [c[0] + (p[0] - c[0]) * 0.5, c[1] + (p[1] - c[1]) * 0.5])); x.lineWidth = 2; x.strokeStyle = bump ? '#707070' : '#5E3A20'; x.stroke(); };
+      x.fillStyle = bump ? '#000000' : '#7A4E31'; x.fillRect(448, 0, 64, 512); x.fillStyle = bump ? '#000000' : '#C9CED2'; x.fillRect(448, 512, 64, 512);
+      x.fillStyle = bump ? '#ffffff' : '#93603A'; x.fillRect(0, 0, 448, H); x.fillStyle = bump ? '#000000' : '#623D22'; x.fillRect(bd * kx, bd * ky, (1.3 - 2 * bd) * kx, (3 - 2 * bd) * ky);
+      x.save(); x.beginPath(); x.rect(bd * kx, bd * ky, (1.3 - 2 * bd) * kx, (3 - 2 * bd) * ky); x.clip();
+      const dirs = [[a, 0], [a / 2, h], [-a / 2, h]];
+      for (let r = -1; r <= 5; r++) for (let k = -2; k <= 3; k++) { const p = [0.65 + (k + (r & 1 ? 0.5 : 0)) * a, 0.375 + r * h];
+        piece(Array.from({ length: 12 }, (_, i) => { const R = i % 2 ? 0.081 : 0.14, t = -Math.PI / 2 + i * Math.PI / 6; return [p[0] + R * Math.cos(t), p[1] + R * Math.sin(t)]; }), p);
+        for (const d of dirs) { const u = [d[0] / a, d[1] / a], n = [-u[1], u[0]], at = (t, s, w) => [p[0] + d[0] * t + u[0] * s + n[0] * w, p[1] + d[1] * t + u[1] * s + n[1] * w];
+          for (const t of [0.315, 0.685]) piece([at(t, 0.1, 0), at(t, 0.045, 0.062), at(t, -0.045, 0.062), at(t, -0.1, 0), at(t, -0.045, -0.062), at(t, 0.045, -0.062)], at(t, 0, 0));
+          piece([at(0.5, 0.022, 0.062), at(0.5, -0.022, 0.062), at(0.5, -0.022, -0.062), at(0.5, 0.022, -0.062)], at(0.5, 0, 0)); }
+        for (const sg of [1, -1]) { const g = [p[0] + a / 2, p[1] + sg * h / 3], Y = [];      // Y piece in the middle of each triangle, arms towards the middles of its sides
+          for (let i = 0; i < 3; i++) { const t = -sg * Math.PI / 2 + i * 2 * Math.PI / 3, dx = Math.cos(t), dy = Math.sin(t), L = 0.2, w = 0.042, tb = t + Math.PI / 3, cr = w / Math.sin(Math.PI / 3);
+            Y.push([g[0] + dx * L + dy * w, g[1] + dy * L - dx * w], [g[0] + dx * L - dy * w, g[1] + dy * L + dx * w], [g[0] + Math.cos(tb) * cr, g[1] + Math.sin(tb) * cr]); }
+          piece(Y, g); } }
+      x.restore(); x.lineWidth = 3; x.strokeStyle = bump ? '#000000' : '#36200F'; x.strokeRect(bd * kx, bd * ky, (1.3 - 2 * bd) * kx, (3 - 2 * bd) * ky);
+      if (!bump) for (let i = 0; i < 420; i++) { x.strokeStyle = `rgba(${rr() < .5 ? '255,214,160' : '24,10,0'},${0.03 + rr() * 0.06})`; x.lineWidth = 1; const gx = rr() * 448, gy = rr() * H; x.beginPath(); x.moveTo(gx, gy); x.lineTo(gx + (rr() - .5) * 3, gy + 30 + rr() * 90); x.stroke(); } });
+    MAT.teak = S({ color: 0xffffff, map: (t => { t.wrapS = t.wrapT = T.ClampToEdgeWrapping; return t; })(tex(starC(false), 1, 1)), bumpMap: new T.CanvasTexture(starC(true)), bumpScale: 1.5, roughness: 0.5 });
     Object.values(MAT).forEach(m => { if (m !== MAT.glass) m.side = T.DoubleSide; });   // so a section cut does not look hollow
     const mat0 = mat;
     mat = function (e) {
@@ -241,6 +264,37 @@
         const shp = new T.Shape(e.p.map(p => new T.Vector2(p[0], p[1]))); for (const hl of e.hl || []) shp.holes.push(new T.Path(hl.map(p => new T.Vector2(p[0], p[1]))));
         const g = new T.ExtrudeGeometry(shp, { depth: 0.06, bevelEnabled: false }); g.rotateX(-Math.PI / 2); g.translate(0, e.z[1], 0);
         const m = new T.Mesh(g, MAT.coping); m.userData.own = MAT.coping; m.castShadow = true; return m;
+      }
+      if (e.g === 'DW' && e.p && e.lf) {   // 2.29.9: door with one carved teak leaf (D 01): teak architrave, carved leaf on both faces, lever handles
+        const f = frameOf(e); if (!f) return null;
+        const z0 = e.z[0], lf = e.lf, sm = (f.s0 + f.s1) / 2, tm = (f.t0 + f.t1) / 2, th = f.th, ang = Math.atan2(f.dy, f.dx), jw = (lf.fw - lf.w) / 2, parts = [];
+        const add = (g, sx, z, t, u, v) => { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) u == null ? uv.setX(i, uv.getX(i) * 0.875) : uv.setXY(i, u, v);
+          g.rotateY(ang); g.translate(f.a[0] + f.dx * sx + f.nx * (tm + t), z, -(f.a[1] + f.dy * sx + f.ny * (tm + t))); parts.push(g.index ? g.toNonIndexed() : g); };
+        add(new T.PlaneGeometry(lf.w, lf.h), sm, z0 + lf.h / 2, -(th / 2 + 0.004)); add(new T.PlaneGeometry(lf.w, lf.h).rotateY(Math.PI), sm, z0 + lf.h / 2, th / 2 + 0.004);
+        for (const sg of [-1, 1]) add(new T.BoxGeometry(jw, lf.fh, th + 0.06), sm + sg * (lf.w + jw) / 2, z0 + lf.fh / 2, 0, 0.94, 0.75);
+        add(new T.BoxGeometry(lf.fw, lf.fh - lf.h, th + 0.06), sm, z0 + (lf.h + lf.fh) / 2, 0, 0.94, 0.75);
+        for (const sg of [-1, 1]) { add(new T.BoxGeometry(0.055, 0.055, 0.03), sm + lf.w / 2 - 0.09, z0 + 1.05, sg * (th / 2 + 0.018), 0.94, 0.25); add(new T.BoxGeometry(0.15, 0.024, 0.024), sm + lf.w / 2 - 0.14, z0 + 1.05, sg * (th / 2 + 0.05), 0.94, 0.25); }
+        let n = 0; parts.forEach(g => n += g.attributes.position.count); const P = new Float32Array(n * 3), N = new Float32Array(n * 3), U = new Float32Array(n * 2); let o = 0;
+        parts.forEach(g => { P.set(g.attributes.position.array, o * 3); N.set(g.attributes.normal.array, o * 3); U.set(g.attributes.uv.array, o * 2); o += g.attributes.position.count; g.dispose(); });
+        const G = new T.BufferGeometry(); G.setAttribute('position', new T.BufferAttribute(P, 3)); G.setAttribute('normal', new T.BufferAttribute(N, 3)); G.setAttribute('uv', new T.BufferAttribute(U, 2));
+        const m = new T.Mesh(G, MAT.teak); m.userData.own = MAT.teak; m.castShadow = true; return m;
+      }
+      if (e.g === 'DW' && e.p && e.fr) {   // 2.29.9: glazed screen with its real frame layout (hall entrance W 06): mullions, transom at the door head, double doors with pull handles
+        const f = frameOf(e); if (!f) return null;
+        const fr = e.fr, z0 = e.z[0], z1 = e.z[1], zt = z0 + fr.tr, tm = (f.t0 + f.t1) / 2, w = 0.06, d = 0.16, bx = [], hd = [], drs = fr.dr || [];
+        bx.push([f.s0 + w / 2, (z0 + z1) / 2, w, z1 - z0, d, 0], [f.s1 - w / 2, (z0 + z1) / 2, w, z1 - z0, d, 0], [f.s0 + f.L / 2, z1 - w / 2, f.L, w, d, 0], [f.s0 + f.L / 2, zt, f.L, w, d, 0]);
+        for (const s of fr.v || []) bx.push([f.s0 + s, (z0 + zt) / 2, w, zt - z0, d, 0]);
+        for (const s of fr.vt || []) bx.push([f.s0 + s, (zt + z1) / 2, w, z1 - zt, d, 0]);
+        const cuts = [0].concat(...drs, [f.L]);   // the fixed panels between the doors get a bottom rail
+        for (let i = 0; i < cuts.length; i += 2) if (cuts[i + 1] - cuts[i] > 0.1) bx.push([f.s0 + (cuts[i] + cuts[i + 1]) / 2, z0 + w / 2, cuts[i + 1] - cuts[i], w, d, 0]);
+        for (const [a, b] of drs) { const c = f.s0 + (a + b) / 2, hz = (z0 + zt) / 2, hh = zt - z0;
+          bx.push([c, hz, 0.1, hh, 0.06, 0], [f.s0 + a + w / 2 + 0.025, hz, 0.05, hh, 0.06, 0], [f.s0 + b - w / 2 - 0.025, hz, 0.05, hh, 0.06, 0], [c, z0 + 0.06, b - a, 0.12, 0.06, 0], [c, zt - w / 2 - 0.03, b - a, 0.06, 0.06, 0]);
+          for (const s of [c - 0.1, c + 0.1]) for (const t of [-1, 1]) hd.push([s, z0 + 1.25, 0.03, 0.9, 0.03, t * 0.08], [s, z0 + 0.95, 0.02, 0.02, 0.05, t * 0.055], [s, z0 + 1.55, 0.02, 0.02, 0.05, t * 0.055]); }
+        const M4 = new T.Matrix4(), q = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.atan2(f.dy, f.dx)), fm = fr.bk ? MAT.frameBk : MAT.frame;
+        const fill = (im, L) => { L.forEach(([sx, z, bw, bh, bd, t], k) => { M4.compose(new T.Vector3(f.a[0] + f.dx * sx + f.nx * (tm + t), z, -(f.a[1] + f.dy * sx + f.ny * (tm + t))), q, new T.Vector3(bw, bh, bd)); im.setMatrixAt(k, M4); }); im.castShadow = true; return im; };
+        const im = fill(new T.InstancedMesh(unit, fm, bx.length), bx); im.userData.own = fm;
+        if (hd.length) im.add(fill(new T.InstancedMesh(unit, MAT.pull, hd.length), hd));
+        return im;
       }
       if (e.g === 'DW' && e.p && /wooden|external door/i.test(e.n || '')) {   // door: frame, meeting stile, handles
         const f = frameOf(e); if (!f) return null;
@@ -360,7 +414,7 @@
     const bkKey = e => { const g = e.g, l = (e.n || '').toLowerCase();
       if (g === 'CLD') return (e.col || '').toUpperCase() === '#D8C8A8' ? 'trav' : 'white';
       if (g === 'MIN') return l.includes('crescent') ? 'gold' : 'white';
-      if (g === 'DW') return l.includes('decorative') ? 'lattice' : (l.includes('wooden') || l.includes('external door')) ? 'wood' : l.includes('handrail') ? 'rail' : l.includes('ladder') ? 'steel' : 'glass';
+      if (g === 'DW') return e.lf ? 'teak' : l.includes('decorative') ? 'lattice' : (l.includes('wooden') || l.includes('external door')) ? 'wood' : l.includes('handrail') ? 'rail' : l.includes('ladder') ? 'steel' : 'glass';
       if (g === 'PAR') return e.z[1] > 11 ? 'trav' : 'white';
       if (g === 'RF' || g === 'TR') return 'roof';
       if (g === 'WFN') return l.includes('gold') ? 'gold' : (l.includes('kufic') || l.includes('wallpaper')) ? 'kufw' : l.includes('travertine') ? 'trav' : l.includes('porcelain') ? 'tile' : 'plaster';
