@@ -202,8 +202,8 @@
     MAT.stucco = S({ color: 0xF3EEE2, roughness: 0.95 });
     MAT.kufic = S({ color: 0xffffff, map: tex(kuficC('#b8923d', '#f0d68a'), 1 / 0.65, 1 / 0.65), metalness: 0.7, roughness: 0.35, emissive: 0x2a1f06 });
     MAT.kufw = S({ color: 0xffffff, map: tex(kuficC('#e4dccb', '#cfc5ae'), 1 / 0.65, 1 / 0.65), roughness: 0.9 });
-    MAT.cove = S({ color: 0xFFF1CF, emissive: 0xFFE2A6, emissiveIntensity: 1.6, roughness: 1 });
-    MAT.cryst = S({ color: 0xFFFFFF, emissive: 0xFFF0CC, emissiveIntensity: 0.9, roughness: 0.15, transparent: true, opacity: 0.42, side: T.DoubleSide, depthWrite: false });
+    MAT.cove = S({ color: 0xFFFFFF, emissive: 0xF7F9FF, emissiveIntensity: 1.6, roughness: 1 });
+    MAT.cryst = S({ color: 0xFFFFFF, emissive: 0xFFFFFF, emissiveIntensity: 0.9, roughness: 0.15, transparent: true, opacity: 0.42, side: T.DoubleSide, depthWrite: false });
     MAT.coping = S({ color: 0xCFC7B6, roughness: 0.8 }); MAT.rail = S({ color: 0xCFE3EA, metalness: 0.3, roughness: 0.08, transparent: true, opacity: 0.38 });   // clear glass handrails MAT.behind = new T.MeshLambertMaterial({ color: 0xB3412E, transparent: true, opacity: 0.3, depthWrite: false });
     MAT.pavV.userData.flat = 0x8f8b84; MAT.pavP.userData.flat = 0xc2beb6;
     MAT.glassOp = S({ color: 0x51697A, metalness: 0.8, roughness: 0.07, envMapIntensity: 1.7 });   // 2.29.3: opaque glass (ladies' prayer room), same tint and grid as the clear glass
@@ -301,9 +301,9 @@
     const stars = (() => { const n = 500, p = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const a = rand() * 6.283, e = 0.12 + rand() * 1.4, R = 900; p[i * 3] = R * Math.cos(e) * Math.cos(a); p[i * 3 + 1] = R * Math.sin(e); p[i * 3 + 2] = R * Math.cos(e) * Math.sin(a); }
       const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(p, 3)); const m = new T.Points(g, new T.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, fog: false })); m.visible = false; m.frustumCulled = false; scene.add(m); return m; })();
     const lamps = []; let lampsOn = null;
-    function setLamps(list) { for (const [x, y, z, I, dist, col] of list) { const L = new T.PointLight(col || 0xffc98a, 0, dist || 16, 2); L.position.set(x, y, z); L.userData.I = I; scene.add(L); lamps.push(L); } }
+    function setLamps(list) { for (const [x, y, z, I, dist, col] of list) { const L = new T.PointLight(col || 0xf4f7ff, 0, dist || 16, 2); L.position.set(x, y, z); L.userData.I = I; scene.add(L); lamps.push(L); } }
     const hallLamps = [];
-    function setHall(list) { for (const [x, y, z, I] of list) { const L = new T.PointLight(0xfff1dc, 0, 30, 1.6); L.position.set(x, y, z); L.userData.I = I; scene.add(L); hallLamps.push(L); } }
+    function setHall(list) { for (const [x, y, z, I] of list) { const L = new T.PointLight(0xffffff, 0, 30, 1.6); L.position.set(x, y, z); L.userData.I = I; scene.add(L); hallLamps.push(L); } }
     let cur = null;
     function light(o) {   // o: { mode, date, hour, lat, lon, c, wdir(az, el), inside, ghost }
       const key = [o.mode, o.date, o.hour, o.inside, o.ghost].join('|'); if (key === cur) return null; cur = key;
@@ -321,14 +321,14 @@
       // sun (or a soft moon at night)
       const dir = el > -3 ? o.wdir(sp.az, Math.max(el, 3)) : o.wdir(140, 55);
       sun.position.copy(o.c).addScaledVector(dir, 170); sun.target.position.copy(o.c);
-      sun.intensity = el > -3 ? 2.6 * ss(-3, 9, el) + 0.05 : 0.22; sun.color.copy(el > -3 ? mixH(0xff9a55, 0xffffff, ss(0, 24, el)) : new T.Color(0x9fb4ff));
+      sun.intensity = el > -3 ? 2.6 * ss(-3, 9, el) + 0.05 : 0.22; sun.color.copy(el > -3 ? mixH(0xffc59a, 0xffffff, ss(0, 18, el)) : new T.Color(0xc4d0ff));      // 2.29.5: softer low-sun tint, whiter moon
       sun.castShadow = true;
       const sc = sun.shadow.camera; sc.left = -75; sc.right = 75; sc.top = 75; sc.bottom = -75; sc.near = 1; sc.far = 380; sc.updateProjectionMatrix();
       const sm = o.phone ? 1024 : 2048; if (sun.shadow.mapSize.x !== sm) { sun.shadow.mapSize.set(sm, sm); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
       sun.shadow.bias = -0.0008; sun.shadow.normalBias = o.phone ? 0.22 : 0.12;      // 2.29.4: about one and a half shadow-map texels (stripes on walls and roofs at low sun)
       hemi.intensity = 0.16 + 0.74 * ss(-6, 10, el) + (o.inside ? 0.35 : 0); hemi.color.copy(mixH(0x5a6c96, 0xffffff, ss(-6, 8, el))); hemi.groundColor.copy(mixH(0x1a1d26, 0x8a8f98, ss(-6, 8, el)));
       // night: lit interiors behind the glass, glowing crescent, facade lighting, stars
-      MAT.glass.emissive.set(0xffc070); MAT.glass.emissiveIntensity = 0.9 * nf; MAT.glassOp.emissive.set(0xffc070); MAT.glassOp.emissiveIntensity = 0.45 * nf; MAT.gold.emissive.set(0x9a6a14); MAT.gold.emissiveIntensity = 0.4 + 2.2 * nf;
+      MAT.glass.emissive.set(0xeef3fa); MAT.glass.emissiveIntensity = 0.9 * nf; MAT.glassOp.emissive.set(0xeef3fa); MAT.glassOp.emissiveIntensity = 0.45 * nf; MAT.gold.emissive.set(0x9a6a14); MAT.gold.emissiveIntensity = 0.4 + 2.2 * nf;
       stars.visible = nf > 0.3; stars.material.opacity = nf;
       lamps.forEach(L => L.intensity = L.userData.I * nf); hallLamps.forEach(L => L.intensity = L.userData.I * Math.max(nf, o.inside ? 0.55 : 0));
       return { el, az: sp.az, night: nf };
