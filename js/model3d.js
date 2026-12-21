@@ -78,7 +78,7 @@
     const MAT = {
       trav: S({ color: 0xE2D3B3, map: tTrav }), white: S({ color: 0xF1EEE7, map: tWhite }), plaster: S({ color: 0xEEEBE4 }),
       roof: S({ color: 0xD4D2CC, roughness: 0.95 }), conc: S({ color: 0xB8B5AE }), floor: S({ color: 0xE9E2D3, roughness: 0.6 }),
-      glass: S({ color: 0x2C3C49, metalness: 0.9, roughness: 0.06, transparent: true, opacity: 0.9, envMapIntensity: 1.3 }),
+      glass: S({ color: 0x51697A, metalness: 0.8, roughness: 0.07, transparent: true, opacity: 0.9, envMapIntensity: 1.7 }),   // 2.28.7: lighter blue-grey, as on the stamped perspectives
       frame: S({ color: 0x3E4449, metalness: 0.6, roughness: 0.4 }), wood: S({ color: 0x7A4E31, roughness: 0.6 }),
       screen: S({ color: 0x2E3033, metalness: 0.35, roughness: 0.55, alphaMap: tMash, alphaTest: 0.5, side: T.DoubleSide }),   // 2.28.6: dark metal lattice as on the stamped perspectives
       gold: S({ color: 0xE0B85A, metalness: 0.75, roughness: 0.3, emissive: 0x3a2a08 }),
