@@ -3806,12 +3806,30 @@ Document Controller – MABANI`;
       table(V.paint()); dt(); ui(); if (MS.mode === 'build') { V.frame(); buildTxt(); } };
     const stTxt = { done: 'Complete', prog: 'In progress', late: 'Late', ns: 'Not started', nl: 'Not linked to P6' };
     const phArea = { MSQ: /mosque|msq|minaret|prayer/i, RES: /resid|imam|moazen|muezzin|res\b/i, EXT: /extern|site|park|landscap|road|ext\b/i };
+    // quantity block of the object card: the object's own estimated quantity, its BOQ line with the model total, and the finishes of its room.
+    // All figures come with the model file from the private project storage (model.qto); none of them is in the code.
+    const qtyCard = e => { const Q = model && model.qto; if (!Q || !e.q || (Q.review && !isAdmin())) return '';   // Q.review: the planner checks the links first; other users see the block once the model file is issued without it
+      const U = { m2: 'm²', m3: 'm³', m: 'm', nr: t('nr'), LS: 'L.S', item: t('item') };
+      const nf = (v, u) => `\u2066${(+v).toLocaleString('en', { maximumFractionDigits: u === 'nr' ? 0 : 1 })} ${U[u] || u}\u2069`;
+      const b = e.bq ? Q.boq[e.bq] : null, rm = e.rk !== undefined && e.rk !== null ? Q.rooms[e.rk] : null;
+      let h = `<div class="m3act"><div><b>${t('Estimated quantity')}</b> <span class="small muted">${t('from the 3D model')}</span></div>`;
+      if (!(b && (b.munit === 'LS' || b.munit === 'item'))) h += `<div class="small">${t('This object')}: <b>${nf(e.q[1] === 'nr' ? 1 : e.q[0], e.q[1])}</b></div>`;
+      if (b) { const cmp = !!b.card && b.unit === b.munit && b.qty > 0, d = cmp ? (b.model - b.qty) / b.qty : 0, bad = cmp && Math.abs(d) > 0.1;
+        h += `<div class="small" style="margin-top:6px"><b>${t('BOQ')}${b.ref ? ' \u2066' + esc(b.ref) + '\u2069' : ''}</b> · <span dir="ltr">${esc(b.title)}</span></div>
+          <div class="small">${t('BOQ quantity')}: <b>${nf(b.qty, b.unit)}</b>${cmp ? ` · ${t('Model total')}: <b>${nf(b.model, b.munit)}</b> <span class="m3st ${bad ? 'late' : 'done'}">\u2066${d > 0 ? '+' : ''}${Math.round(d * 100)}%\u2069</span>` : ''}</div>
+          <div class="small muted">${b.rate ? `${t('Rate')}: \u2066AED ${(+b.rate).toLocaleString('en')}\u2069 · ` : ''}${t('BOQ amount')}: \u2066AED ${Math.round(b.amount || 0).toLocaleString('en')}\u2069</div>
+          ${cmp ? (bad ? `<div class="small" style="color:var(--late)">${t('Model and BOQ differ by more than 10%. To be checked.')}</div>` : '') : `<div class="small muted">${t('Not compared')}: <span dir="ltr">${esc(b.basis || '')}</span></div>`}`; }
+      if (rm) { const sum = a => a.reduce((x, y) => x + y[1], 0), fl = Math.max(0, ...rm.floor.map(f => f[1])), parts = [];
+        if (fl) parts.push(`${t('Floor')} ${nf(fl, 'm2')}`); if (rm.wall.length) parts.push(`${t('Walls')} ${nf(sum(rm.wall), 'm2')}`);
+        if (rm.ceil.length) parts.push(`${t('Ceiling')} ${nf(sum(rm.ceil), 'm2')}`); if (rm.skirt) parts.push(`${t('Skirting')} ${nf(rm.skirt, 'm')}`);
+        if (parts.length) h += `<div class="small" style="margin-top:6px"><b>${t('Room totals')}</b> · ${esc(tp('room', rm.name))}: ${parts.join(' · ')}</div>`; }
+      return h + `<div class="small muted" style="margin-top:6px">${t('Model estimate, not a measured quantity.')}${Q.review ? ' ' + t('Under review: only you can see this block.') : ''}</div></div>`; };
     const pick = (e, s) => { if (!e) return;
       const rows = (e.act || []).map(c => { const a = V.A[c], st = a ? M3.actAt(a, weeks[MS.wi], td) : null;
         const k = !a ? 'nl' : st.done ? 'done' : st.late ? 'late' : st.started ? 'prog' : 'ns';
         return `<div class="m3act"><div><b>${esc(c)}</b> <span class="m3st ${k}">${t(stTxt[k])}</span></div><div class="small">${esc(a ? a.name : t('Not in the current programme'))}</div>
           ${a ? `<div class="small muted">${t('Start')}: ${fmt(a.entry?.act_start || a.act_start || a.bl_start)}${a.entry?.act_start || a.act_start ? '' : ' (' + t('planned') + ')'} · ${t('Finish')}: ${fmt(a.entry?.act_finish || a.act_finish || a.bl_finish)}${a.entry?.act_finish || a.act_finish ? '' : ' (' + t('planned') + ')'}${weeks[MS.wi] === td && a.started && !a.done ? ` · ${a.pct}%` : ''}</div>` : ''}</div>`; }).join('');
-      sheet(`<h2 style="margin:0 0 2px">${t(e.n)}${e.lv ? ` <span class="small muted">\u2066${esc(e.lv)}\u2069</span>` : ''}</h2><div class="small muted" style="margin-bottom:10px">${t(M3.AREAS[e.a])}${e.room ? ` · ${esc(tp('room', e.room))}` : ''} · ${t(M3.GROUPS[e.g])} · <span class="m3st ${s}">${t(stTxt[s])}</span></div>${rows}
+      sheet(`<h2 style="margin:0 0 2px">${t(e.n)}${e.lv ? ` <span class="small muted">\u2066${esc(e.lv)}\u2069</span>` : ''}</h2><div class="small muted" style="margin-bottom:10px">${t(M3.AREAS[e.a])}${e.room ? ` · ${esc(tp('room', e.room))}` : ''} · ${t(M3.GROUPS[e.g])} · <span class="m3st ${s}">${t(stTxt[s])}</span></div>${rows}${qtyCard(e)}
         ${can('view_progress') || can('photos') || isAdmin() ? `<div class="m3act" id="m3ph"><div class="small muted">${t('Latest site photos of this area')}</div><div class="small muted" style="margin-top:4px">${t('Loading…')}</div></div>` : ''}
         ${can('site_progress') || can('view_progress') ? `<button class="btn ghost block" id="m3prog" style="margin-top:10px">${t('Open Construction progress')}</button>` : ''}`, async sh => { const b = $('#m3prog', sh); if (b) b.onclick = () => { $$('.sheet-bg').forEach(x => x.remove()); location.hash = '#/progress'; };
           const box = $('#m3ph', sh); if (!box) return;
