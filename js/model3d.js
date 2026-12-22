@@ -91,7 +91,7 @@
       const g = e.g, n = e.n || '';
       if (g === 'CLD') return isTrav(e) ? MAT.trav : MAT.white;
       if (g === 'MIN') return /crescent/i.test(n) ? MAT.gold : MAT.white;
-      if (g === 'DW') return /decorative/i.test(n) ? MAT.screen : /wooden|external door/i.test(n) ? MAT.wood : /handrail/i.test(n) ? MAT.rail : /ladder/i.test(n) ? MAT.steel : e.op ? MAT.glassOp : MAT.glass;   // 2.29.3: e.op = glass that must not be seen through
+      if (g === 'DW') return /decorative/i.test(n) ? MAT.screen : /wooden|external door/i.test(n) ? MAT.wood : /handrail/i.test(n) ? MAT.rail : /ladder|staircase/i.test(n) ? MAT.steel : e.op ? MAT.glassOp : MAT.glass;   // 2.29.3: e.op = glass that must not be seen through
       if (g === 'PAR') return e.z[1] > 11 ? MAT.trav : MAT.white;
       if (g === 'RF' || g === 'TR') return MAT.roof;
       if (g === 'BLK' || g === 'COL' || g === 'WFN' || g === 'CLG') return MAT.plaster;
@@ -105,7 +105,7 @@
     // mullions / frames: boxes along the long side of a glazing element (curtain wall 1.25 m x 1.60 m grid, windows / screens frame + one transom)
     const unit = new T.BoxGeometry(1, 1, 1);
     let detail = function (e) {
-      if (e.g !== 'DW' || !e.p || /decorative|wooden|external door|handrail|ladder|casing/i.test(e.n || '')) return null;
+      if (e.g !== 'DW' || !e.p || /decorative|wooden|external door|handrail|ladder|staircase|casing/i.test(e.n || '')) return null;
       const P = e.p; let best = null;
       for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!best || L > best.L) best = { a, b, L }; }
       if (!best || best.L < 0.4) return null;
@@ -208,6 +208,7 @@
     MAT.pavV.userData.flat = 0x8f8b84; MAT.pavP.userData.flat = 0xc2beb6;
     MAT.glassOp = S({ color: 0x51697A, metalness: 0.8, roughness: 0.07, envMapIntensity: 1.7 });   // 2.29.3: opaque glass (ladies' prayer room), same tint and grid as the clear glass
     // 2.29.9 (Amer 21-Dec "yes": both prayer hall entrances as per the tender schedules): black frames and steel pull handles of the hall screen W 06, carved teak leaf of the door D 01
+    MAT.ceram = S({ color: 0xF6F7F7, metalness: 0.05, roughness: 0.2 });   // 2.29.10: sanitary ware
     MAT.frameBk = S({ color: 0x1B1D20, metalness: 0.55, roughness: 0.42 }); MAT.pull = S({ color: 0xC9CED2, metalness: 0.9, roughness: 0.28 });
     // leaf 1.30 x 3.00 m in the left 448 px (six-pointed stars on a triangular grid of 0.867 m with hexagons, bars and Y pieces between them, as drawn on the schedule); right strip: plain teak (frame) over steel (handle)
     const starC = bump => cv(512, 1024, (x, W, H) => { const kx = 448 / 1.3, ky = H / 3, a = 1.3 / 1.5, h = 0.75, bd = 0.075; let sd = 4711; const rr = () => (sd = (sd * 16807) % 2147483647) / 2147483647;   // own random numbers, so the other textures and the trees stay as they were
@@ -237,6 +238,8 @@
       if (e.g === 'FLR') return /carpet/i.test(e.n) ? MAT.carpet : /travertine/i.test(e.n) ? MAT.trav : /granite/i.test(e.n) ? MAT.granite : /wet|tiling/i.test(e.n) ? MAT.tile : /porcelain/i.test(e.n) ? MAT.porc : /terrazzo/i.test(e.n) ? MAT.terr : MAT.floor;
       if (e.g === 'CLG') return /crystal/i.test(e.n) ? MAT.cryst : /hidden light/i.test(e.n) ? MAT.cove : /gold/i.test(e.n) ? MAT.gold : /travertine/i.test(e.n) ? MAT.trav : MAT.clg;
       if (e.g === 'GS' && /^Entrance/.test(e.n || '')) return MAT.granite;
+      if (e.g === 'WFN' && e.obj) return /^(WC|Wash basin|Ablution station|Shower)/.test(e.n) ? MAT.ceram : /shoe rack|wardrobe|cabinet/i.test(e.n) ? MAT.wood : /drinking|cooler|grating|sink/i.test(e.n) ? MAT.steel : MAT.stucco;   // 2.29.10: sanitary ware, joinery and fittings
+      if (e.g === 'WFN' && /skirting/i.test(e.n)) return /granite/i.test(e.n) ? MAT.granite : /terrazzo/i.test(e.n) ? MAT.terr : /marble/i.test(e.n) ? MAT.trav : MAT.tile;   // 2.29.10: skirtings of the finishing schedule
       if (e.g === 'WFN') return /gold/i.test(e.n) ? MAT.kufic : /kufic|wallpaper/i.test(e.n) ? MAT.kufw : /travertine/i.test(e.n) ? MAT.trav : /porcelain/i.test(e.n) ? MAT.tile : /stucco|inner frame|quran/i.test(e.n) ? MAT.stucco : mat0(e);
       return mat0(e);
     };
@@ -252,7 +255,7 @@
     };
     // glazing drawn as a thin pane in the middle of the wall, so the frames and the wall give it a reveal
     function pane(e) {
-      if (e.g !== 'DW' || e.pp || e.hl && e.hl.length || /decorative|wooden|external door|handrail|ladder|casing/i.test(e.n || '')) return null;
+      if (e.g !== 'DW' || e.pp || e.hl && e.hl.length || /decorative|wooden|external door|handrail|ladder|staircase|casing/i.test(e.n || '')) return null;
       const f = frameOf(e); if (!f || !f.rect || f.th < 0.12) return null;
       const h = Math.max(0.02, e.z[1] - e.z[0]), g = new T.BoxGeometry(f.L, h, 0.05), tm = (f.t0 + f.t1) / 2, sm = (f.s0 + f.s1) / 2;
       g.rotateY(Math.atan2(f.dy, f.dx)); g.translate(f.a[0] + f.dx * sm + f.nx * tm, e.z[0] + h / 2, -(f.a[1] + f.dy * sm + f.ny * tm));
@@ -414,7 +417,7 @@
     const bkKey = e => { const g = e.g, l = (e.n || '').toLowerCase();
       if (g === 'CLD') return (e.col || '').toUpperCase() === '#D8C8A8' ? 'trav' : 'white';
       if (g === 'MIN') return l.includes('crescent') ? 'gold' : 'white';
-      if (g === 'DW') return e.lf ? 'teak' : l.includes('decorative') ? 'lattice' : (l.includes('wooden') || l.includes('external door')) ? 'wood' : l.includes('handrail') ? 'rail' : l.includes('ladder') ? 'steel' : 'glass';
+      if (g === 'DW') return e.lf ? 'teak' : l.includes('decorative') ? 'lattice' : (l.includes('wooden') || l.includes('external door')) ? 'wood' : l.includes('handrail') ? 'rail' : (l.includes('ladder') || l.includes('staircase')) ? 'steel' : 'glass';
       if (g === 'PAR') return e.z[1] > 11 ? 'trav' : 'white';
       if (g === 'RF' || g === 'TR') return 'roof';
       if (g === 'WFN') return l.includes('gold') ? 'gold' : (l.includes('kufic') || l.includes('wallpaper')) ? 'kufw' : l.includes('travertine') ? 'trav' : l.includes('porcelain') ? 'tile' : 'plaster';
