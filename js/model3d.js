@@ -83,7 +83,7 @@
       screen: S({ color: 0x2E3033, metalness: 0.35, roughness: 0.55, alphaMap: tMash, alphaTest: 0.5, side: T.DoubleSide }),   // 2.28.6: dark metal lattice as on the stamped perspectives
       gold: S({ color: 0xE0B85A, metalness: 0.75, roughness: 0.3, emissive: 0x3a2a08 }),
       grass: S({ color: 0x7FA257, roughness: 1 }), sand: S({ color: 0xE1D2B0, roughness: 1 }), pavV: S({ color: 0xffffff, map: tPavV }), pavP: S({ color: 0xffffff, map: tPavP }),
-      kerb: S({ color: 0xC7C4BE }), fabric: S({ color: 0xF4F3EF, roughness: 0.7, side: T.DoubleSide }), steel: S({ color: 0x8E959C, metalness: 0.5, roughness: 0.5 }),
+      kerb: S({ color: 0xC7C4BE }), fabric: S({ color: 0xEFEAE0, roughness: 0.7, side: T.DoubleSide }), steel: S({ color: 0x8E959C, metalness: 0.5, roughness: 0.5 }),
       mep: S({ color: 0x9fb3c2, metalness: 0.4, roughness: 0.5 })
     };
     const isTrav = e => (e.col || '').toUpperCase() === '#D8C8A8';
