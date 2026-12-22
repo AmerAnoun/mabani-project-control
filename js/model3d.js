@@ -415,6 +415,7 @@
     // the realistic outside view draws these surfaces instead of the live-lit elements. Glass, gold and steel stay live. Progress, build and inside views are unchanged.
     let bakedG = null; const bakedKeys = new Set();
     const bkKey = e => { const g = e.g, l = (e.n || '').toLowerCase();
+      if (e.nb) return null;      // 2.29.11: element flagged as not in the lighting package (added after the bake): never hidden behind the baked surfaces
       if (g === 'CLD') return (e.col || '').toUpperCase() === '#D8C8A8' ? 'trav' : 'white';
       if (g === 'MIN') return l.includes('crescent') ? 'gold' : 'white';
       if (g === 'DW') return e.lf ? 'teak' : l.includes('decorative') ? 'lattice' : (l.includes('wooden') || l.includes('external door')) ? 'wood' : l.includes('handrail') ? 'rail' : (l.includes('ladder') || l.includes('staircase')) ? 'steel' : 'glass';
