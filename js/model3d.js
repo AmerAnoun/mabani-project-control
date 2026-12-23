@@ -659,7 +659,7 @@
       let show = inA && inG && (own || (CONTEXT[state.layer] && CONTEXT[state.layer].has(e.g)));
       if (state.inside) return show && ly !== 'mep';
       if (md === 'build' || state.explode > 0 || state.cut) return show && (md === 'build' || state.explode > 0 || state.layer === 'mep' || ly !== 'mep');
-      if (show && !state.group && state.layer !== 'mep' && (ly === 'mep' && !/outdoor|package units|exhaust fan|roof water tank|ductwork on roof|air terminal|horn speaker|wall light \(external/i.test(e.n || '') || !state.camIn && (e.g === 'CLG' || e.g === 'WFN'))) show = false;   // hidden inside, unless the camera itself is inside a building (2.29.8) (2.28.1: roof equipment stays visible)
+      if (show && !state.group && state.layer !== 'mep' && (ly === 'mep' && !/outdoor|package units|exhaust fan|roof water tank|ductwork on roof|air terminal|horn speaker|wall light \(external|\(cover\)|water meter box/i.test(e.n || '') || !state.camIn && (e.g === 'CLG' || e.g === 'WFN'))) show = false;   // hidden inside, unless the camera itself is inside a building (2.29.8) (2.28.1: roof equipment stays visible) (2.30.4: manhole, gully and pit covers stay visible: the paving is open under them)
       if (show && !state.group && state.layer !== 'str' && (e.z[1] < -0.25 || e.g === 'FDN' || e.g === 'PIL')) show = false;   // below ground
       return show;
     };
