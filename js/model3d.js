@@ -323,22 +323,24 @@
       if (cars.length) {
         const body = new T.InstancedMesh(unit, S({ color: 0xffffff, metalness: 0.5, roughness: 0.35 }), cars.length), cabG = (() => { const g = new T.BoxGeometry(1, 1, 1), P = g.attributes.position; for (let i = 0; i < P.count; i++) if (P.getY(i) > 0) { P.setX(i, P.getX(i) * 0.62); P.setZ(i, P.getZ(i) * 0.86); } g.computeVertexNormals(); return g; })(), cab = new T.InstancedMesh(cabG, S({ color: 0x27313a, metalness: 0.8, roughness: 0.12 }), cars.length);
         const pal = [0xf4f4f2, 0xf4f4f2, 0xcfd3d6, 0x2b2f33, 0x8d9499, 0x7a1f1f, 0x2f4a6b, 0xb9b3a4];
-        cars.forEach(([x, y, a, r], i) => { q.setFromAxisAngle(new V3(0, 1, 0), a);
-          M4.compose(new V3(x, 0.56, -y), q, new V3(4.5, 0.62, 1.8)); body.setMatrixAt(i, M4); body.setColorAt(i, C.setHex(pal[Math.floor(r * pal.length)]));
-          M4.compose(new V3(x - Math.cos(a) * 0.2, 1.13, -y + Math.sin(a) * 0.2), q, new V3(2.9, 0.52, 1.66)); cab.setMatrixAt(i, M4); });
+        const road = els.filter(e => e.g === 'PAV' && e.p && e.z && /vehicular/i.test(e.n || ''));      // 2.30.2: cars stand on the road under them (was a fixed level)
+        cars.forEach(([x, y, a, r], i) => { q.setFromAxisAngle(new V3(0, 1, 0), a); const rd = road.find(e => inside(e.p, x, y)), g0 = (rd ? rd.z[1] : 0.05) - 0.05;
+          M4.compose(new V3(x, 0.56 + g0, -y), q, new V3(4.5, 0.62, 1.8)); body.setMatrixAt(i, M4); body.setColorAt(i, C.setHex(pal[Math.floor(r * pal.length)]));
+          M4.compose(new V3(x - Math.cos(a) * 0.2, 1.13 + g0, -y + Math.sin(a) * 0.2), q, new V3(2.9, 0.52, 1.66)); cab.setMatrixAt(i, M4); });
         body.castShadow = cab.castShadow = true; G.add(body, cab);
       }
       const pav = els.filter(e => e.g === 'PAV' && e.p && !/vehicular/i.test(e.n || '')), ppl = [];
       let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const e of els) if (e.a === 'MSQ' && e.g === 'GS' && e.p) for (const p of e.p) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
       const slabs = els.filter(e => e.g === 'GS' && e.p);
       for (let i = 0; i < 4000 && ppl.length < (phone ? 10 : 18); i++) { const x = x0 - 9 + rand() * (x1 - x0 + 18), y = y0 - 9 + rand() * (y1 - y0 + 18);
-        if (pav.some(e => inside(e.p, x, y) && !(e.hl || []).some(h => inside(h, x, y))) && !slabs.some(e => inside(e.p, x, y)) && !ppl.some(p => Math.hypot(p[0] - x, p[1] - y) < 1.2)) ppl.push([x, y, rand()]); }
+        const pe = pav.find(e => inside(e.p, x, y) && !(e.hl || []).some(h => inside(h, x, y)));      // 2.30.2: people stand on the paving under them (was a fixed level)
+        if (pe && !slabs.some(e => inside(e.p, x, y)) && !ppl.some(p => Math.hypot(p[0] - x, p[1] - y) < 1.2)) ppl.push([x, y, rand(), pe.z ? pe.z[1] : 0.05]); }
       if (ppl.length) {
         const bodyG = new T.CylinderGeometry(0.17, 0.24, 1.42, 8), headG = new T.SphereGeometry(0.115, 10, 8);
         const b = new T.InstancedMesh(bodyG, S({ color: 0xffffff, roughness: 0.9 }), ppl.length), h = new T.InstancedMesh(headG, S({ color: 0xB98B66, roughness: 0.8 }), ppl.length);
         const cl = [0xf7f6f2, 0xf7f6f2, 0xf7f6f2, 0xdcd8cf, 0x2a2d33, 0x6b7785];
-        ppl.forEach(([x, y, r], i) => { const k = 0.94 + r * 0.12; M4.compose(new V3(x, 0.71 * k + 0.05, -y), q.identity(), new V3(1, k, 1)); b.setMatrixAt(i, M4); b.setColorAt(i, C.setHex(cl[Math.floor(r * cl.length)]));
-          M4.compose(new V3(x, 1.55 * k + 0.05, -y), q, new V3(1, 1, 1)); h.setMatrixAt(i, M4); });
+        ppl.forEach(([x, y, r, g0], i) => { const k = 0.94 + r * 0.12; M4.compose(new V3(x, 0.71 * k + g0, -y), q.identity(), new V3(1, k, 1)); b.setMatrixAt(i, M4); b.setColorAt(i, C.setHex(cl[Math.floor(r * cl.length)]));
+          M4.compose(new V3(x, 1.55 * k + g0, -y), q, new V3(1, 1, 1)); h.setMatrixAt(i, M4); });
         b.castShadow = h.castShadow = true; G.add(b, h);
       }
       return G;
@@ -439,7 +441,7 @@
         const U = f.slice(o + n * 3, o + n * 5); o += n * 5;
         if (m.k === 'ground' || m.k === 'lattice' || !pack.urls[m.img]) continue;
         const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(P, 3));
-        const tx = TL.load(pack.urls[m.img], () => draw()); tx.colorSpace = T.SRGBColorSpace; tx.generateMipmaps = false; tx.minFilter = T.LinearFilter; let mt, ml = null;      // 2.28.4: no mipmaps on a light map (small copies mix neighbouring surfaces: dark edges from a distance)
+        let mesh = null; const tx = TL.load(pack.urls[m.img], () => { if (bakedG !== G || !mesh) return; mesh.visible = true; bakedKeys.add(m.k); paint(); }); tx.colorSpace = T.SRGBColorSpace; tx.generateMipmaps = false; tx.minFilter = T.LinearFilter; let mt, ml = null;      // 2.28.4: no mipmaps on a light map (small copies mix neighbouring surfaces: dark edges from a distance)
         if (pack.man.light) {   // light only: the picture holds sun + sky + bounced light; the surface keeps its own sharp tile texture, laid out in metres on each face
           const UV0 = new Float32Array(n * 2);
           for (let t = 0; t + 2 < n; t += 3) { const a = t * 3, ex = P[a + 3] - P[a], ey = P[a + 4] - P[a + 1], ez = P[a + 5] - P[a + 2], fx = P[a + 6] - P[a], fy = P[a + 7] - P[a + 1], fz = P[a + 8] - P[a + 2];
@@ -452,7 +454,7 @@
           g.computeVertexNormals(); ml = b ? b.clone() : new T.MeshStandardMaterial({ color: 0xcccccc, roughness: 0.85 }); ml.side = T.DoubleSide;
           if (m.ao && pack.urls[m.ao]) { const ax = TL.load(pack.urls[m.ao], () => draw()); ax.channel = 1; ax.generateMipmaps = false; ax.minFilter = T.LinearFilter; ml.aoMap = ax; ml.aoMapIntensity = 1; }
         } else { g.setAttribute('uv', new T.BufferAttribute(U, 2)); mt = new T.MeshBasicMaterial({ map: tx, side: T.DoubleSide }); }
-        const mesh = new T.Mesh(g, mt); mesh.userData.baked = m.k; if (ml) { mesh.userData.mb = mt; mesh.userData.ml = ml; } G.add(mesh); bakedKeys.add(m.k); }
+        mesh = new T.Mesh(g, mt); mesh.visible = false; mesh.userData.baked = m.k; if (ml) { mesh.userData.mb = mt; mesh.userData.ml = ml; } G.add(mesh); }      // 2.30.2: shown, and its model pieces hidden, only when the light picture has loaded
       G.userData.hour = pack.man.hour || 15; G.visible = false; root.add(G); bakedG = G; }
     const wp = a => root.localToWorld(new T.Vector3(a[0], a[2], -a[1]));                                // model [x, y, z] → world point
     const wd = a => wp(a).sub(root.localToWorld(new T.Vector3(0, 0, 0))).normalize();                   // model direction → world
