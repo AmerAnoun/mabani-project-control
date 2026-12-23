@@ -104,6 +104,7 @@ textarea.input { min-height: 78px; resize: vertical; }
 .btn.ghost { background: var(--white); color: var(--slate); border: 1px solid var(--line); }
 .btn.small { padding: 7px 12px; font-size: 13px; }
 .btn:disabled { opacity: .45; cursor: default; }
+.btn[hidden] { display: none; }
 
 .pct-row { display: flex; align-items: center; gap: 12px; }
 .pct-row input[type=range] { flex: 1; accent-color: var(--slate); }
