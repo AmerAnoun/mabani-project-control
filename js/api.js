@@ -69,6 +69,15 @@
         const urls = {}; s.data.forEach((x, i) => { if (x.signedUrl) urls[names[i]] = x.signedUrl; }); if (!urls['baked.bin']) return null;
         const b = await fetch(urls['baked.bin']); if (!b.ok) return null; return { man, bin: await b.arrayBuffer(), urls };
       },
+      // 2.30.3: scenery pack for the realistic 3D view – private storage reports/<project>/model/scenery/ (scenery.json, scenery.bin, tree and grass pictures)
+      async modelScenery(pid) {
+        const dir = `${pid}/model/scenery/`, u = await sb.storage.from('reports').createSignedUrl(dir + 'scenery.json', 300); if (u.error || !u.data) return null;
+        const r = await fetch(u.data.signedUrl, { cache: 'no-store' }); if (!r.ok) return null; const man = await r.json();
+        const names = [man.bin, man.atlas, man.grass].filter(Boolean), s = await sb.storage.from('reports').createSignedUrls(names.map(n => dir + n), 900); if (s.error || !s.data) return null;
+        const urls = {}; s.data.forEach((x, i) => { if (x.signedUrl) urls[names[i]] = x.signedUrl; }); let bin = null;
+        if (man.bin && urls[man.bin]) { const b = await fetch(urls[man.bin]); if (b.ok) bin = await b.arrayBuffer(); }
+        return { man, bin, urls };
+      },
       async model3dPut(pid, file, kind) { const path = `${pid}/model/${kind === 'ifc' ? 'model.ifc' : kind === 'sheet' ? 'sheet.jpg' : 'model.json'}`; await sb.storage.from('reports').remove([path]); chk(await sb.storage.from('reports').upload(path, file, { cacheControl: '0', contentType: kind === 'ifc' ? 'application/octet-stream' : kind === 'sheet' ? 'image/jpeg' : 'application/json' })); return path; },
       // the printed drawing used as the AR marker (project data: private storage only)
       async model3dSheet(pid) { const u = await sb.storage.from('reports').createSignedUrl(`${pid}/model/sheet.jpg`, 120); if (u.error || !u.data) return null; const r = await fetch(u.data.signedUrl, { cache: 'no-store' }); if (!r.ok) return null; return new Uint8Array(await r.arrayBuffer()); },

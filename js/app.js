@@ -3909,6 +3909,7 @@ Document Controller – MABANI`;
       V = await M3.mount($('#m3'), model, acts, { t, today: td, onPick: pick, lat: +S.project.info?.lat || undefined, lon: +S.project.info?.lon || undefined, onFrame: () => { if (REC.frame) REC.frame(); } });
       // 2.28.0: baked lighting for the realistic outside view, loaded after the model is on screen (the view works without it)
       if (api.modelBaked && localStorage.getItem('pc-hq') !== '0') api.modelBaked(pid).then(pk => { if (pk && V && V.setBaked) V.setBaked(pk); }).catch(e => console.warn('baked', e));
+      if (api.modelScenery) api.modelScenery(pid).then(pk => { if (pk && V && V.setScenery) V.setScenery(pk); }).catch(e => console.warn('scenery', e));      // 2.30.3
       if (location.hash.split('?')[0] !== '#/model' || !$('#m3')) { V.dispose(); return; }
       S.m3v = V; $('#m3home').onclick = () => { MS.inside = false; MS.view = ''; V.reset(); ui(); }; $('#m3top').onclick = () => { MS.inside = false; MS.view = ''; V.top(); ui(); };
       $('#m3vw').innerHTML = Object.keys(VN).filter(k => V.views[k]).map(k => chip('data-vw', k, VN[k], false)).join('') + chip('data-vw', 'inside', 'Inside the prayer hall', false);

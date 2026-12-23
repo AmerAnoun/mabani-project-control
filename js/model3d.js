@@ -99,7 +99,7 @@
       if (g === 'PIL' || g === 'FDN') return MAT.conc;
       if (g === 'LSC') return MAT.grass; if (g === 'GRD') return MAT.sand; if (g === 'KRB') return MAT.kerb;
       if (g === 'PAV') return /vehicular/i.test(n) ? MAT.pavV : MAT.pavP;
-      if (g === 'SHD') return /column/i.test(n) ? MAT.steel : MAT.fabric;
+      if (g === 'SHD') return /column|steel/i.test(n) ? MAT.steel : MAT.fabric;
       return MAT.mep;
     };
     // mullions / frames: boxes along the long side of a glazing element (curtain wall 1.25 m x 1.60 m grid, windows / screens frame + one transom)
@@ -161,12 +161,16 @@
     const detMat = () => MAT.frame;
     // trees: round-crown shade trees and date palms on a jittered grid inside the landscape areas
     function trees(list, phone) {
-      const pts = [];
+      const pts = [], shr = [];
       const inside = (P, x, y) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
       for (const e of list) { const P = e.p; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of P) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
         const sp = 6.5; for (let x = x0 + sp / 2; x < x1; x += sp) for (let y = y0 + sp / 2; y < y1; y += sp) { const jx = x + (rand() - .5) * 2.4, jy = y + (rand() - .5) * 2.4;
-          if (inside(P, jx, jy) && inside(P, jx + 1.2, jy) && inside(P, jx - 1.2, jy) && inside(P, jx, jy + 1.2) && inside(P, jx, jy - 1.2)) pts.push([jx, jy, rand()]); } }
+          if (inside(P, jx, jy) && inside(P, jx + 1.2, jy) && inside(P, jx - 1.2, jy) && inside(P, jx, jy + 1.2) && inside(P, jx, jy - 1.2)) pts.push([jx, jy, rand(), e.z ? e.z[1] : 0]); } }
       if (!pts.length) return null;
+      // 2.30.3: low shrubs between the trees (drawn only when the scenery pictures are there)
+      for (const e of list) { const P = e.p; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of P) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
+        const sp = 3.3; for (let x = x0 + sp / 2; x < x1; x += sp) for (let y = y0 + sp / 2; y < y1; y += sp) { const jx = x + (rand() - .5) * 1.6, jy = y + (rand() - .5) * 1.6;
+          if (inside(P, jx, jy) && inside(P, jx + 0.7, jy) && inside(P, jx - 0.7, jy) && inside(P, jx, jy + 0.7) && inside(P, jx, jy - 0.7) && !pts.some(t => Math.hypot(t[0] - jx, t[1] - jy) < 2.4)) shr.push([jx, jy, rand(), e.z ? e.z[1] : 0]); } }
       const lim = pts.slice(0, phone ? 220 : 400), G = new T.Group();
       const trunkG = new T.CylinderGeometry(0.12, 0.2, 1, 6), crownG = new T.IcosahedronGeometry(1, 1), frondG = new T.ConeGeometry(1, 0.9, 9, 1, true);
       const trunkM = S({ color: 0x7a6248 }), leafM = S({ color: 0x5f8a3c, flatShading: true }), palmM = S({ color: 0x6f9a42, side: T.DoubleSide, flatShading: true });
@@ -179,6 +183,7 @@
         else { const s = 1.6 + r * 1.2; M4.compose(new V3(x, h + s * 0.6, -y), q, new V3(s, s * 0.85, s)); cr.setMatrixAt(nc++, M4); } });
       tr.count = lim.length; cr.count = nc; fr.count = nf;
       [tr, cr, fr].forEach(m => { m.castShadow = true; G.add(m); });
+      G.userData.sc = { lim, shr: shr.slice(0, phone ? 70 : 160), tr, cr }; treeG = G;
       return G;
     }
     // ---- 2.23.0: finer detail -------------------------------------------------------------------------------------------
@@ -312,38 +317,129 @@
       return detail0(e);
     };
     // people and cars for scale
+    // 2.30.3 (Amer 23-Dec: "the people around and the cars … can they be of more quality"): figures and cars with real shapes, drawn here (no outside files).
+    // Men in kandura and ghutra, a few in shirt and trousers; cars with a shaped body, glass, wheels and lamps, two sizes.
+    const partG = (g, x, y, z, rx, ry, rz, sx, sy, sz) => { const q = g.index ? g.toNonIndexed() : g; if (q !== g) g.dispose();
+      q.applyMatrix4(new T.Matrix4().compose(new T.Vector3(x || 0, y || 0, z || 0), new T.Quaternion().setFromEuler(new T.Euler(rx || 0, ry || 0, rz || 0)), new T.Vector3(sx || 1, sy || 1, sz || 1))); return q; };
+    const joinG = (parts, groups) => { let n = 0; parts.forEach(p => n += p.attributes.position.count); const P = new Float32Array(n * 3), N = new Float32Array(n * 3); let o = 0; const G = new T.BufferGeometry();
+      parts.forEach((p, i) => { P.set(p.attributes.position.array, o * 3); N.set(p.attributes.normal.array, o * 3); if (groups) G.addGroup(o, p.attributes.position.count, groups[i]); o += p.attributes.position.count; p.dispose(); });
+      G.setAttribute('position', new T.BufferAttribute(P, 3)); G.setAttribute('normal', new T.BufferAttribute(N, 3)); return G; };
     function props(els, phone) {
-      const G = new T.Group(), M4 = new T.Matrix4(), q = new T.Quaternion(), V3 = T.Vector3, C = new T.Color();
+      const G = new T.Group(), M4 = new T.Matrix4(), q = new T.Quaternion(), V3 = T.Vector3, C = new T.Color(), Y = new V3(0, 1, 0);
       const inside = (P, x, y) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
       const cars = [];
-      for (const e of els) if (e.g === 'SHD' && e.n === 'Car shed' && e.p && e.p.length === 4) {
-        const f = frameOf(e), k = Math.max(1, +(/(\d+) bay/.exec(e.lv || '') || [0, Math.round(f.L / 2.8)])[1]);
-        for (let i = 0; i < k; i++) if (rand() < 0.55) cars.push([f.a[0] + f.dx * (f.s0 + f.L * (i + 0.5) / k) + f.nx * (f.t0 + f.th * 0.5), f.a[1] + f.dy * (f.s0 + f.L * (i + 0.5) / k) + f.ny * (f.t0 + f.th * 0.5), Math.atan2(f.ny, f.nx), rand()]);
+      for (const e of els) if (e.g === 'SHD' && e.n === 'Car shed' && (e.fp || e.p) && (e.fp || e.p).length === 4) {      // fp: the whole shed on plan when its shade is drawn in parts (curved shade)
+        const f = frameOf({ p: e.fp || e.p }), k = Math.max(1, +(/(\d+) bay/.exec(e.lv || '') || [0, Math.round(f.L / 2.8)])[1]);
+        for (let i = 0; i < k; i++) if (rand() < 0.55) cars.push([f.a[0] + f.dx * (f.s0 + f.L * (i + 0.5) / k) + f.nx * (f.t0 + f.th * 0.5), f.a[1] + f.dy * (f.s0 + f.L * (i + 0.5) / k) + f.ny * (f.t0 + f.th * 0.5), Math.atan2(f.ny, f.nx) + (rand() < 0.5 ? Math.PI : 0), rand(), rand()]);
       }
       if (cars.length) {
-        const body = new T.InstancedMesh(unit, S({ color: 0xffffff, metalness: 0.5, roughness: 0.35 }), cars.length), cabG = (() => { const g = new T.BoxGeometry(1, 1, 1), P = g.attributes.position; for (let i = 0; i < P.count; i++) if (P.getY(i) > 0) { P.setX(i, P.getX(i) * 0.62); P.setZ(i, P.getZ(i) * 0.86); } g.computeVertexNormals(); return g; })(), cab = new T.InstancedMesh(cabG, S({ color: 0x27313a, metalness: 0.8, roughness: 0.12 }), cars.length);
-        const pal = [0xf4f4f2, 0xf4f4f2, 0xcfd3d6, 0x2b2f33, 0x8d9499, 0x7a1f1f, 0x2f4a6b, 0xb9b3a4];
+        const ext = (pts, w, bv, spl) => { const s = new T.Shape(); s.moveTo(pts[0][0], pts[0][1]);
+          if (spl) s.splineThru(pts.slice(1).map(p => new T.Vector2(p[0], p[1]))); else for (let i = 1; i < pts.length; i++) { const p = pts[i]; if (p.length === 3) s.absarc(p[0], p[1], p[2], Math.PI, 0, true); else s.lineTo(p[0], p[1]); } s.closePath();
+          const g = new T.ExtrudeGeometry(s, { depth: w - 2 * bv, bevelEnabled: true, bevelThickness: bv, bevelSize: bv * 0.8, bevelSegments: phone ? 2 : 3, curveSegments: phone ? 6 : 10 }); g.translate(0, 0, -(w - 2 * bv) / 2); return g; };
+        const lean = g => { const P = g.attributes.position; for (let i = 0; i < P.count; i++) { const k = Math.max(0, Math.min(1, (P.getY(i) - 0.9) / 0.55)); P.setZ(i, P.getZ(i) * (1 - 0.2 * k)); } g.computeVertexNormals(); return g; };      // the cabin narrows towards the roof
+        const box = (w, h, d, x, y, z, rz) => partG(new T.BoxGeometry(w, h, d), x, y, z, 0, 0, rz || 0), cyl = (r, w, n, x, y, z) => partG(new T.CylinderGeometry(r, r, w, n), x, y, z, Math.PI / 2, 0, 0);
+        const top = [[1.12, 0.9], [0.78, 1.19], [0.46, 1.36], [0.1, 1.43], [-0.6, 1.44], [-1.05, 1.38], [-1.4, 1.16], [-1.66, 0.94]];      // roof line, front to back
+        const bodyG = joinG([ext([[-2.2, 0.3], [-1.73, 0.3], [-1.35, 0.3, 0.38], [0.97, 0.3], [1.35, 0.3, 0.38], [2.2, 0.3], [2.27, 0.45], [2.24, 0.62], [2.1, 0.74], [1.6, 0.85], [1.08, 0.92], [-1.5, 0.95], [-2.05, 0.93], [-2.24, 0.84], [-2.28, 0.6], [-2.23, 0.4]], 1.8, 0.1),
+          lean(ext([[0.5, 1.33], [0.1, 1.415], [-0.6, 1.425], [-1.08, 1.36], [-1.08, 1.4], [-0.6, 1.47], [0.1, 1.46], [0.5, 1.375]], 1.5, 0.03)), lean(box(0.09, 0.52, 1.6, -0.28, 1.17, 0)),
+          lean(box(0.08, 0.66, 0.08, 0.8, 1.14, 0.75, 0.85)), lean(box(0.08, 0.66, 0.08, 0.8, 1.14, -0.75, 0.85)), lean(box(0.11, 0.62, 0.08, -1.36, 1.16, 0.75, -0.78)), lean(box(0.11, 0.62, 0.08, -1.36, 1.16, -0.75, -0.78))]);
+        const glassG = lean(ext(top.concat([[-1.66, 0.9], [1.12, 0.86]]), 1.56, 0.04));
+        const wh = [[1.35, 0.8], [1.35, -0.8], [-1.35, 0.8], [-1.35, -0.8]];
+        const darkG = joinG(wh.map(([x, z]) => cyl(0.34, 0.22, phone ? 10 : 16, x, 0.34, z)).concat([box(0.04, 0.13, 1.0, 2.255, 0.5, 0), box(4.3, 0.05, 1.6, 0, 0.3, 0), box(0.03, 0.1, 1.5, -2.265, 0.47, 0)]));
+        const liteG = joinG(wh.map(([x, z]) => cyl(0.21, 0.235, 10, x, 0.34, z)).concat([box(0.07, 0.1, 0.38, 2.17, 0.7, 0.6, -0.5), box(0.07, 0.1, 0.38, 2.17, 0.7, -0.6, -0.5)]));
+        const tailG = joinG([box(0.05, 0.1, 0.36, -2.25, 0.8, 0.62), box(0.05, 0.1, 0.36, -2.25, 0.8, -0.62)]);
+        const n = cars.length, body = new T.InstancedMesh(bodyG, S({ color: 0xffffff, metalness: 0.25, roughness: 0.38 }), n), glass = new T.InstancedMesh(glassG, S({ color: 0x3a4b58, metalness: 0.9, roughness: 0.06, envMapIntensity: 2 }), n),
+          dark = new T.InstancedMesh(darkG, S({ color: 0x17181a, roughness: 0.8 }), n), lite = new T.InstancedMesh(liteG, S({ color: 0xd9dcde, metalness: 0.6, roughness: 0.3 }), n), tail = new T.InstancedMesh(tailG, S({ color: 0x9c1414, roughness: 0.4 }), n);
+        const pal = [0xf4f4f2, 0xf4f4f2, 0xf4f4f2, 0xf4f4f2, 0xd3d7da, 0xd3d7da, 0x3a3f45, 0x9aa1a6, 0x8a2a2a, 0x3b5a80, 0xc4bdac, 0x2a2c30];
         const road = els.filter(e => e.g === 'PAV' && e.p && e.z && /vehicular/i.test(e.n || ''));      // 2.30.2: cars stand on the road under them (was a fixed level)
-        cars.forEach(([x, y, a, r], i) => { q.setFromAxisAngle(new V3(0, 1, 0), a); const rd = road.find(e => inside(e.p, x, y)), g0 = (rd ? rd.z[1] : 0.05) - 0.05;
-          M4.compose(new V3(x, 0.56 + g0, -y), q, new V3(4.5, 0.62, 1.8)); body.setMatrixAt(i, M4); body.setColorAt(i, C.setHex(pal[Math.floor(r * pal.length)]));
-          M4.compose(new V3(x - Math.cos(a) * 0.2, 1.13 + g0, -y + Math.sin(a) * 0.2), q, new V3(2.9, 0.52, 1.66)); cab.setMatrixAt(i, M4); });
-        body.castShadow = cab.castShadow = true; G.add(body, cab);
+        cars.forEach(([x, y, a, r, r2], i) => { q.setFromAxisAngle(Y, a); const rd = road.find(e => inside(e.p, x, y)), g0 = rd ? rd.z[1] : 0.05, suv = r2 > 0.6;
+          M4.compose(new V3(x, g0, -y), q, suv ? new V3(1.04, 1.17, 1.05) : new V3(0.98 + r2 * 0.06, 1, 1)); [body, glass, dark, lite, tail].forEach(m => m.setMatrixAt(i, M4)); body.setColorAt(i, C.setHex(pal[Math.floor(r * pal.length)])); });
+        body.castShadow = glass.castShadow = dark.castShadow = true; G.add(body, glass, dark, lite, tail);
       }
       const pav = els.filter(e => e.g === 'PAV' && e.p && !/vehicular/i.test(e.n || '')), ppl = [];
       let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const e of els) if (e.a === 'MSQ' && e.g === 'GS' && e.p) for (const p of e.p) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
       const slabs = els.filter(e => e.g === 'GS' && e.p);
       for (let i = 0; i < 4000 && ppl.length < (phone ? 10 : 18); i++) { const x = x0 - 9 + rand() * (x1 - x0 + 18), y = y0 - 9 + rand() * (y1 - y0 + 18);
         const pe = pav.find(e => inside(e.p, x, y) && !(e.hl || []).some(h => inside(h, x, y)));      // 2.30.2: people stand on the paving under them (was a fixed level)
-        if (pe && !slabs.some(e => inside(e.p, x, y)) && !ppl.some(p => Math.hypot(p[0] - x, p[1] - y) < 1.2)) ppl.push([x, y, rand(), pe.z ? pe.z[1] : 0.05]); }
+        if (pe && !slabs.some(e => inside(e.p, x, y)) && !ppl.some(p => Math.hypot(p[0] - x, p[1] - y) < 1.2)) ppl.push([x, y, rand(), pe.z ? pe.z[1] : 0.05, rand(), rand()]); }
       if (ppl.length) {
-        const bodyG = new T.CylinderGeometry(0.17, 0.24, 1.42, 8), headG = new T.SphereGeometry(0.115, 10, 8);
-        const b = new T.InstancedMesh(bodyG, S({ color: 0xffffff, roughness: 0.9 }), ppl.length), h = new T.InstancedMesh(headG, S({ color: 0xB98B66, roughness: 0.8 }), ppl.length);
-        const cl = [0xf7f6f2, 0xf7f6f2, 0xf7f6f2, 0xdcd8cf, 0x2a2d33, 0x6b7785];
-        ppl.forEach(([x, y, r, g0], i) => { const k = 0.94 + r * 0.12; M4.compose(new V3(x, 0.71 * k + g0, -y), q.identity(), new V3(1, k, 1)); b.setMatrixAt(i, M4); b.setColorAt(i, C.setHex(cl[Math.floor(r * cl.length)]));
-          M4.compose(new V3(x, 1.55 * k + g0, -y), q, new V3(1, 1, 1)); h.setMatrixAt(i, M4); });
-        b.castShadow = h.castShadow = true; G.add(b, h);
+        const lathe = (pts, sz) => partG(new T.LatheGeometry(pts.map(p => new T.Vector2(p[0], p[1])), phone ? 9 : 12), 0, 0, 0, 0, 0, 0, 1, 1, sz), sph = (r, x, y, z, sx, sy, sz, th) => partG(new T.SphereGeometry(r, 10, 7, 0, Math.PI * 2, 0, th || Math.PI), x, y, z, 0, 0, 0, sx || 1, sy || 1, sz || 1);
+        const tube = (r0, r1, h, x, y, z, rz) => partG(new T.CylinderGeometry(r0, r1, h, 7), x, y, z, 0, 0, rz || 0), bx = (w, h, d, x, y, z) => partG(new T.BoxGeometry(w, h, d), x, y, z);
+        const head = () => sph(0.102, 0, 1.6, 0.005, 0.95, 1.12, 1), hands = y => [sph(0.042, 0.262, y, 0), sph(0.042, -0.262, y, 0)];
+        // kandura: robe, sleeves, ghutra (cap and drape, open at the face) · skin · agal and sandals
+        const aCloth = joinG([lathe([[0.205, 0.04], [0.2, 0.45], [0.175, 0.95], [0.18, 1.15], [0.215, 1.36], [0.2, 1.43], [0.08, 1.475], [0.06, 1.5]], 0.62), tube(0.056, 0.046, 0.6, 0.222, 1.1, 0.01, 0.07), tube(0.056, 0.046, 0.6, -0.222, 1.1, 0.01, -0.07),
+          sph(0.123, 0, 1.615, -0.005, 1, 1.05, 1.02, Math.PI * 0.55), partG(new T.CylinderGeometry(0.118, 0.19, 0.3, 10, 1, true, 0.87, 4.54), 0, 1.5, -0.01)]);
+        const aSkin = joinG([head(), sph(0.04, 0.243, 0.78, 0.01), sph(0.04, -0.243, 0.78, 0.01)]), aDark = joinG([partG(new T.TorusGeometry(0.108, 0.013, 5, 12), 0, 1.69, -0.005, Math.PI / 2 - 0.12), bx(0.09, 0.04, 0.2, 0.08, 0.02, 0.06), bx(0.09, 0.04, 0.2, -0.08, 0.02, 0.06)]);
+        // shirt and trousers
+        const bShirt = joinG([lathe([[0.15, 0.86], [0.165, 1.0], [0.2, 1.36], [0.185, 1.43], [0.07, 1.475], [0.058, 1.5]], 0.6), tube(0.05, 0.055, 0.28, 0.24, 1.27, 0, 0.05), tube(0.05, 0.055, 0.28, -0.24, 1.27, 0, -0.05)]);
+        const bLegs = joinG([tube(0.08, 0.062, 0.84, 0.085, 0.46, 0), tube(0.08, 0.062, 0.84, -0.085, 0.46, 0), bx(0.3, 0.1, 0.19, 0, 0.86, 0)]);
+        const bSkin = joinG([head(), tube(0.042, 0.036, 0.4, 0.252, 0.95, 0), tube(0.042, 0.036, 0.4, -0.252, 0.95, 0)].concat(hands(0.74)));
+        const bDark = joinG([sph(0.107, 0, 1.615, -0.008, 1, 1.05, 1.03, Math.PI * 0.5), bx(0.09, 0.07, 0.24, 0.085, 0.035, 0.05), bx(0.09, 0.07, 0.24, -0.085, 0.035, 0.05)]);
+        const A = ppl.filter(p => p[4] < 0.72), Bp = ppl.filter(p => p[4] >= 0.72), skin = S({ color: 0xB98B66, roughness: 0.8 }), darkM = S({ color: 0x1b1a1c, roughness: 0.8 });
+        const mk = (g, m, list, tint) => { if (!list.length) return; const im = new T.InstancedMesh(g, m, list.length);
+          list.forEach(([x, y, r, g0, , r3], i) => { const k = 0.95 + r * 0.1; q.setFromAxisAngle(Y, r3 * 6.283); M4.compose(new V3(x, g0, -y), q, new V3(k, k * 1.045, k)); im.setMatrixAt(i, M4); if (tint) im.setColorAt(i, C.setHex(tint[Math.floor(r * tint.length)])); });
+          im.castShadow = true; G.add(im); };
+        mk(aCloth, S({ color: 0xffffff, roughness: 0.9, side: T.DoubleSide }), A, [0xf8f7f3, 0xf8f7f3, 0xf8f7f3, 0xefece4, 0xe6e2d8]); mk(aSkin, skin, A); mk(aDark, darkM, A);
+        mk(bShirt, S({ color: 0xffffff, roughness: 0.9 }), Bp, [0xdfe6ee, 0x6b7785, 0xb9c4a8, 0xf0efe9, 0x8a4f45, 0x39506b]); mk(bLegs, S({ color: 0x2c3440, roughness: 0.9 }), Bp); mk(bSkin, skin, Bp); mk(bDark, darkM, Bp);
       }
       return G;
+    }
+    // ---- 2.30.3: scenery taken from the consultant's 3D scene (Amer 23-Dec "1. yes, 2. change") ----------------------------------
+    // The pictures and meshes are project data: they come from private storage (reports/<project>/model/scenery/), never from the app's files.
+    // Tree and shrub picture cards (three crossed pictures each, made from the scene's own trees), a grass picture on the lawns, Quran stands in the prayer hall.
+    // Drawn here: the lamp head on the 3.5 m light poles and the pendants of the hall chandelier (their positions are in the model).
+    MAT.led = S({ color: 0xf3f3ee, emissive: 0xfff1e0, emissiveIntensity: 0, roughness: 0.4 });
+    MAT.pend = S({ color: 0xfff3dc, emissive: 0xffd9a0, emissiveIntensity: 1.1, roughness: 0.25 });
+    let aim = null, treeG = null, cardM = null;
+    const setAim = (x, y) => { aim = [x, y]; };
+    { const detail1 = detail;
+      detail = function (e) {
+        if (e.g === 'ELE' && /^Light pole/i.test(e.n || '') && e.p && e.p.length > 2) {      // arm and flat LED head, as the street lamp of the scene (one head: the BOQ item is one luminaire)
+          let cx = 0, cy = 0; e.p.forEach(p => { cx += p[0]; cy += p[1]; }); cx /= e.p.length; cy /= e.p.length; let ux = aim ? aim[0] - cx : 1, uy = aim ? aim[1] - cy : 0; const L = Math.hypot(ux, uy) || 1; ux /= L; uy /= L;
+          const top = new T.Vector3(cx, e.z[1] - 0.04, -cy), dh = new T.Vector3(ux, 0, -uy), up = new T.Vector3(ux * 0.966, 0.259, -uy * 0.966), qa = new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), up), qh = new T.Quaternion().setFromUnitVectors(new T.Vector3(1, 0, 0), dh);
+          const end = top.clone().addScaledVector(up, 0.5), hc = end.clone().addScaledVector(dh, 0.22);
+          const hg = new T.BoxGeometry(0.6, 0.055, 0.2), P = hg.attributes.position; for (let i = 0; i < P.count; i++) if (P.getX(i) > 0) P.setZ(i, P.getZ(i) * 0.7); hg.computeVertexNormals();
+          const g = joinG([primDet(new T.CylinderGeometry(0.022, 0.026, 0.52, 6), top.clone().addScaledVector(up, 0.25), qa), primDet(hg, hc, qh), primDet(new T.BoxGeometry(0.44, 0.012, 0.14), hc.clone().add(new T.Vector3(0, -0.032, 0)), qh)], [0, 0, 1]);
+          const m = new T.Mesh(g, [MAT.steel, MAT.led]); m.userData.own = m.material; m.castShadow = true; return m;
+        }
+        if (e.pd && e.pd.length && e.p) {      // chandelier: glass pendants with gold caps on wires from the ceiling plate
+          let cx = 0, cy = 0; e.p.forEach(p => { cx += p[0]; cy += p[1]; }); cx /= e.p.length; cy /= e.p.length; const z0 = e.z[0], gold = [], glob = [], yA = new T.Vector3(0, 1, 0), d = new T.Vector3();
+          for (const [x, y, z] of e.pd) { const r = Math.hypot(x - cx, y - cy) || 1, k = Math.min(0.42, r * 0.12) / r, a = new T.Vector3(cx + (x - cx) * k, z0, -(cy + (y - cy) * k)), b = new T.Vector3(x, z + 0.155, -y); d.subVectors(b, a); const L = d.length();
+            gold.push(primDet(new T.CylinderGeometry(0.004, 0.004, 1, 3), a.clone().add(b).multiplyScalar(0.5), new T.Quaternion().setFromUnitVectors(yA, d.clone().normalize()), new T.Vector3(1, L, 1)), primDet(new T.CylinderGeometry(0.025, 0.025, 0.11, 6), new T.Vector3(x, z + 0.1, -y)));
+            glob.push(primDet(new T.SphereGeometry(0.075, 10, 7), new T.Vector3(x, z, -y), null, new T.Vector3(1, 0.67, 1))); }
+          const g = joinG(gold.concat(glob), gold.map(() => 0).concat(glob.map(() => 1))), m = new T.Mesh(g, [MAT.gold, MAT.pend]); m.userData.own = m.material; return m;
+        }
+        return detail1(e);
+      };
+    }
+    function setScenery(pk, on) {   // pk = { man, bin: ArrayBuffer (per part: n × xyz then n × normal, float32, model axes), urls }
+      const man = pk.man, TL = new T.TextureLoader();
+      if (man.grass && pk.urls[man.grass]) TL.load(pk.urls[man.grass], tx => { tx.colorSpace = T.SRGBColorSpace; tx.wrapS = tx.wrapT = T.RepeatWrapping; tx.repeat.set(1 / (man.grassM || 2), 1 / (man.grassM || 2)); tx.anisotropy = 4;
+        MAT.grass.map = tx; MAT.grass.color.set(0xffffff); MAT.grass.needsUpdate = true; on.grass(tx); });
+      if (man.atlas && pk.urls[man.atlas] && treeG && man.trees) TL.load(pk.urls[man.atlas], tx => { tx.colorSpace = T.SRGBColorSpace; tx.anisotropy = 4;
+        const u = treeG.userData.sc, M4 = new T.Matrix4(), q = new T.Quaternion(), V3 = T.Vector3, side = { P: [], U: [], C: [], I: [] }, top = { P: [], U: [], C: [], I: [] }; let nc = 0, B = side;
+        const quad = (pts, c, t) => { const P = B.P, U = B.U, Cc = B.C, I = B.I, o = P.length / 3; pts.forEach(p => P.push(p[0], p[1], p[2])); U.push(c[0], c[1], c[2], c[1], c[2], c[3], c[0], c[3]); for (let i = 0; i < 4; i++) Cc.push(t, t, t); I.push(o, o + 1, o + 2, o, o + 2, o + 3); };
+        const put = (x, y, z0, kind, H, yaw, tint) => { const t = man.trees[kind]; if (!t) return 0; const f = H / t.h, s = t.s * f / 2, cy = z0 + H / 2, X = x, Z = -y; B = side;
+          for (let a = 0; a < 2; a++) { const an = yaw + a * Math.PI / 2, dx = Math.cos(an) * s, dz = Math.sin(an) * s; quad([[X - dx, cy - s, Z - dz], [X + dx, cy - s, Z + dz], [X + dx, cy + s, Z + dz], [X - dx, cy + s, Z - dz]], t.c[a], tint); }
+          if (t.c[2]) { B = top; const ty = z0 + H * (t.top || 0.6), c = Math.cos(yaw) * s, n = Math.sin(yaw) * s; quad([[X - c + n, ty, Z - n - c], [X + c + n, ty, Z + n - c], [X + c - n, ty, Z + n + c], [X - c - n, ty, Z - n + c]], t.c[2], tint); }
+          return t.s * f; };
+        u.lim.forEach(([x, y, r, z0], k) => { if (r > 0.55) return; const kind = r < 0.3 ? 'holm' : 'oak', H = kind === 'holm' ? 5 + r * 3.2 : 5.6 + (r - 0.3) * 6, w = put(x, y, z0 || 0, kind, H, r * 40, 0.9 + ((r * 977) % 1) * 0.14);
+          if (!w) return; M4.compose(new V3(x, (z0 || 0) + H * 0.11, -y), q, new V3(0.9, H * 0.22, 0.9)); u.tr.setMatrixAt(k, M4);
+          M4.compose(new V3(x, (z0 || 0) + H * 0.62, -y), q, new V3(w * 0.36, H * 0.33, w * 0.36)); u.cr.setMatrixAt(nc++, M4); });
+        u.shr.forEach(([x, y, r, z0]) => put(x, y, z0 || 0, 'lilac', 1.15 + r * 0.5, r * 40, 0.92 + ((r * 977) % 1) * 0.12));
+        if (!side.I.length) return; u.tr.instanceMatrix.needsUpdate = true; u.cr.instanceMatrix.needsUpdate = true; u.cr.material.visible = false;      // the plain round crowns stay only for the AR / GLB file
+        cardM = new T.MeshBasicMaterial({ map: tx, alphaTest: 0.5, side: T.DoubleSide, vertexColors: true }); const G = new T.Group();
+        for (const b of [side, top]) { if (!b.I.length) continue; const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(b.P, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(b.U, 2)); g.setAttribute('color', new T.Float32BufferAttribute(b.C, 3)); g.setIndex(b.I);
+          const m = new T.Mesh(g, cardM); m.castShadow = b === top || !top.I.length; G.add(m); }      // the shadow comes from the crown seen from above (upright pictures would throw a cross)
+        cur = null; on.cards(G); });
+      if (pk.bin && man.parts && man.put) { const f = new Float32Array(pk.bin), G = new T.Group(), M4 = new T.Matrix4(); let o = 0;
+        for (const p of man.parts) { const n = p.n, list = man.put[p.k] || []; if (o + n * 6 > f.length) break;
+          if (list.length) { const P = new Float32Array(n * 3), N = new Float32Array(n * 3);
+            for (let i = 0; i < n; i++) { const a = o + i * 3, b = o + n * 3 + i * 3; P[i * 3] = f[a]; P[i * 3 + 1] = f[a + 2]; P[i * 3 + 2] = -f[a + 1]; N[i * 3] = f[b]; N[i * 3 + 1] = f[b + 2]; N[i * 3 + 2] = -f[b + 1]; }
+            const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(P, 3)); g.setAttribute('normal', new T.BufferAttribute(N, 3));
+            const im = new T.InstancedMesh(g, S({ color: (man.col || {})[p.m] ?? 0x888888, roughness: p.m === 'metal' ? 0.45 : 0.7, metalness: p.m === 'metal' ? 0.6 : 0 }), list.length);
+            list.forEach(([x, y, z], i) => { M4.makeTranslation(x, z, -y); im.setMatrixAt(i, M4); }); G.add(im); }
+          o += n * 6; }
+        if (G.children.length) on.stands(G); }
     }
     // ---- 2.23.0: sun by date and time at the site, dusk and night -----------------------------------------------------------
     function sunAt(dateStr, hour, lat, lon) {
@@ -388,12 +484,13 @@
       hemi.intensity = 0.16 + 0.74 * ss(-6, 10, el) + (o.inside ? 0.35 : 0); hemi.color.copy(mixH(0x5a6c96, 0xffffff, ss(-6, 8, el))); hemi.groundColor.copy(mixH(0x1a1d26, 0x8a8f98, ss(-6, 8, el)));
       // night: lit interiors behind the glass, glowing crescent, facade lighting, stars
       MAT.glass.emissive.set(0xfff1e0); MAT.glass.emissiveIntensity = 0.9 * nf; MAT.glassOp.emissive.set(0xfff1e0); MAT.glassOp.emissiveIntensity = 0.45 * nf; MAT.gold.emissive.set(0x9a6a14); MAT.gold.emissiveIntensity = 0.4 + 2.2 * nf;
+      MAT.led.emissiveIntensity = 1.6 * nf; if (cardM) cardM.color.copy(mixH(0x232832, 0xffffff, ss(-6, 14, el)));      // 2.30.3: lamp heads glow at night; the tree pictures darken with the sky
       stars.visible = nf > 0.3; stars.material.opacity = nf;
       lamps.forEach(L => L.intensity = L.userData.I * nf); hallLamps.forEach(L => L.intensity = L.userData.I * Math.max(nf, o.inside ? 0.55 : 0));
       return { el, az: sp.az, night: nf };
     }
     function dispose() { [tTrav, tWhite, tMash, tPavV, tPavP, sky, bg].forEach(t => t.dispose()); Object.values(MAT).forEach(m => m.dispose()); unit.dispose(); ground.geometry.dispose(); stars.geometry.dispose(); }
-    return { mat: e => mat(e), detail: e => detail(e), detMat, trees, light, dispose, pane, props, setLamps, setHall, MAT, frameOf, sunAt, ground };
+    return { mat: e => mat(e), detail: e => detail(e), detMat, trees, light, dispose, pane, props, setLamps, setHall, MAT, frameOf, sunAt, ground, setScenery, setAim };
   }
 
   async function mount(box, model, acts, o) {
@@ -430,7 +527,7 @@
       if (g === 'GS') return l.startsWith('entrance') ? 'granite' : 'conc';
       if (g === 'LSC') return 'grass'; if (g === 'GRD') return 'sand'; if (g === 'KRB') return 'kerb';
       if (g === 'PAV') return l.includes('vehicular') ? 'pavV' : 'pavP';
-      if (g === 'SHD') return l.includes('column') ? 'steel' : 'fabric';
+      if (g === 'SHD') return (l.includes('column') || l.includes('steel')) ? 'steel' : 'fabric';
       return null; };
     function setBaked(pack) {   // pack = { man: { meshes: [{ k, n, img }] }, bin: ArrayBuffer (per mesh: n × xyz then n × uv, float32, model axes), urls: { img: url } }
       if (bakedG) { root.remove(bakedG); bakedG.traverse(o => { if (o.isMesh) { o.geometry.dispose(); const u = o.userData; if (u.mb) { u.mb.lightMap.dispose(); u.mb.dispose(); if (u.ml.aoMap) u.ml.aoMap.dispose(); u.ml.dispose(); } else { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } } }); bakedG = null; bakedKeys.clear(); }
@@ -475,6 +572,7 @@
     const lineDet = new T.MeshLambertMaterial({ color: 0x5b6670, transparent: true, opacity: 0.35, depthWrite: false });
     const meshes = [];
     const R = realKit(T, renderer, scene, sun);
+    { let sx = 0, sy = 0, n = 0; for (const e of model.el) if (e.g === 'ELE' && /^Light pole/i.test(e.n || '') && e.p) { sx += e.p[0][0]; sy += e.p[0][1]; n++; } if (n) R.setAim(sx / n, sy / n); }      // 2.30.3: lamp heads point into the site
     // element dates for the build sequence (day numbers): planned from the baseline, actual from P6 / site entries
     const dn = v => v ? Math.floor(Date.parse(String(v).slice(0, 10) + 'T00:00:00Z') / 864e5) : null, tdn = dn(td);
     const dates = e => { const as = (e.act || []).map(c => A[c]).filter(Boolean); if (!as.length) return null;
@@ -541,6 +639,11 @@
     // trees, people and cars (realistic views)
     const trees = R.trees(model.el.filter(e => e.g === 'LSC' && e.p), phone); if (trees) { root.add(trees); trees.visible = false; }
     const props = R.props(model.el, phone); root.add(props); props.visible = false;
+    // 2.30.3: scenery pack from private storage (tree and shrub pictures, grass picture, Quran stands). The view works without it.
+    let scCards = null, scStands = null;
+    function setScenery(pk) { if (!pk || !pk.man || scCards || scStands) return;
+      R.setScenery(pk, { cards: m => { scCards = m; m.visible = false; root.add(m); paint(); }, stands: g => { scStands = g; g.visible = false; root.add(g); paint(); },
+        grass: tx => { if (bakedG) bakedG.children.forEach(ms => { if (ms.userData.baked === 'grass') [ms.material, ms.userData.mb, ms.userData.ml].forEach(m => { if (m && m.map !== tx) { m.map = tx; m.color.set(0xffffff); m.needsUpdate = true; } }); }); draw(); } }); }
 
     const state = { date: td, area: '', group: '', showNs: true, sel: null, layer: 'all', mode: 'prog', real: false,
       basis: 'split', bdate: td, hour: 15, cut: '', cutPos: 0.5, explode: 0, inside: false };
@@ -624,6 +727,8 @@
       const ext = (!state.area || state.area === 'EXT') && !state.inside && state.explode === 0;
       if (trees) trees.visible = md === 'real' && ext && (!state.group || state.group === 'LSC');
       props.visible = md === 'real' && ext && !state.group && state.layer === 'all';
+      if (scCards) scCards.visible = !!(trees && trees.visible);
+      if (scStands) scStands.visible = md === 'real' && (state.inside || !!state.camIn) && (!state.area || state.area === 'MSQ') && !state.group && state.layer === 'all' && state.explode === 0;
       for (const m of meshes) {
         const e = m.userData.e, s = elAt(e, A, state.date, td);
         m.userData.s = s;
@@ -787,7 +892,7 @@
     return {
       state, paint, A, range, iso, dn, views: VIEWS, canvas: renderer.domElement, phone,
       info: () => info, stats: () => stats, splitDir,
-      setBaked(pack) { setBaked(pack); paint(); }, hasBaked: () => !!bakedG,
+      setBaked(pack) { setBaked(pack); paint(); }, hasBaked: () => !!bakedG, setScenery,
       look(p, t) { setInside(false); camera.position.copy(wp(p)); controls.target.copy(wp(t)); controls.update(); draw(); },
       view(k, ms) { const v = VIEWS[k]; if (!v) return; if (state.inside) { setInside(false); paint(); } fly(wp(v.p), wp(v.t), ms ?? 1400, null, v.fov); },
       tour(keys, opt) { const list = keys.filter(k => VIEWS[k]); let i = 0; opt = opt || {}; if (state.inside) { setInside(false); paint(); }
@@ -804,7 +909,7 @@
       reset() { if (state.inside) { setInside(false); paint(); } stopAnim(); camera.position.copy(home.p); controls.target.copy(home.t); controls.update(); draw(); },
       top() { if (state.inside) { setInside(false); paint(); } stopAnim(); camera.position.set(c.x, c.y + sz * 1.5, c.z + 0.01); controls.target.copy(c); controls.update(); draw(); },
       dispose() { cancelAnimationFrame(raf); stopAnim(); if (pulseT) clearInterval(pulseT); ro.disconnect(); controls.dispose();
-        meshes.forEach(m => { m.geometry.dispose(); m.userData.ln && m.userData.ln.geometry.dispose(); m.userData.det && m.userData.det.geometry.dispose(); }); R.dispose(); renderer.dispose(); renderer.domElement.remove(); }
+        meshes.forEach(m => { m.geometry.dispose(); m.userData.ln && m.userData.ln.geometry.dispose(); m.userData.det && m.userData.det.geometry.dispose(); }); if (scCards) scCards.children.forEach((c, i) => { c.geometry.dispose(); if (!i) { c.material.map && c.material.map.dispose(); c.material.dispose(); } }); if (scStands) scStands.children.forEach(c => { c.geometry.dispose(); c.material.dispose(); }); R.dispose(); renderer.dispose(); renderer.domElement.remove(); }
     };
   }
 
