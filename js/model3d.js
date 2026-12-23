@@ -100,6 +100,7 @@
       if (g === 'LSC') return MAT.grass; if (g === 'GRD') return MAT.sand; if (g === 'KRB') return MAT.kerb;
       if (g === 'PAV') return /vehicular/i.test(n) ? MAT.pavV : MAT.pavP;
       if (g === 'SHD') return /column|steel/i.test(n) ? MAT.steel : MAT.fabric;
+      if (/\(cover\)/i.test(n)) return MAT.cover;      // 2.30.5: manhole, gully and pit covers in a cast iron grey (were the plain services colour)
       return MAT.mep;
     };
     // mullions / frames: boxes along the long side of a glazing element (curtain wall 1.25 m x 1.60 m grid, windows / screens frame + one transom)
@@ -387,6 +388,7 @@
     // The pictures and meshes are project data: they come from private storage (reports/<project>/model/scenery/), never from the app's files.
     // Tree and shrub picture cards (three crossed pictures each, made from the scene's own trees), a grass picture on the lawns, Quran stands in the prayer hall.
     // Drawn here: the lamp head on the 3.5 m light poles and the pendants of the hall chandelier (their positions are in the model).
+    MAT.cover = S({ color: 0x4a4f54, roughness: 0.75, metalness: 0.35 });
     MAT.led = S({ color: 0xf3f3ee, emissive: 0xfff1e0, emissiveIntensity: 0, roughness: 0.4 });
     MAT.pend = S({ color: 0xfff3dc, emissive: 0xffd9a0, emissiveIntensity: 1.1, roughness: 0.25 });
     let aim = null, treeG = null, cardM = null;
@@ -572,6 +574,7 @@
     const lineDet = new T.MeshLambertMaterial({ color: 0x5b6670, transparent: true, opacity: 0.35, depthWrite: false });
     const meshes = [];
     const R = realKit(T, renderer, scene, sun);
+    { let g = null; for (const e of model.el) if (e.g === 'GRD' && e.z) g = g === null ? e.z[1] : Math.min(g, e.z[1]); if (g !== null) R.ground.position.y = g - 0.03; }      // 2.30.5: the plain round the plot lies just under the plot's own ground level (was a fixed level: the plot stood on a step after the site levels were raised)
     { let sx = 0, sy = 0, n = 0; for (const e of model.el) if (e.g === 'ELE' && /^Light pole/i.test(e.n || '') && e.p) { sx += e.p[0][0]; sy += e.p[0][1]; n++; } if (n) R.setAim(sx / n, sy / n); }      // 2.30.3: lamp heads point into the site
     // element dates for the build sequence (day numbers): planned from the baseline, actual from P6 / site entries
     const dn = v => v ? Math.floor(Date.parse(String(v).slice(0, 10) + 'T00:00:00Z') / 864e5) : null, tdn = dn(td);
