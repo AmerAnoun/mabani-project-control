@@ -560,7 +560,7 @@
       if (g === 'PAR') return e.z[1] > 11 ? 'trav' : 'white';
       if (g === 'RF' || g === 'TR') return 'roof';
       if (g === 'WFN') return l.includes('gold') ? 'gold' : (l.includes('kufic') || l.includes('wallpaper')) ? 'kufw' : l.includes('travertine') ? 'trav' : l.includes('porcelain') ? 'tile' : 'plaster';
-      if (g === 'CLG') return l.includes('crystal') ? 'cryst' : l.includes('hidden light') ? 'cove' : l.includes('gold') ? 'gold' : l.includes('travertine') ? 'trav' : 'ceil';
+      if (g === 'CLG') return l.includes('crystal') ? 'cryst' : l.includes('hidden light') ? 'cove' : l.includes('gold') ? 'gold' : l.includes('travertine') ? 'trav' : e.xl ? 'ceilx' : 'ceil';      // 2.30.7: plaster ceilings open to the air (riwaq, corridor, female entrance) carry stored light
       if (g === 'BLK' || g === 'COL') return 'plaster';
       if (g === 'FLR') return l.includes('carpet') ? 'carpet' : l.includes('granite') ? 'granite' : 'tile';
       if (g === 'GS') return l.startsWith('entrance') ? 'granite' : 'conc';
@@ -585,7 +585,7 @@
             for (let j = 0; j < 3; j++) { const q = (t + j) * 3, x = P[q], y = P[q + 1], z = P[q + 2];
               if (Math.abs(ny) > 0.7 || hz < 1e-6) { UV0[(t + j) * 2] = x; UV0[(t + j) * 2 + 1] = z; } else { UV0[(t + j) * 2] = (z * nx - x * nz) / hz; UV0[(t + j) * 2 + 1] = y; } } }
           g.setAttribute('uv', new T.BufferAttribute(UV0, 2)); g.setAttribute('uv1', new T.BufferAttribute(U, 2)); tx.channel = 1;
-          const b = R.MAT[m.k]; mt = new T.MeshBasicMaterial({ color: b ? b.color : 0xffffff, map: b && b.map || null, lightMap: tx, lightMapIntensity: Math.PI * (pack.man.gain || 1.3), side: T.DoubleSide });
+          const b = R.MAT[m.k] || (m.k === 'ceilx' ? R.MAT.plaster : null); mt = new T.MeshBasicMaterial({ color: b ? b.color : 0xffffff, map: b && b.map || null, lightMap: tx, lightMapIntensity: Math.PI * (pack.man.gain || 1.3), side: T.DoubleSide });
           // 2.30.6: a floor under the stored light. The package holds daylight only, so rooms closed in (shoe rack room, female entrance, ablution corridor) and deep soffits came out black
           mt.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.split('lightMapTexel.rgb * lightMapIntensity').join('max( lightMapTexel.rgb, vec3( ' + (pack.man.floor || 0.085).toFixed(3) + ' ) ) * lightMapIntensity'); };
           // 2.29.4: the baked light holds one sun position (15:00). For every other hour the same surface is lit live (sun or moon with shadows, lamps), with the baked sky occlusion on it when the package has one
@@ -915,7 +915,14 @@
         // (found on Amer's iPhone 20-Dec: with Y as the normal the model lay on its side)
         rm = new T.Matrix4().set(w * a, 0, -w * b, w * tx, -w * c, 0, w * d, -w * ty, 0, w * k, 0, 0, 0, 0, 0, 1); }
       for (const m of meshes) { const e = m.userData.e; if (!keep.has(e.g) || e.z[1] < -0.25) continue; put(m.geometry, rm, R.mat(e));
-        const d = m.userData.det; if (d) { if (d.isInstancedMesh) inst(d, rm); else put(d.geometry, rm, d.userData.own || d.material); } }
+        const d = m.userData.det; if (d) { const dm = d.userData.own || d.material;
+          if (d.isInstancedMesh) inst(d, rm);
+          else if (Array.isArray(dm)) {      // 2.30.7: a detail drawn in several materials (waste bins and signs since 2.30.6) stopped the export: one part for each material
+            const g0 = d.geometry.index ? d.geometry.toNonIndexed() : d.geometry, P0 = g0.attributes.position, N0 = g0.attributes.normal;
+            if (P0 && N0) for (const gr of (g0.groups.length ? g0.groups : [{ start: 0, count: P0.count, materialIndex: 0 }])) { const sg = new T.BufferGeometry();
+              sg.setAttribute('position', new T.BufferAttribute(P0.array.slice(gr.start * 3, (gr.start + gr.count) * 3), 3)); sg.setAttribute('normal', new T.BufferAttribute(N0.array.slice(gr.start * 3, (gr.start + gr.count) * 3), 3));
+              put(sg, rm, dm[gr.materialIndex] || dm[0]); sg.dispose(); } }
+          else put(d.geometry, rm, dm); } }
       // trees: low-polygon copies of the viewer's trees (30 triangles each), so the file stays light enough to build on a phone.
       // Palm crowns become closed shapes: these files have no double-sided surfaces, and an open crown would vanish from above.
       if (trees) { const lite = [new T.CylinderGeometry(0.12, 0.2, 1, 5, 1, true), new T.IcosahedronGeometry(1, 0), new T.IcosahedronGeometry(1, 0)];
