@@ -83,12 +83,17 @@
       screen: S({ color: 0x2E3033, metalness: 0.35, roughness: 0.55, alphaMap: tMash, alphaTest: 0.5, side: T.DoubleSide }),   // 2.28.6: dark metal lattice as on the stamped perspectives
       gold: S({ color: 0xE0B85A, metalness: 0.75, roughness: 0.3, emissive: 0x3a2a08 }),
       grass: S({ color: 0x7FA257, roughness: 1 }), sand: S({ color: 0xE1D2B0, roughness: 1 }), pavV: S({ color: 0xffffff, map: tPavV }), pavP: S({ color: 0xffffff, map: tPavP }),
+      bin0: S({ color: 0x2f6e3f, roughness: 0.6 }), bin1: S({ color: 0x2c5f95, roughness: 0.6 }), bin2: S({ color: 0x5c6166, roughness: 0.6 }), binS: S({ color: 0x9aa0a6, metalness: 0.7, roughness: 0.35 }), binD: S({ color: 0x1f2326, roughness: 0.7 }),
+      signW: S({ color: 0xf4f4f1, roughness: 0.5 }), signR: S({ color: 0xc2201c, roughness: 0.5 }),
       kerb: S({ color: 0xC7C4BE }), fabric: S({ color: 0xEFEAE0, roughness: 0.7, side: T.DoubleSide }), steel: S({ color: 0x8E959C, metalness: 0.5, roughness: 0.5 }),
       mep: S({ color: 0x9fb3c2, metalness: 0.4, roughness: 0.5 })
     };
     const isTrav = e => (e.col || '').toUpperCase() === '#D8C8A8';
     let mat = function (e) {
       const g = e.g, n = e.n || '';
+      // 2.30.6: waste bins and signs (Amer 24-Dec: full look audit): own colours, not the kerb or plaster colour of their group
+      if (/^Waste bin 240/i.test(n)) return MAT['bin' + (Math.abs(Math.round(((e.p && e.p[0] && e.p[0][0]) || 0) / 0.7)) % 3)];
+      if (/^Waste bin/i.test(n)) return MAT.binS; if (/^No-smoking sign on post/i.test(n)) return MAT.steel; if (/^No-smoking sign/i.test(n)) return MAT.signW;
       if (g === 'CLD') return isTrav(e) ? MAT.trav : MAT.white;
       if (g === 'MIN') return /crescent/i.test(n) ? MAT.gold : MAT.white;
       if (g === 'DW') return /decorative/i.test(n) ? MAT.screen : /wooden|external door/i.test(n) ? MAT.wood : /handrail/i.test(n) ? MAT.rail : /ladder|staircase/i.test(n) ? MAT.steel : e.op ? MAT.glassOp : MAT.glass;   // 2.29.3: e.op = glass that must not be seen through
@@ -173,14 +178,22 @@
         const sp = 3.3; for (let x = x0 + sp / 2; x < x1; x += sp) for (let y = y0 + sp / 2; y < y1; y += sp) { const jx = x + (rand() - .5) * 1.6, jy = y + (rand() - .5) * 1.6;
           if (inside(P, jx, jy) && inside(P, jx + 0.7, jy) && inside(P, jx - 0.7, jy) && inside(P, jx, jy + 0.7) && inside(P, jx, jy - 0.7) && !pts.some(t => Math.hypot(t[0] - jx, t[1] - jy) < 2.4)) shr.push([jx, jy, rand(), e.z ? e.z[1] : 0]); } }
       const lim = pts.slice(0, phone ? 220 : 400), G = new T.Group();
-      const trunkG = new T.CylinderGeometry(0.12, 0.2, 1, 6), crownG = new T.IcosahedronGeometry(1, 1), frondG = new T.ConeGeometry(1, 0.9, 9, 1, true);
-      const trunkM = S({ color: 0x7a6248 }), leafM = S({ color: 0x5f8a3c, flatShading: true }), palmM = S({ color: 0x6f9a42, side: T.DoubleSide, flatShading: true });
+      // 2.30.6: date palm crown as arched fronds (was an upturned cone that read as a flat slab). One crown geometry, used for every palm.
+      const palmCrown = () => { const P = [], nF = phone ? 15 : 27, nS = phone ? 4 : 6;
+        for (let f = 0; f < nF; f++) { const tier = f % 3, an = f / nF * Math.PI * 2 + (tier ? 0.17 : 0), ca = Math.cos(an), sa = Math.sin(an), Lf = tier === 0 ? 1.0 : tier === 1 ? 0.92 : 0.8, up = tier === 0 ? 0.25 : tier === 1 ? 0.62 : 1.0, dr = tier === 0 ? 0.95 : tier === 1 ? 0.75 : 0.45;
+          const at = t => { const r = Lf * (t * (1 - 0.18 * t)), y = up * t - dr * t * t, wd = (0.015 + 0.105 * Math.sin(Math.PI * Math.min(1, t * 1.15 + 0.08))) * (1 - 0.6 * t * t); return [r, y, wd]; };
+          for (let i = 0; i < nS; i++) { const [r0, y0, w0] = at(i / nS), [r1, y1, w1] = at((i + 1) / nS), k = 0.35;      // two leaflet planes folded down from the rib
+            const rib0 = [ca * r0, y0, sa * r0], rib1 = [ca * r1, y1, sa * r1], L0 = [ca * r0 - sa * w0, y0 - w0 * k, sa * r0 + ca * w0], L1 = [ca * r1 - sa * w1, y1 - w1 * k, sa * r1 + ca * w1], R0 = [ca * r0 + sa * w0, y0 - w0 * k, sa * r0 - ca * w0], R1 = [ca * r1 + sa * w1, y1 - w1 * k, sa * r1 - ca * w1];
+            P.push(...rib0, ...L0, ...L1, ...rib0, ...L1, ...rib1, ...rib0, ...rib1, ...R1, ...rib0, ...R1, ...R0); } }
+        const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.computeVertexNormals(); return g; };
+      const trunkG = new T.CylinderGeometry(0.12, 0.2, 1, 6), crownG = new T.IcosahedronGeometry(1, 1), frondG = palmCrown();
+      const trunkM = S({ color: 0x7a6248 }), leafM = S({ color: 0x5f8a3c, flatShading: true }), palmM = S({ color: 0x4f7f36, side: T.DoubleSide, flatShading: true, roughness: 0.9 });
       const tr = new T.InstancedMesh(trunkG, trunkM, lim.length), cr = new T.InstancedMesh(crownG, leafM, lim.length), fr = new T.InstancedMesh(frondG, palmM, lim.length);
       const M4 = new T.Matrix4(), q = new T.Quaternion(), V3 = T.Vector3;
       let nc = 0, nf = 0;
       lim.forEach(([x, y, r], k) => { const palm = r > 0.55, h = palm ? 5 + r * 2 : 2.2 + r;
-        M4.compose(new V3(x, h / 2, -y), q, new V3(palm ? 1 : 1.3, h, palm ? 1 : 1.3)); tr.setMatrixAt(k, M4);
-        if (palm) { M4.compose(new V3(x, h + 0.15, -y), new T.Quaternion().setFromAxisAngle(new V3(1, 0, 0), Math.PI), new V3(2.4, 1.1, 2.4)); fr.setMatrixAt(nf++, M4); }
+        M4.compose(new V3(x, h / 2, -y), q, new V3(palm ? 1.55 : 1.3, h, palm ? 1.55 : 1.3)); tr.setMatrixAt(k, M4);
+        if (palm) { const sc = 2.5 + r * 0.9; M4.compose(new V3(x, h - 0.05, -y), new T.Quaternion().setFromAxisAngle(new V3(0, 1, 0), r * 40), new V3(sc, sc, sc)); fr.setMatrixAt(nf++, M4); }
         else { const s = 1.6 + r * 1.2; M4.compose(new V3(x, h + s * 0.6, -y), q, new V3(s, s * 0.85, s)); cr.setMatrixAt(nc++, M4); } });
       tr.count = lim.length; cr.count = nc; fr.count = nf;
       [tr, cr, fr].forEach(m => { m.castShadow = true; G.add(m); });
@@ -392,6 +405,30 @@
     MAT.led = S({ color: 0xf3f3ee, emissive: 0xfff1e0, emissiveIntensity: 0, roughness: 0.4 });
     MAT.pend = S({ color: 0xfff3dc, emissive: 0xffd9a0, emissiveIntensity: 1.1, roughness: 0.25 });
     let aim = null, treeG = null, cardM = null;
+    // 2.30.6: shape for the waste bins and the no-smoking signs (objects of the model, drawn so far as plain boxes)
+    { const detail0b = detail;
+      detail = function (e) {
+        const n = e.n || '';
+        if (/^Waste bin|^No-smoking sign/i.test(n) && e.p && e.p.length > 2 && e.z) {
+          let cx = 0, cy = 0, x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; e.p.forEach(p => { cx += p[0]; cy += p[1]; x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }); cx /= e.p.length; cy /= e.p.length;
+          const V = (x, y, z) => new T.Vector3(x, y, z), zb = e.z[0], zt = e.z[1], w = x1 - x0, d = y1 - y0, qx = new T.Quaternion().setFromAxisAngle(V(0, 0, 1), Math.PI / 2), qz = new T.Quaternion().setFromAxisAngle(V(1, 0, 0), Math.PI / 2);
+          if (/^Waste bin 240/i.test(n)) {      // wheeled bin: lid with a front lip, handle bar, two wheels, a label
+            const dark = [primDet(new T.BoxGeometry(w + 0.05, 0.05, d + 0.07), V(cx, zt + 0.025, -cy - 0.01)), primDet(new T.BoxGeometry(w + 0.05, 0.03, 0.03), V(cx, zt - 0.015, -cy + d / 2 + 0.035)),
+              primDet(new T.CylinderGeometry(0.014, 0.014, w * 0.8, 6), V(cx, zt - 0.03, -cy - d / 2 - 0.045), qx), primDet(new T.CylinderGeometry(0.1, 0.1, 0.05, 12), V(cx - w / 2 - 0.01, zb + 0.1, -cy - d / 2 + 0.06), qx), primDet(new T.CylinderGeometry(0.1, 0.1, 0.05, 12), V(cx + w / 2 + 0.01, zb + 0.1, -cy - d / 2 + 0.06), qx)];
+            const lab = [primDet(new T.BoxGeometry(w * 0.5, 0.22, 0.006), V(cx, zb + (zt - zb) * 0.62, -cy + d / 2 + 0.004))];
+            const m = new T.Mesh(joinG(dark.concat(lab), dark.map(() => 0).concat([1])), [MAT.binD, MAT.signW]); m.userData.own = m.material; m.castShadow = true; return m; }
+          if (/^Waste bin/i.test(n)) {      // round bin: dark rim and opening
+            const r = Math.max(w, d) / 2, m = new T.Mesh(joinG([primDet(new T.CylinderGeometry(r + 0.012, r + 0.012, 0.05, 20), V(cx, zt - 0.02, -cy)), primDet(new T.CylinderGeometry(r * 0.7, r * 0.7, 0.012, 16), V(cx, zt + 0.008, -cy))]), MAT.binD); m.userData.own = MAT.binD; return m; }
+          // sign: white disc, red ring and bar; on a post it sits at the top, on a wall on its face (both faces drawn)
+          const post = /on post/i.test(n), r = post ? 0.19 : Math.min(0.14, Math.max(w, d) / 2), zc = post ? zt - 0.2 : (zb + zt) / 2, alongX = post ? true : w >= d, th = post ? 0.012 : Math.min(w, d) / 2 + 0.004;
+          const q = alongX ? qz : qx, wh = [], rd = [];
+          for (const sgn of [1, -1]) { const o = alongX ? V(cx, zc, -cy + sgn * th) : V(cx + sgn * th, zc, -cy);
+            if (post) wh.push(primDet(new T.CylinderGeometry(r, r, 0.004, 24), o, q));
+            rd.push(primDet(new T.TorusGeometry(r * 0.86, r * 0.1, 5, 24), alongX ? V(o.x, o.y, o.z + sgn * 0.004) : V(o.x + sgn * 0.004, o.y, o.z), alongX ? null : new T.Quaternion().setFromAxisAngle(V(0, 1, 0), Math.PI / 2)));
+            rd.push(primDet(new T.BoxGeometry(alongX ? r * 1.6 : 0.006, r * 0.16, alongX ? 0.006 : r * 1.6), alongX ? V(o.x, o.y, o.z + sgn * 0.004) : V(o.x + sgn * 0.004, o.y, o.z), new T.Quaternion().setFromAxisAngle(alongX ? V(0, 0, 1) : V(1, 0, 0), Math.PI / 4))); }
+          const m = new T.Mesh(joinG(wh.concat(rd), wh.map(() => 0).concat(rd.map(() => 1))), [MAT.signW, MAT.signR]); m.userData.own = m.material; return m;
+        }
+        return detail0b(e); }; }
     const setAim = (x, y) => { aim = [x, y]; };
     { const detail1 = detail;
       detail = function (e) {
@@ -549,6 +586,8 @@
               if (Math.abs(ny) > 0.7 || hz < 1e-6) { UV0[(t + j) * 2] = x; UV0[(t + j) * 2 + 1] = z; } else { UV0[(t + j) * 2] = (z * nx - x * nz) / hz; UV0[(t + j) * 2 + 1] = y; } } }
           g.setAttribute('uv', new T.BufferAttribute(UV0, 2)); g.setAttribute('uv1', new T.BufferAttribute(U, 2)); tx.channel = 1;
           const b = R.MAT[m.k]; mt = new T.MeshBasicMaterial({ color: b ? b.color : 0xffffff, map: b && b.map || null, lightMap: tx, lightMapIntensity: Math.PI * (pack.man.gain || 1.3), side: T.DoubleSide });
+          // 2.30.6: a floor under the stored light. The package holds daylight only, so rooms closed in (shoe rack room, female entrance, ablution corridor) and deep soffits came out black
+          mt.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.split('lightMapTexel.rgb * lightMapIntensity').join('max( lightMapTexel.rgb, vec3( ' + (pack.man.floor || 0.085).toFixed(3) + ' ) ) * lightMapIntensity'); };
           // 2.29.4: the baked light holds one sun position (15:00). For every other hour the same surface is lit live (sun or moon with shadows, lamps), with the baked sky occlusion on it when the package has one
           g.computeVertexNormals(); ml = b ? b.clone() : new T.MeshStandardMaterial({ color: 0xcccccc, roughness: 0.85 }); ml.side = T.DoubleSide;
           if (m.ao && pack.urls[m.ao]) { const ax = TL.load(pack.urls[m.ao], () => draw()); ax.channel = 1; ax.generateMipmaps = false; ax.minFilter = T.LinearFilter; ml.aoMap = ax; ml.aoMapIntensity = 1; }
