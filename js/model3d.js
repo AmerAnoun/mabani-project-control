@@ -343,8 +343,11 @@
       const inside = (P, x, y) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
       const cars = [];
       for (const e of els) if (e.g === 'SHD' && e.n === 'Car shed' && (e.fp || e.p) && (e.fp || e.p).length === 4) {      // fp: the whole shed on plan when its shade is drawn in parts (curved shade)
-        const f = frameOf({ p: e.fp || e.p }), k = Math.max(1, +(/(\d+) bay/.exec(e.lv || '') || [0, Math.round(f.L / 2.8)])[1]);
-        for (let i = 0; i < k; i++) if (rand() < 0.55) cars.push([f.a[0] + f.dx * (f.s0 + f.L * (i + 0.5) / k) + f.nx * (f.t0 + f.th * 0.5), f.a[1] + f.dy * (f.s0 + f.L * (i + 0.5) / k) + f.ny * (f.t0 + f.th * 0.5), Math.atan2(f.ny, f.nx) + (rand() < 0.5 ? Math.PI : 0), rand(), rand()]);
+        // 2.30.8: the row runs along the side that gives bays of about 2.7 m (it was the longer side: in sheds of 1 and 2 bays, deeper than wide, the cars stood across the bays); fewer cars, about a quarter of the bays
+        const P = e.fp || e.p, nb = +(/(\d+) bay/.exec(e.lv || '') || [0, 0])[1], sd = i => [P[i + 1][0] - P[i][0], P[i + 1][1] - P[i][1]], ln = v => Math.hypot(v[0], v[1]), u = sd(0), w = sd(1);
+        const off = v => nb ? Math.abs(ln(v) / nb - 2.7) : -ln(v), [r, d] = off(u) <= off(w) ? [u, w] : [w, u], k = nb || Math.max(1, Math.round(ln(r) / 2.7));
+        const cx = (P[0][0] + P[1][0] + P[2][0] + P[3][0]) / 4, cy = (P[0][1] + P[1][1] + P[2][1] + P[3][1]) / 4;
+        for (let i = 0; i < k; i++) { const t = (i + 0.5) / k - 0.5; if (rand() < 0.25) cars.push([cx + r[0] * t, cy + r[1] * t, Math.atan2(d[1], d[0]) + (rand() < 0.5 ? Math.PI : 0), rand(), rand()]); }
       }
       if (cars.length) {
         const ext = (pts, w, bv, spl) => { const s = new T.Shape(); s.moveTo(pts[0][0], pts[0][1]);
