@@ -3747,8 +3747,8 @@ Document Controller – MABANI`;
     if (S.m3v) { try { S.m3v.dispose(); } catch (e) {} S.m3v = null; }
     if (S.m3play) { clearInterval(S.m3play); cancelAnimationFrame(S.m3play); S.m3play = null; }
     shell('3D progress model', `<div class="empty">${t('Loading…')}</div>`);
-    let model = S.memo.m3d && S.memo.m3d.pid === pid ? S.memo.m3d.m : undefined, acts = [];
-    try { [model, acts] = await Promise.all([model === undefined ? api.model3d(pid) : model, loadActs()]); } catch (e) { model = model || null; }
+    let model = S.memo.m3d && S.memo.m3d.pid === pid ? S.memo.m3d.m : undefined, acts = [], fcast = null;
+    try { [model, acts, fcast] = await Promise.all([model === undefined ? api.model3d(pid) : model, loadActs(), api.p6Forecast ? api.p6Forecast(pid).catch(() => null) : null]); } catch (e) { model = model || null; }
     S.memo.m3d = { pid, m: model };
     if (location.hash.split('?')[0] !== '#/model') return;
     const up = isAdmin() ? `<div class="card"><h2 style="margin:0 0 6px">${t('Model files')}</h2><p class="small muted" style="margin:0 0 8px">${t('Built from the project drawings. Kept in private storage, visible to signed-in project users only.')}</p>
@@ -3778,7 +3778,7 @@ Document Controller – MABANI`;
       <div class="m3-box"><div id="m3" class="m3"><div class="empty">${t('Loading 3D viewer…')}</div></div>
         <div class="m3-tools"><button class="m3-b" id="m3home" title="${t('Reset view')}" aria-label="${t('Reset view')}">${I.home}</button><button class="m3-b" id="m3top" title="${t('Top view')}">${t('Top')}</button></div>
         <div class="m3-leg">${leg.map(([k, l, c]) => `<span><i style="background:${c}"></i>${t(l)}</span>`).join('')}</div>
-        <div class="m3-split" id="m3sp" hidden><span>${t('Planned')}</span><span>${t('Actual')}</span></div>
+        <div class="m3-split" id="m3sp" hidden><span>${t('Planned')}</span><span id="m3spa">${t('Actual')}</span></div>
         <div class="m3-cap" id="m3cap" hidden></div>
         <div class="m3-walk" id="m3walk" hidden><button class="m3-b" data-wk="2.2" style="grid-area:1/2" aria-label="${t('Walk forward')}">▲</button><button class="m3-b" data-tn="30" style="grid-area:2/1" aria-label="${t('Turn left')}">◀</button><button class="m3-b" data-wk="-2.2" style="grid-area:2/2" aria-label="${t('Walk back')}">▼</button><button class="m3-b" data-tn="-30" style="grid-area:2/3" aria-label="${t('Turn right')}">▶</button></div>
         <img class="m3-ren" id="m3ren" alt="" hidden></div>
@@ -3837,13 +3837,13 @@ Document Controller – MABANI`;
     };
     let V = null, cap = '';
     const NOTE = { prog: '', real: 'As designed: finishes as in the drawings and renders. Progress colours are in the Progress view.',
-      build: 'The model is built up by the P6 dates: planned from the baseline, actual from the latest update and site entries. A red ghost is planned by that date but not started.' };
+      build: 'The model is built up by the P6 dates: planned from the baseline, actual from the latest update and site entries, and after today the forecast of the latest P6 update. A red ghost is planned by that date but not started.' };
     const bdn = () => MS.bd == null ? V.range.today : MS.bd;
     const buildTxt = () => { const s = V.stats(), n = Math.max(1, s.n), d = V.iso(bdn());
       $('#m3bdt').innerHTML = `${fmt(d)}${bdn() === V.range.today ? ` <span class="muted">(${t('today')})</span>` : ''}`;
-      const pl = Math.round(s.plan / n * 100), ac = Math.round(s.act / n * 100);
-      $('#m3bst').innerHTML = `${t('Model elements built')}: <b style="color:var(--plan-d)">${t('Planned')} \u2066${pl}%\u2069</b> · <b style="color:var(--ok)">${t('Actual')} \u2066${ac}%\u2069</b>${bdn() > V.range.today ? ` <span class="muted">(${t('actual as at today')})</span>` : ''}`;
-      cap = `${plain(fmt(d))}  ·  ${t('Planned')} ${pl}%  ·  ${t('Actual')} ${ac}%`;
+      const pcOf = v => v >= n ? 100 : Math.min(99, Math.round(v / n * 100)), pl = pcOf(s.plan), ac = pcOf(s.act), fut = bdn() > V.range.today, AL = t(fut ? 'Forecast' : 'Actual'); if ($('#m3spa')) $('#m3spa').textContent = AL;
+      $('#m3bst').innerHTML = `${t('Model elements built')}: <b style="color:var(--plan-d)">${t('Planned')} \u2066${pl}%\u2069</b> · <b style="color:var(--ok)">${AL} \u2066${ac}%\u2069</b>${fut ? `<div class="muted">${t('Actual to today')}: \u2066${Math.round(s.now / n * 100)}%\u2069 · ${fcast && fcast.dataDate ? t('forecast of the P6 update of {d}', { d: fmt(fcast.dataDate) }) : t('no P6 forecast loaded: baseline durations from today')}</div>` : ''}`;
+      cap = `${plain(fmt(d))}  ·  ${t('Planned')} ${pl}%  ·  ${plain(AL)} ${ac}%`;
       const sl = $('#m3bd'); if (sl) sl.value = (bdn() - V.range.start) / (V.range.end - V.range.start) * 100; };
     const ui = () => { const md = MS.mode, show = (id, on) => { const el = $(id); if (el) el.hidden = !on; };
       show('#m3c-prog', md === 'prog'); show('#m3c-build', md === 'build'); show('#m3c-real', md === 'real'); show('#m3c-views', md !== 'prog');
@@ -3950,7 +3950,7 @@ Document Controller – MABANI`;
       REC.frame = () => { const sw = src.width, sh = src.height, k = Math.max(w / sw, h / sh), dw = sw * k, dh = sh * k; x.fillStyle = '#EEF2F6'; x.fillRect(0, 0, w, h); x.drawImage(src, (w - dw) / 2, (h - dh) / 2, dw, dh);
         x.fillStyle = 'rgba(35,48,58,.78)'; x.fillRect(0, h - 54, w, 54); x.fillStyle = '#fff'; x.textBaseline = 'middle'; x.font = '600 22px Cairo, sans-serif'; x.textAlign = 'left'; x.direction = 'ltr';
         x.fillText(`${S.project.code}  ${S.project.name || ''}`.trim(), 24, h - 27); x.textAlign = 'right'; x.font = '500 20px Cairo, sans-serif'; x.fillText(cap || '', w - 24, h - 27);
-        if (MS.mode === 'build' && MS.basis === 'split') { x.font = '700 20px Cairo, sans-serif'; x.textAlign = 'center'; for (const [lb, cx] of [[t('Planned'), w / 4], [t('Actual'), w * 3 / 4]]) { x.fillStyle = 'rgba(255,255,255,.88)'; x.fillRect(cx - 70, 16, 140, 34); x.fillStyle = '#23303a'; x.fillText(lb, cx, 34); }
+        if (MS.mode === 'build' && MS.basis === 'split') { x.font = '700 20px Cairo, sans-serif'; x.textAlign = 'center'; for (const [lb, cx] of [[t('Planned'), w / 4], [t(bdn() > V.range.today ? 'Forecast' : 'Actual'), w * 3 / 4]]) { x.fillStyle = 'rgba(255,255,255,.88)'; x.fillRect(cx - 70, 16, 140, 34); x.fillStyle = '#23303a'; x.fillText(lb, cx, 34); }
           x.fillStyle = 'rgba(255,255,255,.9)'; x.fillRect(w / 2 - 1, 0, 2, h - 54); } };
       rec.onstop = () => { REC.on = false; REC.frame = null; $('#m3rec') && ($('#m3rec').textContent = '● ' + t('Record a video')); if (!chunks.length) return;
         save(new Blob(chunks, { type: type.split(';')[0] }), `${S.project.code} - 3D ${MS.mode === 'build' ? 'build sequence' : 'tour'} - ${plain(fmt(td))}.${type.includes('mp4') ? 'mp4' : 'webm'}`); toast(t('Video saved')); };
@@ -4012,7 +4012,7 @@ Document Controller – MABANI`;
       arBusy(b, false); };
     $('#m3glb').onclick = async ev => { const b = ev.currentTarget; arBusy(b, true); try { const r = await V.exportFile('glb'); save(r.blob, `${S.project.code} - 3D model.glb`); toast(t('Saved')); } catch (e) { toast(t('The 3D file could not be made on this device.'), true); } arBusy(b, false); };
     try {
-      V = await M3.mount($('#m3'), model, acts, { t, today: td, onPick: pick, lat: +S.project.info?.lat || undefined, lon: +S.project.info?.lon || undefined, onFrame: () => { if (REC.frame) REC.frame(); } });
+      V = await M3.mount($('#m3'), model, acts, { t, today: td, forecast: fcast, onPick: pick, lat: +S.project.info?.lat || undefined, lon: +S.project.info?.lon || undefined, onFrame: () => { if (REC.frame) REC.frame(); } });
       // 2.28.0: baked lighting for the realistic outside view, loaded after the model is on screen (the view works without it)
       if (api.modelBaked && localStorage.getItem('pc-hq') !== '0') api.modelBaked(pid).then(pk => { if (pk && V && V.setBaked) V.setBaked(pk); }).catch(e => console.warn('baked', e));
       // 2.31.0: design pictures under the 3D view: tap to open, swipe or arrows to move, download
@@ -5018,7 +5018,7 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
           <button class="btn block" id="load" style="margin-top:16px">${t('Load P6 update')}</button><p class="small muted" id="step"></p></div>`;
         $('#load').onclick = async () => {
           $('#load').disabled = true;
-          try { const r = await api.importProgramme(S.project.id, prog, s2 => $('#step').textContent = s2 + '…', 'update'); await api.saveP6Export(S.project.id, file, prog.dataDate); RV.pid = null; RV.xer = null; prepDashWorkbook(); $('#step').textContent = t('{n} activities updated.', { n: r.updated }) + ' ' + t('The file is kept for Review & approve.'); S.acts = null; toast(t('P6 update loaded')); }
+          try { const r = await api.importProgramme(S.project.id, prog, s2 => $('#step').textContent = s2 + '…', 'update'); await api.saveP6Export(S.project.id, file, prog.dataDate); if (api.p6ForecastPut) await api.p6ForecastPut(S.project.id, { dataDate: prog.dataDate, act: prog.forecast }).catch(e => console.warn('forecast', e)); RV.pid = null; RV.xer = null; prepDashWorkbook(); $('#step').textContent = t('{n} activities updated.', { n: r.updated }) + ' ' + t('The file is kept for Review & approve.'); S.acts = null; toast(t('P6 update loaded')); }
           catch (err) { toast(err.message, true); $('#load').disabled = false; }
         };
         return;
@@ -5032,7 +5032,7 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
         <button class="btn block" id="load" style="margin-top:16px">${t('Load into {p}', { p: esc(S.project.code) })}</button><p class="small muted" id="step"></p></div>`;
       $('#load').onclick = async () => {
         $('#load').disabled = true;
-        try { if (st.activities && !confirm(t('Replace the baseline dates of all activities?'))) { $('#load').disabled = false; return; } await api.importProgramme(S.project.id, prog, s => $('#step').textContent = s + '…', 'baseline'); await api.saveP6Export(S.project.id, file, prog.dataDate); RV.pid = null; RV.xer = null; $('#step').textContent = 'Done.'; S.acts = null; S.res = null; toast(t('Programme loaded')); }
+        try { if (st.activities && !confirm(t('Replace the baseline dates of all activities?'))) { $('#load').disabled = false; return; } await api.importProgramme(S.project.id, prog, s => $('#step').textContent = s + '…', 'baseline'); await api.saveP6Export(S.project.id, file, prog.dataDate); if (api.p6ForecastPut) await api.p6ForecastPut(S.project.id, { dataDate: prog.dataDate, act: prog.forecast }).catch(e => console.warn('forecast', e)); RV.pid = null; RV.xer = null; $('#step').textContent = 'Done.'; S.acts = null; S.res = null; toast(t('Programme loaded')); }
         catch (err) { toast(err.message, true); $('#load').disabled = false; }
       };
     };

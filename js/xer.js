@@ -71,11 +71,13 @@
         total_float: t.total_float_hr_cnt === '' || t.total_float_hr_cnt == null ? null : Math.round(+t.total_float_hr_cnt / 8 * 10) / 10   // working days, from the P6 schedule (F9)
       };
     });
+    // 2.40.0: forecast dates of the work still to be done (P6 early dates), for the build sequence of the 3D model
+    const forecast = {}; T.TASK.rows.forEach(t => { if (t.task_code.startsWith('CON-') && t.status_code !== 'TK_Complete' && t.early_end_date) forecast[t.task_code] = [d10(t.act_start_date || t.early_start_date), d10(t.early_end_date)]; });
     const links = (T.TASKPRED?.rows || []).filter(r => id2code[r.task_id] && id2code[r.pred_task_id])
       .map(r => ({ activity_id: id2code[r.task_id], pred_id: id2code[r.pred_task_id], link_type: r.pred_type }));
     const resources = (T.RSRC?.rows || []).filter(r => (r.rsrc_type === 'RT_Labor' || r.rsrc_type === 'RT_Equip') && !['LAB', 'EQP'].includes(r.rsrc_short_name))
       .map((r, i) => ({ code: r.rsrc_short_name, name: r.rsrc_name, kind: r.rsrc_type === 'RT_Labor' ? 'labour' : 'equipment', sort_order: i }));
-    return { projectCode: project.proj_short_name, dataDate: d10(project.last_recalc_date), calendars: cals, activities: acts, links, resources, codeNames };
+    return { projectCode: project.proj_short_name, dataDate: d10(project.last_recalc_date), calendars: cals, activities: acts, links, resources, codeNames, forecast };
   }
 
   // Write the approved status into the planner's latest P6 export (same project, same internal IDs) – lossless:

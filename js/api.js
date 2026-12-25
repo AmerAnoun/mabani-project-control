@@ -89,6 +89,9 @@
       // the printed drawing used as the AR marker (project data: private storage only)
       async model3dSheet(pid) { const u = await sb.storage.from('reports').createSignedUrl(`${pid}/model/sheet.jpg`, 120); if (u.error || !u.data) return null; const r = await fetch(u.data.signedUrl, { cache: 'no-store' }); if (!r.ok) return null; return new Uint8Array(await r.arrayBuffer()); },
       // project picture (perspective render) – private storage reports/<project>/model/perspective.jpg (2.21.0)
+      // 2.40.0: forecast dates of the latest P6 update (private storage), written with every P6 import
+      async p6Forecast(pid) { const u = await sb.storage.from('reports').createSignedUrl(`${pid}/model/forecast.json`, 120); if (u.error || !u.data) return null; const r = await fetch(u.data.signedUrl, { cache: 'no-store' }); return r.ok ? r.json() : null; },
+      async p6ForecastPut(pid, o) { const path = `${pid}/model/forecast.json`; await sb.storage.from('reports').remove([path]); chk(await sb.storage.from('reports').upload(path, new Blob([JSON.stringify(o)], { type: 'application/json' }), { cacheControl: '0', contentType: 'application/json' })); },
       // 2.39.0: BOQ line -> programme activities and model objects (made with the model; private storage)
       async boqMap(pid) { const u = await sb.storage.from('reports').createSignedUrl(`${pid}/model/boqmap.json`, 120); if (u.error || !u.data) return null; const r = await fetch(u.data.signedUrl, { cache: 'no-store' }); return r.ok ? r.json() : null; },
       // 2.32.0: ready-made high-quality AR files of the model, kept in private storage reports/<project>/model/ar/ (a link valid for 15 minutes)

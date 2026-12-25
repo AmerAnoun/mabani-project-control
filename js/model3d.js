@@ -902,12 +902,15 @@
     { let sx = 0, sy = 0, n = 0; for (const e of model.el) if (e.g === 'ELE' && /^Light pole/i.test(e.n || '') && e.p) { sx += e.p[0][0]; sy += e.p[0][1]; n++; } if (n) R.setAim(sx / n, sy / n); }      // 2.30.3: lamp heads point into the site
     // element dates for the build sequence (day numbers): planned from the baseline, actual from P6 / site entries
     const dn = v => v ? Math.floor(Date.parse(String(v).slice(0, 10) + 'T00:00:00Z') / 864e5) : null, tdn = dn(td);
+    // 2.40.0 (Amer 25-Dec): after today the actual side goes on with the forecast of the latest P6 update to the end of the works. Never earlier than tomorrow; without a forecast date: the baseline duration from the baseline start or tomorrow
+    const FC = (o.forecast && o.forecast.act) || {};
+    const fcst = as => { let fs = null, ff = null; for (const a of as) { if (a.done) continue; const f = FC[a.activity_id] || [], bs = dn(a.bl_start), bf = dn(a.bl_finish), s = Math.max(tdn + 1, dn(f[0]) ?? bs ?? 0), e = Math.max(s, dn(f[1]) ?? (bs != null && bf != null ? s + bf - bs : s)); fs = fs == null ? s : Math.min(fs, s); ff = ff == null ? e : Math.max(ff, e); } return { fs, ff }; };
     const dates = e => { const as = (e.act || []).map(c => A[c]).filter(Boolean); if (!as.length) return null;
       const ps = as.map(a => dn(a.bl_start)).filter(v => v != null), pf = as.map(a => dn(a.bl_finish)).filter(v => v != null);
       const st = as.map(a => dn(a.entry?.act_start || a.act_start)).filter(v => v != null), allDone = as.every(a => a.done);
       const fi = as.map(a => dn(a.entry?.act_finish || a.act_finish)).filter(v => v != null);
       return { ps: ps.length ? Math.min(...ps) : null, pf: pf.length ? Math.max(...pf) : null, as: st.length ? Math.min(...st) : (as.some(a => a.started || a.done) ? tdn : null),
-        af: allDone ? (fi.length ? Math.max(...fi) : tdn) : null, pct: as.reduce((s, a) => s + (a.done ? 100 : +a.pct || 0), 0) / as.length }; };
+        af: allDone ? (fi.length ? Math.max(...fi) : tdn) : null, pct: as.reduce((s, a) => s + (a.done ? 100 : +a.pct || 0), 0) / as.length, ...fcst(as) }; };
     const TIER = g => g === 'PIL' || g === 'FDN' ? -1 : g === 'RF' || g === 'TR' || g === 'PAR' ? 3 : MEP.has(g) ? 2 : ARCH.has(g) ? 1 : 0;
     for (const e of model.el) {
       let g;
@@ -979,10 +982,12 @@
     const state = { date: td, area: '', group: '', showNs: true, sel: null, layer: 'all', mode: 'prog', real: false,
       basis: 'split', bdate: td, hour: 15, cut: '', cutPos: 0.5, explode: 0, inside: false };
     const allD = meshes.map(m => m.userData.d).filter(Boolean);
-    const range = { start: Math.min(tdn, ...allD.flatMap(d => [d.ps, d.as]).filter(v => v != null)) - 7, end: Math.max(tdn, ...allD.map(d => d.pf).filter(v => v != null)) + 10, today: tdn };
+    const range = { start: Math.min(tdn, ...allD.flatMap(d => [d.ps, d.as]).filter(v => v != null)) - 7, end: Math.max(tdn, ...allD.flatMap(d => [d.pf, d.ff]).filter(v => v != null)) + 10, today: tdn };
     const iso = n => new Date(n * 864e5).toISOString().slice(0, 10);
     const fPlan = (d, n) => d.ps == null || d.pf == null ? 0 : n < d.ps ? 0 : n >= d.pf ? 1 : Math.max(0.03, (n - d.ps) / Math.max(1, d.pf - d.ps));
-    const fAct = (d, n) => { if (d.as == null) return 0; const x = Math.min(n, tdn); if (x < d.as) return 0; if (d.af != null) return x >= d.af ? 1 : Math.max(0.03, (x - d.as) / Math.max(1, d.af - d.as));
+    const fAct = (d, n) => { const f0 = fAct0(d, n); if (n <= tdn || d.af != null || d.ff == null) return f0; if (n >= d.ff) return 1;
+      return d.as == null ? (n < d.fs ? 0 : Math.max(0.03, (n - d.fs) / Math.max(1, d.ff - d.fs))) : f0 + (1 - f0) * (n - tdn) / Math.max(1, d.ff - tdn); };
+    const fAct0 = (d, n) => { if (d.as == null) return 0; const x = Math.min(n, tdn); if (x < d.as) return 0; if (d.af != null) return x >= d.af ? 1 : Math.max(0.03, (x - d.as) / Math.max(1, d.af - d.as));
       const now = Math.max(0.06, Math.min(0.95, d.pct / 100)); return tdn <= d.as ? now : Math.max(0.03, now * Math.min(1, (x - d.as) / (tdn - d.as))); };
     const mode = () => state.mode || (state.real ? 'real' : 'prog');
     const baseShow = (e, md) => {   // which elements the realistic / build / inside views draw
@@ -1011,17 +1016,17 @@
     const lift = m => state.explode > 0 && mode() !== 'prog' ? EXH[m.userData.tier + 1] * state.explode : 0;
     let stats = { plan: 0, act: 0, n: 0 };
     function applyBuild(basis) {
-      const n = dn(state.bdate); let np = 0, na = 0, nn = 0;
+      const n = dn(state.bdate); let np = 0, na = 0, nn = 0, nt = 0;
       for (const m of meshes) {
         const e = m.userData.e, d = m.userData.d, fp = d ? fPlan(d, n) : (n >= range.end - 10 ? 1 : 0), fa = d ? fAct(d, n) : 0;
-        if (d) { nn++; if (fp >= 1) np++; if (fa >= 1) na++; }
+        if (d) { nn++; if (fp >= 1) np++; if (fa >= 1) na++; if (d.af != null) nt++; }
         const show = m.userData.bs, f = basis === 'plan' ? fp : fa, behind = basis !== 'plan' && fa <= 0 && fp >= 1 && e.g !== 'GRD' && e.g !== 'PAV' && e.g !== 'LSC';
         if (!show || (f <= 0 && !behind)) { m.visible = false; continue; }
         m.visible = true; m.material = behind ? R.MAT.behind : state.sel === m ? M.sel : R.mat(e); place(m, behind ? 1 : f, 0);
         if (m.userData.ln) m.userData.ln.visible = false;
         if (m.userData.det) { m.userData.det.visible = !behind && f >= 1; m.userData.det.material = m.userData.det.userData.own || R.detMat(e); }
       }
-      stats = { plan: np, act: na, n: nn };
+      stats = { plan: np, act: na, n: nn, now: nt };
     }
     const splitDir = () => W() >= H() * 1.05 ? 'h' : 'v';
     function render() {
