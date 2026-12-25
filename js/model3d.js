@@ -381,13 +381,24 @@
       parts.forEach((p, i) => { P.set(p.attributes.position.array, o * 3); N.set(p.attributes.normal.array, o * 3); if (groups) G.addGroup(o, p.attributes.position.count, groups[i]); o += p.attributes.position.count; p.dispose(); });
       G.setAttribute('position', new T.BufferAttribute(P, 3)); G.setAttribute('normal', new T.BufferAttribute(N, 3)); return G; };
     let carSet = null;
-    // 2.36.0 (Amer 25-Dec): real car shapes from the private scenery pack instead of the drawn ones: SUV, family van and sedan, mostly white and silver as usual on UAE roads
+    // 2.38.0 (Amer 25-Dec): cars seen every day in the UAE from the private scenery pack (4x4s, pick-up, van) and one small company saloon with the MABANI logo on both sides
     function realCars(P) { const Y = new T.Vector3(0, 1, 0), q = new T.Quaternion(), M4 = new T.Matrix4(), C = new T.Color(), one = new T.Vector3(1, 1, 1), G = new T.Group(), kinds = [...new Set(P.map(p => p.k))];
-      const pal = [[0xf6f6f4, 0], [0xf6f6f4, 0], [0xf6f6f4, 0], [0xf6f6f4, 0], [0xf6f6f4, 0], [0xc9cdd1, 0.5], [0xc9cdd1, 0.5], [0x1d1e20, 0], [0x1d1e20, 0], [0x8c8f93, 0.5], [0xb9a98c, 0.4], [0x5a1f22, 0.3]], ms = { glass: S({ color: 0x18222a, metalness: 0.85, roughness: 0.05, envMapIntensity: 1.8 }), black: S({ color: 0x141517, roughness: 0.7 }), chrome: S({ color: 0xC8CCD0, metalness: 0.75, roughness: 0.28 }), tail: S({ color: 0xA01212, roughness: 0.25 }), lamp: S({ color: 0xE9EEF2, metalness: 0.3, roughness: 0.12 }), matt: S({ color: 0x1B1C1D, roughness: 0.62 }), rim: S({ color: 0x34373A, metalness: 0.55, roughness: 0.4 }) }, paint = S({ color: 0xffffff, metalness: 0.2, roughness: 0.22, envMapIntensity: 1.2 });
-      const by = kinds.map(() => []); carSet.l.forEach((c, i) => by[Math.max(0, kinds.indexOf('car-' + ['suv', '4x4', 'sedan', 'suv', 'van', 'suv', 'sedan'][i % 7]))].push(c));
-      for (const p of P) { const L = by[kinds.indexOf(p.k)]; if (!L.length) continue; const im = new T.InstancedMesh(p.g, p.m === 'paint' ? paint : ms[p.m] || ms.black, L.length);
-        L.forEach(([x, y, z, a, r], i) => { M4.compose(new T.Vector3(x, z, -y), q.setFromAxisAngle(Y, a), one); im.setMatrixAt(i, M4); if (p.m === 'paint') im.setColorAt(i, C.setHex(pal[Math.floor(((r * 7919) % 1) * pal.length)][0])); }); im.castShadow = p.m === 'paint' || p.m === 'matt' || p.m === 'glass'; im.receiveShadow = true; G.add(im); }
+      const W = 0xf6f6f4, SI = 0xc9cdd1, K = 0x1d1e20, col = { patrol: [W, W, K, SI], lc200: [W, 0xf1eee6, W, 0x8c8f93], t2: [0x6f7a78, 0xb9a98c, W], hilux: [W, SI, W], hiace: [W], sunny: [W] }, seq = ['patrol', '4x4', 'lc200', 'hilux', 't2', 'hiace', 'patrol', 'lc200'];
+      const ms = { glass: S({ color: 0x18222a, metalness: 0.85, roughness: 0.05, envMapIntensity: 1.8 }), black: S({ color: 0x141517, roughness: 0.7 }), chrome: S({ color: 0xC8CCD0, metalness: 0.75, roughness: 0.28 }), tail: S({ color: 0xA01212, roughness: 0.25 }), lamp: S({ color: 0xE9EEF2, metalness: 0.3, roughness: 0.12 }), matt: S({ color: 0x1B1C1D, roughness: 0.62 }), rim: S({ color: 0x4a4e52, metalness: 0.6, roughness: 0.35 }) }, paint = S({ color: 0xffffff, metalness: 0.2, roughness: 0.22, envMapIntensity: 1.2 });
+      const by = kinds.map(() => []), cnt = {}, at = kinds.includes('sunny') ? SUN(carSet.l) : -1; let j = 0;
+      carSet.l.forEach((c, i) => { let k = i === at ? 'sunny' : seq[j++ % seq.length]; if (!kinds.includes(k)) k = kinds[0]; const n = cnt[k] = (cnt[k] || 0) + 1, pal = col[k] || [W]; by[kinds.indexOf(k)].push([c, pal[(n - 1) % pal.length]]); });
+      for (const p of P) { const L = by[kinds.indexOf(p.k)]; if (!L.length) continue; const lg = p.m === 'logo'; if (lg && !ms.logo) { ms.logo = S({ color: 0xffffff, roughness: 0.4, transparent: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }); ms.logo.visible = false; logoTex(t => { ms.logo.map = t; ms.logo.visible = true; ms.logo.needsUpdate = true; on2.redraw(); }); }
+        if (lg) { const A = p.g.attributes.position, N = p.g.attributes.normal, U = new Float32Array(A.count * 2); p.g.computeBoundingBox(); const b = p.g.boundingBox; for (let i = 0; i < A.count; i++) { const u = (A.getX(i) - b.min.x) / (b.max.x - b.min.x); U[i * 2] = N.getZ(i) < 0 ? 1 - u : u; U[i * 2 + 1] = (A.getY(i) - b.min.y) / (b.max.y - b.min.y); } p.g.setAttribute('uv', new T.BufferAttribute(U, 2)); }
+        const im = new T.InstancedMesh(p.g, p.m === 'paint' ? paint : ms[p.m] || ms.black, L.length);
+        L.forEach(([[x, y, z, a], cl], i) => { M4.compose(new T.Vector3(x, z, -y), q.setFromAxisAngle(Y, a), one); im.setMatrixAt(i, M4); if (p.m === 'paint') im.setColorAt(i, C.setHex(cl)); }); im.castShadow = p.m === 'paint' || p.m === 'matt' || p.m === 'glass'; im.receiveShadow = true; G.add(im); }
+      // soft shade under every car: without it the wheels seem to float under the shed
+      const sh = new T.CanvasTexture(cv(128, 64, (c, w, h) => { const I = c.createImageData(w, h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const dx = Math.max(0, Math.abs(x - 63.5) / 64 - 0.72) / 0.28, dy = Math.max(0, Math.abs(y - 31.5) / 32 - 0.6) / 0.4, d = Math.min(1, Math.hypot(dx, dy)); I.data[(y * w + x) * 4 + 3] = 255 * Math.pow(1 - d, 1.6); } c.putImageData(I, 0, 0); }));
+      const sg = new T.PlaneGeometry(5.5, 2.5); sg.rotateX(-Math.PI / 2); const sm = new T.InstancedMesh(sg, new T.MeshBasicMaterial({ color: 0x000000, map: sh, transparent: true, opacity: 0.62, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), carSet.l.length);
+      carSet.l.forEach(([x, y, z, a], i) => { M4.compose(new T.Vector3(x, z + 0.012, -y), q.setFromAxisAngle(Y, a), new T.Vector3(i === at ? 0.86 : 1, 1, i === at ? 0.86 : 1)); sm.setMatrixAt(i, M4); }); G.add(sm);
       carSet.g.visible = false; carSet.g.parent.add(G); }
+    const on2 = { redraw: () => {} };
+    const SUN = l => { let b = 0, v = 1e9; l.forEach((c, i) => { const d = c[1]; if (d < v) { v = d; b = i; } }); return b; };      // the bay at the front of the car park
+    const logoTex = f => { const i = new Image(); i.onload = () => { const c = document.createElement('canvas'); c.width = 1024; c.height = 173; c.getContext('2d').drawImage(i, 0, 0, 1024, 173); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; f(t); }; i.src = 'img/logo-dark.svg'; };
     function props(els, phone) {
       const G = new T.Group(), M4 = new T.Matrix4(), q = new T.Quaternion(), V3 = T.Vector3, C = new T.Color(), Y = new V3(0, 1, 0);
       const inside = (P, x, y) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
@@ -528,7 +539,7 @@
       };
     }
     function setScenery(pk, on) {   // pk = { man, bin: ArrayBuffer (per part: n × xyz then n × normal, float32, model axes), urls }
-      const man = pk.man, TL = new T.TextureLoader();
+      const man = pk.man, TL = new T.TextureLoader(); on2.redraw = on.redraw;
       if (man.grass && pk.urls[man.grass]) TL.load(pk.urls[man.grass], tx => { tx.colorSpace = T.SRGBColorSpace; tx.wrapS = tx.wrapT = T.RepeatWrapping; tx.repeat.set(1 / (man.grassM || 2), 1 / (man.grassM || 2)); tx.anisotropy = 4;
         MAT.grass.map = tx; MAT.grass.color.set(0xffffff); MAT.grass.needsUpdate = true; on.grass(tx); });
       // 2.31.0: stone, paving, lattice and asphalt pictures (real scale), a sky-and-garden picture for the reflections, and the road beside the plot (from the site layout)
@@ -566,6 +577,9 @@
         cur = null; on.cards(G); });
       if (pk.bin && man.parts && man.put) { const f = new Float32Array(pk.bin), G = new T.Group(), M4 = new T.Matrix4(); let o = 0;
         const carP = [];
+        for (const p of man.carp || []) { if (p.b + p.n * 9 > pk.bin.byteLength) break; const A = new Int16Array(pk.bin, p.b, p.n * 3), B = new Int8Array(pk.bin, p.b + p.n * 6, p.n * 3), P = new Float32Array(p.n * 3), N = new Float32Array(p.n * 3), Q = man.cq || 4000;      // cars: short numbers (0.25 mm steps), half the download
+          for (let i = 0; i < p.n * 3; i += 3) { P[i] = A[i] / Q; P[i + 1] = A[i + 2] / Q; P[i + 2] = -A[i + 1] / Q; N[i] = B[i] / 127; N[i + 1] = B[i + 2] / 127; N[i + 2] = -B[i + 1] / 127; }
+          const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(P, 3)); g.setAttribute('normal', new T.BufferAttribute(N, 3)); carP.push({ k: p.k, m: p.m, g }); }
         for (const p of man.parts) { const n = p.n, car = /^car-/.test(p.k), list = car ? [0] : man.put[p.k] || []; if (o + n * 6 > f.length) break;
           if (list.length) { const P = new Float32Array(n * 3), N = new Float32Array(n * 3);
             for (let i = 0; i < n; i++) { const a = o + i * 3, b = o + n * 3 + i * 3; P[i * 3] = f[a]; P[i * 3 + 1] = f[a + 2]; P[i * 3 + 2] = -f[a + 1]; N[i * 3] = f[b]; N[i * 3 + 1] = f[b + 2]; N[i * 3 + 2] = -f[b + 1]; }
