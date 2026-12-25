@@ -1037,9 +1037,15 @@
         const S1 = []; const ap = new T.Vector3(a.cx, y0, -a.cy); if (L.length === 1) R1.forEach(v => { S1.push(ap, v); }); covG.add(m, ln); if (S1.length) { const rs = new T.LineSegments(new T.BufferGeometry().setFromPoints(S1), new T.LineBasicMaterial({ color: c, transparent: true, opacity: 0.45, depthTest: false })); rs.renderOrder = 21; covG.add(rs); }
         const dot = new T.Mesh(new T.SphereGeometry(L.length === 1 ? 0.16 : 0.28, 14, 10), new T.MeshBasicMaterial({ color: c, transparent: true, depthTest: false })); dot.position.copy(ap); dot.renderOrder = 22; covG.add(dot); });
       root.add(covG); };
+    const SLIM = new Map(); model.el.forEach(e => { if (!/^Light pole|bollard|sign|post/i.test(e.n || '') || !(e.p && e.p.length > 2) || e.a !== 'EXT' && !/bollard|pole/i.test(e.n)) return; const X = e.p.map(q => q[0]), Y = e.p.map(q => q[1]), w = Math.max(Math.max(...X) - Math.min(...X), Math.max(...Y) - Math.min(...Y)); if (w < 0.6 && e.z[1] - e.z[0] > w * 2) SLIM.set(e.id, [(Math.max(...X) + Math.min(...X)) / 2, (Math.max(...Y) + Math.min(...Y)) / 2, e.z[1] + (/^Light pole/.test(e.n) ? 0.35 : 0)]); });
     const camNear = (ev, hit) => {      // a camera is a few centimetres wide: a tap close to one that is in sight takes it
       const b = renderer.domElement.getBoundingClientRect(), px = ev.clientX - b.left, py = ev.clientY - b.top; let best = null, bd = phone ? 26 : 16; const v = new T.Vector3();
-      for (const m of meshes) { const e = m.userData.e; if (!isCam(e) || !m.visible) continue; const a = R.camAxis(e); v.set(a.cx, (e.z[0] + e.z[1]) / 2, -a.cy); root.localToWorld(v); const far = v.distanceTo(camera.position); v.project(camera); if (v.z > 1) continue; const d = Math.hypot((v.x + 1) / 2 * b.width - px, (1 - v.y) / 2 * b.height - py); if (d < bd && (!hit || far < hit.distance + 0.9)) { bd = d; best = m; } } return best; };
+      for (const m of meshes) { const e = m.userData.e; if (!m.visible) continue;
+        if (SLIM.has(e.id)) {      // 2.42.3 (Amer 25-Dec): light poles, bollards and sign posts are a few centimetres wide too: a tap beside them, or on the lamp head, takes them
+          const [sx, sy, sz] = SLIM.get(e.id), A = root.localToWorld(new T.Vector3(sx, e.z[0], -sy)), C = root.localToWorld(new T.Vector3(sx, sz, -sy)), far = Math.min(A.distanceTo(camera.position), C.distanceTo(camera.position)); A.project(camera); C.project(camera); if (A.z > 1 || C.z > 1) continue;
+          const ax = (A.x + 1) / 2 * b.width, ay = (1 - A.y) / 2 * b.height, cx = (C.x + 1) / 2 * b.width, cy = (1 - C.y) / 2 * b.height, L2 = (cx - ax) ** 2 + (cy - ay) ** 2 || 1, t = Math.max(0, Math.min(1, ((px - ax) * (cx - ax) + (py - ay) * (cy - ay)) / L2)), d = Math.hypot(ax + t * (cx - ax) - px, ay + t * (cy - ay) - py) + 3;
+          if (d < bd && (!hit || far < hit.distance + 0.9)) { bd = d; best = m; } continue; }
+        if (!isCam(e)) continue; const a = R.camAxis(e); v.set(a.cx, (e.z[0] + e.z[1]) / 2, -a.cy); root.localToWorld(v); const far = v.distanceTo(camera.position); v.project(camera); if (v.z > 1) continue; const d = Math.hypot((v.x + 1) / 2 * b.width - px, (1 - v.y) / 2 * b.height - py); if (d < bd && (!hit || far < hit.distance + 0.9)) { bd = d; best = m; } } return best; };
     const place = (m, f, off) => { const e = m.userData.e; m.scale.y = f; m.position.y = e.z[0] * (1 - f) + off; };
     const EXH = [-9, 0, 13, 26, 39];   // exploded view: foundations down; architecture, MEP and roofs lifted
     const lift = m => state.explode > 0 && mode() !== 'prog' ? EXH[m.userData.tier + 1] * state.explode : 0;
@@ -1227,7 +1233,7 @@
       const hit = ray.intersectObjects(meshes.filter(m => m.visible && m.material !== M.off), false).filter(cut)
         .find(h => h.object.material !== M.ns || state.showNs);
       const prefer = hit ? ray.intersectObjects(meshes.filter(m => m.visible && m.material !== M.off && m.material !== M.ns), false).filter(cut)[0] || hit : null;
-      state.sel = prefer ? prefer.object : null; paint();
+      state.sel = camNear(ev, prefer) || (prefer ? prefer.object : null); paint();
       o.onPick && o.onPick(state.sel ? state.sel.userData.e : null, state.sel ? state.sel.userData.s : null);
     });
 
