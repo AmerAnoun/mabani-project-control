@@ -89,6 +89,8 @@
       // the printed drawing used as the AR marker (project data: private storage only)
       async model3dSheet(pid) { const u = await sb.storage.from('reports').createSignedUrl(`${pid}/model/sheet.jpg`, 120); if (u.error || !u.data) return null; const r = await fetch(u.data.signedUrl, { cache: 'no-store' }); if (!r.ok) return null; return new Uint8Array(await r.arrayBuffer()); },
       // project picture (perspective render) – private storage reports/<project>/model/perspective.jpg (2.21.0)
+      // 2.39.0: BOQ line -> programme activities and model objects (made with the model; private storage)
+      async boqMap(pid) { const u = await sb.storage.from('reports').createSignedUrl(`${pid}/model/boqmap.json`, 120); if (u.error || !u.data) return null; const r = await fetch(u.data.signedUrl, { cache: 'no-store' }); return r.ok ? r.json() : null; },
       // 2.32.0: ready-made high-quality AR files of the model, kept in private storage reports/<project>/model/ar/ (a link valid for 15 minutes)
       async modelAr(pid, ext) { const u = await sb.storage.from('reports').createSignedUrl(`${pid}/model/ar/model.${ext}`, 900); return u.error || !u.data ? null : u.data.signedUrl; },
       async projPic(pid) { const u = await sb.storage.from('reports').createSignedUrl(`${pid}/model/perspective.jpg`, 3600); return u.error || !u.data ? null : u.data.signedUrl; },

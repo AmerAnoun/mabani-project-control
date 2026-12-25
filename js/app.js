@@ -2813,6 +2813,16 @@ Kindly sign and return the signed copies at your earliest convenience.
           const h = location.hash.split('?')[0]; if (routes[h]) quiet(routes[h]); } catch (err) { toast(err.message, true); b.disabled = false; } };
     });
   }
+  // 2.39.0 (Amer 25-Dec): BOQ line -> programme activities and objects of the 3D model
+  async function boqMapFill(b, el, close) { const box = $('#bqmap', el), pid = S.project.id; if (!box || !api.boqMap) return;
+    try { if (!S.memo.bmap || S.memo.bmap.pid !== pid) S.memo.bmap = { pid, m: await api.boqMap(pid) }; const M = S.memo.bmap.m, x = M && M.ln && M.ln[b.id]; if (!x || !box.isConnected) return;
+      const acts = await loadActs(), A = new Map(acts.map(a => [a.activity_id, a])), L = (x.a || []).map(c => A.get(c)).filter(Boolean), one = a => { const k = a.done ? 'done' : a.started ? 'prog' : 'ns', s = a.entry?.act_start || a.act_start, f = a.entry?.act_finish || a.act_finish;
+        return `<div class="m3act"><div><b dir="ltr">${esc(a.activity_id)}</b> <span class="m3st ${k}">${t(a.done ? 'Complete' : a.started ? 'In progress' : 'Not started')}${a.started && !a.done ? ` \u2066${a.pct}%\u2069` : ''}</span></div><div class="small" dir="ltr">${esc(a.name)}</div><div class="small muted">${t('Start')}: ${fmt(s || a.bl_start)}${s ? '' : ` (${t('planned')})`} · ${t('Finish')}: ${fmt(f || a.bl_finish)}${f ? '' : ` (${t('planned')})`}</div></div>`; };
+      if (!box.isConnected) return;
+      box.innerHTML = (L.length ? `<div class="cardsec">${t('Programme activities')} <span class="muted small">${L.length}</span></div>${x.p ? `<div class="small muted">${t('Linked by trade: the baseline gives this bill as a total only.')}</div>` : ''}${L.slice(0, 4).map(one).join('')}${L.length > 4 ? `<details><summary class="small" style="cursor:pointer;padding:6px 0">${t('Show {n} more', { n: L.length - 4 })}</summary>${L.slice(4).map(one).join('')}</details>` : ''}` : '')
+        + `<div class="cardsec">${t('3D model')}</div>` + (x.n ? `<div class="small">${(x.o || []).map(([n, c]) => `${t(n)} <b>\u2066× ${c}\u2069</b>`).join(' · ')}</div>${x.s ? `<div class="small muted">${t('The model does not separate these objects from the other BOQ items of the same kind.')}</div>` : ''}<button class="btn ghost block" id="bq3d" style="margin-top:8px">${t('Show {n} objects in 3D', { n: x.n })}</button>` : `<p class="small muted">${t('No object of this item in the 3D model.')}</p>`);
+      const g = $('#bq3d', box); if (g) g.onclick = () => { S.m3foc = { id: b.id, ref: b.ref || '', label: (b.descr || b.section || '').slice(0, 70) }; el.guard = false; $$('.sheet-bg').forEach(z => z.remove()); if (location.hash.split('?')[0] === '#/model') renderModel(); else location.hash = '#/model'; };
+    } catch (e) { console.warn('boqmap', e); } }
   function boqLineSheet(b, D) {
     const linked = new Set((D.bl || []).filter(x => x.boq_id === b.id).map(x => x.item_id)), ed = canEditLpo();
     const items = D.rows.slice().sort((a, c) => (linked.has(c.id) - linked.has(a.id)) || a.sn - c.sn);
@@ -2826,16 +2836,18 @@ Kindly sign and return the signed copies at your earliest convenience.
         <div class="field" style="flex:1"><label>${t('Unit')}</label><input class="input" id="bqu" list="bqul" dir="ltr" value="${esc(b.unit || '')}"><datalist id="bqul">${[...new Set(D.boq.map(x => x.unit).filter(Boolean))].sort().map(u => `<option value="${esc(u)}">`).join('')}</datalist></div></div>
         <div class="small muted">${t('Rate and amount stay as priced in BOQ Rev.04.')}</div>
         <button class="btn block" id="bqs" style="margin-top:8px">${t('Save quantity')}</button></details>` : ''}
+      <div id="bqmap"></div>
       <div class="cardsec">${t('Procurement items')}</div>
       ${ed ? `<input class="input sm" id="blq" data-nodraft placeholder="${t('Search material')}" style="margin-bottom:6px"><div class="lpo-items" id="bli">${items.map(r => `<label class="lpi" data-m="${esc(r.material.toLowerCase())}"><input type="checkbox" value="${r.id}" ${linked.has(r.id) ? 'checked' : ''}><span>${esc(r.material)}<em>#${r.sn} · ${esc(r.discipline || '')}</em></span></label>`).join('')}</div>
         <button class="btn block" id="blgo" style="margin-top:10px">${t('Save')}</button>`
       : (linked.size ? `<div class="list">${items.filter(r => linked.has(r.id)).map(r => `<div class="item" data-r="${r.id}" style="cursor:pointer"><div class="main"><div class="nm">${esc(r.material)}</div><div class="meta">#${r.sn}</div></div><span class="chev">›</span></div>`).join('')}</div>` : `<p class="small muted">${t('Not linked to any procurement item.')}</p>`)}`, (el, close) => {
+      boqMapFill(b, el, close);
       const bs = $('#bqs', el); if (bs) { $('#bqe', el).ontoggle = () => { el.guard = true; };
         bs.onclick = async () => { const v = $('#bqv', el).value.trim(), u = $('#bqu', el).value.trim(), q = v === '' ? null : Number(v);
           if (q != null && (!isFinite(q) || q < 0)) return toast(t('Enter a valid quantity'), true);
           if (q === (b.qty != null ? +b.qty : null) && u === (b.unit || '')) return toast(t('Nothing changed'));
           bs.disabled = true;
-          try { const n = await api.setBoqQty(b.id, q, u); Object.assign(b, n || {}); toast(t('BOQ quantity saved')); close(); S.memo.proc = null; S.boqD = null; const h = location.hash.split('?')[0]; if (routes[h]) quiet(routes[h]); }
+          try { const n = await api.setBoqQty(b.id, q, u); Object.assign(b, n || {}); toast(t('BOQ quantity saved')); close(); S.memo.proc = null; S.memo.m3boq = null; S.boqD = null; const h = location.hash.split('?')[0]; if (routes[h]) quiet(routes[h]); }
           catch (err) { toast(err.message, true); bs.disabled = false; } }; }
       if (!ed) { $$('[data-r]', el).forEach(x => x.onclick = () => { close(); procSheet(D.rows.find(r => String(r.id) === x.dataset.r), D); }); return; }
       el.guard = true;
@@ -2849,11 +2861,13 @@ Kindly sign and return the signed copies at your earliest convenience.
     const D = S.boqD = await procData(); S.memo.proc = D;
     const B = S.boqF = S.boqF || { q: '', bills: [], ln: 'all' };
     if (!D.boq.length) return shell(t('BOQ'), `<div class="card"><p>${t('The BOQ has not been loaded for this project yet.')}</p></div>`, { back: '#/home' });
+    if (api.boqMap && (!S.memo.bmap || S.memo.bmap.pid !== S.project.id)) S.memo.bmap = { pid: S.project.id, m: await api.boqMap(S.project.id).catch(() => null) };
+    const ob = S.memo.bmap && S.memo.bmap.m ? S.memo.bmap.m.ln : null, n3 = b => ob && ob[b.id] ? ob[b.id].n : 0;
     const lk = new Map(); (D.bl || []).forEach(x => { const r = D.rows.find(y => y.id === x.item_id); if (r) (lk.get(x.boq_id) || lk.set(x.boq_id, []).get(x.boq_id)).push(r); });
     const bills = [...new Map(D.boq.map(b => [b.bill, b.bill_name])).entries()];
     const sumOf = L => L.reduce((a, b) => a + (+b.amount || 0), 0), total = sumOf(D.boq);
     const q = B.q.toLowerCase();
-    const list = D.boq.filter(b => (!B.bills.length || B.bills.includes(b.bill)) && (B.ln === 'all' || (B.ln === 'yes') === lk.has(b.id))
+    const list = D.boq.filter(b => (!B.bills.length || B.bills.includes(b.bill)) && (B.ln === 'all' || (B.ln === '3d' ? n3(b) > 0 : B.ln === 'no3d' ? !n3(b) : (B.ln === 'yes') === lk.has(b.id)))
       && (!q || `${b.ref} ${b.descr} ${b.section} ${b.bill_name} ${(lk.get(b.id) || []).map(r => r.material).join(' ')}`.toLowerCase().includes(q)));
     const linkedN = D.boq.filter(b => lk.has(b.id)).length, itemsN = D.rows.filter(r => r.boqL?.length).length;
     const chip = (attr, v, on, label) => `<button class="chip ${on ? 'on' : ''}" ${attr}="${v}">${label}</button>`;
@@ -2865,11 +2879,11 @@ Kindly sign and return the signed copies at your earliest convenience.
         ${bills.map(([n, nm]) => { const L = D.boq.filter(b => b.bill === n); return `<tr data-bill="${n}" style="cursor:pointer"><td>${n}</td><td>${esc(nm)}</td><td style="text-align:end" dir="ltr">${Number(sumOf(L)).toLocaleString('en-US')}</td><td style="text-align:end">${L.length}</td></tr>`; }).join('')}</table></details>
       <input class="input" id="bq" placeholder="${t('Search description, ref, section or material')}" value="${esc(B.q)}" style="margin-bottom:8px">
       ${fPanel(`<div class="chips" style="flex-wrap:wrap;margin-bottom:6px">${chip('data-bb', 0, !B.bills.length, t('All bills'))}${bills.map(([n, nm]) => chip('data-bb', n, B.bills.includes(n), `${n} ${esc(nm)}`)).join('')}</div>
-        <div class="chips" style="margin-bottom:6px">${chip('data-ln', 'all', B.ln === 'all', t('All lines'))}${chip('data-ln', 'yes', B.ln === 'yes', t('Linked to an item'))}${chip('data-ln', 'no', B.ln === 'no', t('Not linked'))}</div>`, list.length)}
+        <div class="chips" style="margin-bottom:6px">${chip('data-ln', 'all', B.ln === 'all', t('All lines'))}${chip('data-ln', 'yes', B.ln === 'yes', t('Linked to an item'))}${chip('data-ln', 'no', B.ln === 'no', t('Not linked'))}${ob ? chip('data-ln', '3d', B.ln === '3d', t('In the 3D model')) + chip('data-ln', 'no3d', B.ln === 'no3d', t('Not in the 3D model')) : ''}</div>`, list.length)}
       <div class="small muted" style="margin:8px 2px">${t('{n} lines', { n: list.length })} · ${aed(sumOf(list))}</div>
       <div class="list">${list.length ? list.map(b => { const head = b.bill !== cur ? (cur = b.bill, `<div class="section-h" style="padding:10px 12px 4px"><h2 style="font-size:13px">${t('Bill {n}', { n: b.bill })} – ${esc(b.bill_name)}</h2></div>`) : '';
         const its = lk.get(b.id) || [];
-        return head + `<div class="item" data-bq="${b.id}" style="cursor:pointer;display:block">${boqRow(b, `<div class="small" style="margin-top:4px">${its.length ? its.map(r => `<span class="badge ok">${esc(r.material)}</span>`).join(' ') : `<span class="muted">${t('Not linked')}</span>`}</div>`)}</div>`; }).join('') : `<div class="empty">${t('No BOQ line matches.')}</div>`}</div>`, { back: '#/home' });
+        return head + `<div class="item" data-bq="${b.id}" style="cursor:pointer;display:block">${boqRow(b, `<div class="small" style="margin-top:4px">${its.length ? its.map(r => `<span class="badge ok">${esc(r.material)}</span>`).join(' ') : `<span class="muted">${t('Not linked')}</span>`}${n3(b) ? ` <span class="badge">3D × ${n3(b)}</span>` : ''}</div>`)}</div>`; }).join('') : `<div class="empty">${t('No BOQ line matches.')}</div>`}</div>`, { back: '#/home' });
     $('#bq').oninput = e => { B.q = e.target.value; clearTimeout(S.bqT); S.bqT = setTimeout(() => quiet(renderBoq).then(() => { const x = $('#bq'); x.focus(); x.setSelectionRange(x.value.length, x.value.length); }), 300); };
     $$('[data-bb]').forEach(c => c.onclick = () => { const n = +c.dataset.bb; B.bills = !n ? [] : B.bills.includes(n) ? B.bills.filter(x => x !== n) : [...B.bills, n]; quiet(renderBoq); });
     $$('[data-bill]').forEach(c => c.onclick = () => { B.bills = [+c.dataset.bill]; quiet(renderBoq); });
@@ -3768,6 +3782,7 @@ Document Controller – MABANI`;
         <div class="m3-cap" id="m3cap" hidden></div>
         <div class="m3-walk" id="m3walk" hidden><button class="m3-b" data-wk="2.2" style="grid-area:1/2" aria-label="${t('Walk forward')}">▲</button><button class="m3-b" data-tn="30" style="grid-area:2/1" aria-label="${t('Turn left')}">◀</button><button class="m3-b" data-wk="-2.2" style="grid-area:2/2" aria-label="${t('Walk back')}">▼</button><button class="m3-b" data-tn="-30" style="grid-area:2/3" aria-label="${t('Turn right')}">▶</button></div>
         <img class="m3-ren" id="m3ren" alt="" hidden></div>
+      <div id="m3foc" class="m3foc" hidden></div>
       <div class="chips" style="margin:10px 0 0">${chip('data-mv', 'prog', 'Progress view', MS.mode === 'prog')}${chip('data-mv', 'real', 'Realistic view', MS.mode === 'real')}${chip('data-mv', 'build', 'Build sequence', MS.mode === 'build')}</div>
       <p class="small muted" id="m3rn" style="margin:4px 2px 0"></p>
       <div id="m3c-prog"><div class="m3-time"><button class="btn ghost sm" id="m3play" aria-label="${t('Play')}">▶</button><input type="range" id="m3w" min="0" max="${weeks.length - 1}" value="${MS.wi}" ${weeks.length < 2 ? 'disabled' : ''}><b id="m3dt"></b></div></div>
@@ -3841,9 +3856,10 @@ Document Controller – MABANI`;
       if (md !== 'real' || MS.view !== 'render' || MS.inside) { $('#m3ren').hidden = true; $('#m3cmp').hidden = true; } };
     const apply = () => { if (!V) return;
       Object.assign(V.state, { date: weeks[MS.wi], area: MS.garea || MS.area, group: MS.group, showNs: MS.showNs, layer: MS.layer || 'all', mode: MS.mode, real: MS.mode !== 'prog',
-        basis: MS.basis, bdate: V.iso(bdn()), hour: MS.mode === 'build' ? 15 : MS.hour, cut: MS.mode === 'prog' ? '' : MS.cut, cutPos: MS.cutPos, explode: MS.mode === 'real' ? MS.explode : 0 });
+        only: MS.only && MS.mode === 'prog' ? MS.only.ids : null, basis: MS.basis, bdate: V.iso(bdn()), hour: MS.mode === 'build' ? 15 : MS.hour, cut: MS.mode === 'prog' ? '' : MS.cut, cutPos: MS.cutPos, explode: MS.mode === 'real' ? MS.explode : 0 });
       if (MS.mode !== 'real' && MS.inside) { MS.inside = false; V.inside(false); }
-      table(V.paint()); dt(); ui(); if (MS.mode === 'build') { V.frame(); buildTxt(); } };
+      table(V.paint()); dt(); ui();
+      const fb = $('#m3foc'); if (fb) { fb.hidden = !(MS.only && MS.mode === 'prog'); if (!fb.hidden) { fb.innerHTML = `<span><b>${t('BOQ')} \u2066${esc(MS.only.ref)}\u2069</b> <span dir="ltr">${esc(MS.only.label)}</span><em>${t('{n} objects', { n: MS.only.ids.size })}</em></span><button class="btn ghost sm">${t('Show all')}</button>`; $('button', fb).onclick = () => { MS.only = null; apply(); V.reset(); }; } } if (MS.mode === 'build') { V.frame(); buildTxt(); } };
     const stTxt = { done: 'Complete', prog: 'In progress', late: 'Late', ns: 'Not started', nl: 'Not linked to P6' };
     const phArea = { MSQ: /mosque|msq|minaret|prayer/i, RES: /resid|imam|moazen|muezzin|res\b/i, EXT: /extern|site|park|landscap|road|ext\b/i };
     // quantity block of the object card: the object's own estimated quantity, its BOQ line with the model total, and the finishes of its room.
@@ -3854,16 +3870,27 @@ Document Controller – MABANI`;
       const b = e.bq ? Q.boq[e.bq] : null, rm = e.rk !== undefined && e.rk !== null ? Q.rooms[e.rk] : null;
       let h = `<div class="m3act"><div><b>${t('Estimated quantity')}</b> <span class="small muted">${t('from the 3D model')}</span></div>`;
       if (!(b && (b.munit === 'LS' || b.munit === 'item'))) h += `<div class="small">${t('This object')}: <b>${nf(e.q[1] === 'nr' ? 1 : e.q[0], e.q[1])}</b></div>`;
+      if (b) h += `<div id="m3boq">`;
       if (b) { const cmp = !!b.card && b.unit === b.munit && b.qty > 0, d = cmp ? (b.model - b.qty) / b.qty : 0, bad = cmp && Math.abs(d) > 0.1;
         h += `<div class="small" style="margin-top:6px"><b>${t('BOQ')}${b.ref ? ' \u2066' + esc(b.ref) + '\u2069' : ''}</b> · <span dir="ltr">${esc(b.title)}</span></div>
           <div class="small">${t('BOQ quantity')}: <b>${nf(b.qty, b.unit)}</b>${cmp ? ` · ${t('Model total')}: <b>${nf(b.model, b.munit)}</b> <span class="m3st ${bad ? 'late' : 'done'}">\u2066${d > 0 ? '+' : ''}${Math.round(d * 100)}%\u2069</span>` : ''}</div>
           <div class="small muted">${b.rate ? `${t('Rate')}: \u2066AED ${(+b.rate).toLocaleString('en')}\u2069 · ` : ''}${+b.amount ? `${t('BOQ amount')}: \u2066AED ${Math.round(b.amount).toLocaleString('en')}\u2069` : t('No separate rate in the BOQ')}</div>
-          ${cmp ? (bad ? `<div class="small" style="color:var(--late)">${t('Model and BOQ differ by more than 10%. To be checked.')}</div>` : '') : `<div class="small muted">${t('Not compared')}: <span dir="ltr">${esc(b.basis || '')}</span></div>`}`; }
+          ${cmp ? (bad ? `<div class="small" style="color:var(--late)">${t('Model and BOQ differ by more than 10%. To be checked.')}</div>` : '') : `<div class="small muted">${t('Not compared')}: <span dir="ltr">${esc(b.basis || '')}</span></div>`}</div>`; }
       if (rm) { const sum = a => a.reduce((x, y) => x + y[1], 0), fl = Math.max(0, ...rm.floor.map(f => f[1])), parts = [];
         if (fl) parts.push(`${t('Floor')} ${nf(fl, 'm2')}`); if (rm.wall.length) parts.push(`${t('Walls')} ${nf(sum(rm.wall), 'm2')}`);
         if (rm.ceil.length) parts.push(`${t('Ceiling')} ${nf(sum(rm.ceil), 'm2')}`); if (rm.skirt) parts.push(`${t('Skirting')} ${nf(rm.skirt, 'm')}`);
         if (parts.length) h += `<div class="small" style="margin-top:6px"><b>${t('Room totals')}</b> · ${esc(tp('room', rm.name))}: ${parts.join(' · ')}</div>`; }
       return h + `<div class="small muted" style="margin-top:6px">${t('Model estimate, not a measured quantity.')}${Q.review ? ' ' + t('Under review: only you can see this block.') : ''}</div></div>`; };
+    // 2.39.0 (Amer 25-Dec): the BOQ lines of the application, live (with edited quantities), each one opens its BOQ card
+    const UNB = u => { const k = String(u || '').toLowerCase().replace(/[.\s]/g, ''); return { m2: 'm2', 'm²': 'm2', sqm: 'm2', m3: 'm3', 'm³': 'm3', lm: 'm', m: 'm', rm: 'm', no: 'nr', nos: 'nr', nr: 'nr' }[k] || k; };
+    const boqFill = async (e, sh) => { const box = $('#m3boq', sh), b = box && model.qto && model.qto.boq[e.bq]; if (!b || !(b.ids || []).length) return;
+      try { if (!S.memo.m3boq || S.memo.m3boq.pid !== pid) S.memo.m3boq = { pid, list: await api.boq(pid) }; if (!box.isConnected) return;
+        const L = b.ids.map(i => S.memo.m3boq.list.find(x => x.id === i)).filter(Boolean); if (!L.length) return;
+        const same = !!b.card && L.every(x => x.qty != null && UNB(x.unit) === b.munit), q = same ? L.reduce((s, x) => s + +x.qty, 0) : 0, d = q > 0 ? (b.model - q) / q : 0, bad = Math.abs(d) > 0.1, UU = { m2: 'm²', m3: 'm³', m: 'm', nr: t('nr') }, nm = v => `\u2066${(+v).toLocaleString('en', { maximumFractionDigits: b.munit === 'nr' ? 0 : 1 })} ${UU[b.munit] || b.munit}\u2069`;
+        box.innerHTML = `<div style="margin-top:8px"><b>${t(L.length > 1 ? 'BOQ items' : 'BOQ item')}</b></div>` + L.map(x => `<button class="m3bq" data-bqi="${x.id}"><span><b dir="ltr">${esc(x.ref || '')}</b> <span dir="ltr">${esc((x.descr || x.section || '').slice(0, 140))}</span><em>${t('Bill {n}', { n: x.bill })}${x.qty != null ? ` · <span dir="ltr">${fq(+x.qty, x.unit)}</span>` : ''}${+x.amount ? ` · ${aed(x.amount)}` : ''}</em></span><i>›</i></button>`).join('')
+          + (q > 0 ? `<div class="small" style="margin-top:4px">${t('BOQ quantity')}: <b>${nm(q)}</b> · ${t('Model total')}: <b>${nm(b.model)}</b> <span class="m3st ${bad ? 'late' : 'done'}">\u2066${d > 0 ? '+' : ''}${Math.round(d * 100)}%\u2069</span></div>${bad ? `<div class="small" style="color:var(--late)">${t('Model and BOQ differ by more than 10%. To be checked.')}</div>` : ''}` : '');
+        $$('[data-bqi]', box).forEach(x => x.onclick = async () => { x.disabled = true; try { const D = S.memo.proc || (S.memo.proc = await procData()), y = D.boq.find(z => String(z.id) === x.dataset.bqi); $$('.sheet-bg').forEach(z => z.remove()); boqLineSheet(y, D); } catch (er) { x.disabled = false; toast(er.message, true); } });
+      } catch (er) { console.warn('boq', er); } };
     // 2.35.0: the supplier's quoted item of the object (code, picture, quantity; no prices), from the private model file (model.quoted)
     const quoteCard = e => { const Q = model && model.quoted, g = Q && e.qi && Q.groups[e.qi]; if (!g) return ''; const okd = Q.st === 'approved';
       return `<div class="m3act"><div><b>${t('Quoted item')}</b> <span class="m3st ${okd ? 'done' : 'ns'}">${t(okd ? 'Approved' : 'Not approved yet')}</span></div>
@@ -3896,7 +3923,7 @@ Document Controller – MABANI`;
           <div class="two" style="margin-top:8px"><button class="btn ghost" data-cam="cover">${t('Show coverage')}</button><button class="btn ghost" data-cam="fromCam">${t('View from the camera')}</button></div><button class="btn ghost block" data-cam="coverAll" style="margin-top:8px">${t('Coverage of all cameras')}</button></div>`; };
       sheet(`<h2 style="margin:0 0 2px">${t(e.n)}${e.lv ? ` <span class="small muted">\u2066${esc(e.lv.replace(/^pass \d+: /, ''))}\u2069</span>` : ''}</h2><div class="small muted" style="margin-bottom:10px">${t(M3.AREAS[e.a])}${e.room ? ` · ${esc(tp('room', e.room))}` : ''} · ${t(M3.GROUPS[e.g])} · <span class="m3st ${s}">${t(stTxt[s])}</span></div>${camCard(e)}${matCard(e)}${quoteCard(e)}${qtyCard(e)}${rows}
         ${can('view_progress') || can('photos') || isAdmin() ? `<div class="m3act" id="m3ph"><div class="small muted">${t('Latest site photos of this area')}</div><div class="small muted" style="margin-top:4px">${t('Loading…')}</div></div>` : ''}
-        ${can('site_progress') || can('view_progress') ? `<button class="btn ghost block" id="m3prog" style="margin-top:10px">${t('Open Construction progress')}</button>` : ''}`, async sh => { $$('[data-cam]', sh).forEach(x => x.onclick = () => { $$('.sheet-bg').forEach(q => q.remove()); if (V && V[x.dataset.cam]) V[x.dataset.cam](e); }); matStatus(e, sh);
+        ${can('site_progress') || can('view_progress') ? `<button class="btn ghost block" id="m3prog" style="margin-top:10px">${t('Open Construction progress')}</button>` : ''}`, async sh => { $$('[data-cam]', sh).forEach(x => x.onclick = () => { $$('.sheet-bg').forEach(q => q.remove()); if (V && V[x.dataset.cam]) V[x.dataset.cam](e); }); matStatus(e, sh); boqFill(e, sh);
           const b = $('#m3prog', sh); if (b) b.onclick = () => { $$('.sheet-bg').forEach(x => x.remove()); location.hash = '#/progress'; };
           const box = $('#m3ph', sh); if (!box) return;
           try { if (!S.memo.m3ph || S.memo.m3ph.pid !== pid) S.memo.m3ph = { pid, list: await api.photos(pid) };
@@ -4000,7 +4027,9 @@ Document Controller – MABANI`;
         if (k === 'inside') { if (MS.mode !== 'real') { MS.mode = 'real'; $$('[data-mv]').forEach(x => x.classList.toggle('on', x.dataset.mv === 'real')); } MS.explode = 0; $('#m3ex').value = 0; MS.inside = true; MS.view = ''; apply(); V.inside(true); ui(); return; }
         if (MS.inside) { MS.inside = false; V.inside(false); } MS.view = k; if (MS.mode !== 'build') cap = t(VN[k]); V.view(k); ui();
         if (k === 'render' && MS.mode === 'real') { try { if (S.memo.m3pic === undefined || S.memo.m3picPid !== pid) { S.memo.m3pic = await api.projPic(pid); S.memo.m3picPid = pid; } if (S.memo.m3pic && $('#m3ren') && MS.view === 'render') { $('#m3ren').src = S.memo.m3pic; $('#m3cmp').hidden = false; } } catch (e) {} } });
-      apply();
+      MS.only = null; const fo = S.m3foc; S.m3foc = null;      // opened from a BOQ line: only its objects
+      if (fo) { const ids = new Set(model.el.filter(e => e.bq && ((model.qto.boq[e.bq] || {}).ids || []).includes(fo.id)).map(e => e.id)); if (ids.size) { MS.only = { ids, ref: fo.ref, label: fo.label }; MS.mode = 'prog'; MS.real = false; MS.inside = false; $$('[data-mv]').forEach(x => x.classList.toggle('on', x.dataset.mv === 'prog')); } }
+      apply(); if (MS.only) V.focus(MS.only.ids);
     } catch (e) { $('#m3').innerHTML = `<div class="empty">${t('The 3D viewer could not start on this device (it needs WebGL).')}</div>`; }
   }
 

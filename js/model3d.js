@@ -1089,8 +1089,10 @@
         place(m, 1, 0);
         const ly = LAYER(e.g), own = state.layer === 'all' || state.layer === ly;
         const inL = own || (CONTEXT[state.layer] && CONTEXT[state.layer].has(e.g));
+        const on1 = !state.only || state.only.has(e.id);      // 2.39.0: only the objects of one BOQ line
         let mat = s === 'ns' && e.col ? NSC(e.col) : M[s];   // not started: faint finish colour (2.21.0)
-        if (!inA || !inG || !inL) mat = M.off;
+        if (state.only) mat = on1 ? (s === 'ns' || s === 'nl' ? M.sel : M[s]) : M.off;
+        else if (!inA || !inG || !inL) mat = M.off;
         else if (s === 'ns' && !state.showNs) mat = M.off;
         else if (s === 'ns' && state.layer === 'all' && !state.group && (e.g === 'CLG' || e.g === 'WFN' || e.g === 'FLR' || ly === 'mep')) mat = M.off;   // keep the view readable
         else if (!own && s !== 'ns') mat = M.ns;   // other layers as faint context
@@ -1246,6 +1248,9 @@
       setBaked(pack) { setBaked(pack); paint(); }, hasBaked: () => !!bakedG, setScenery,
       look(p, t) { setInside(false); camera.position.copy(wp(p)); controls.target.copy(wp(t)); controls.update(); draw(); },
       view(k, ms) { const v = VIEWS[k]; if (!v) return; if (state.inside) { setInside(false); paint(); } fly(wp(v.p), wp(v.t), ms ?? 1400, null, v.fov); },
+      // 2.39.0: move to a set of objects
+      focus(ids) { const b = new T.Box3(), q = new T.Box3(); for (const m of meshes) if (ids.has(m.userData.e.id)) { q.setFromObject(m); if (!q.isEmpty()) b.union(q); } if (b.isEmpty()) return 0; if (state.inside) { setInside(false); paint(); }
+        const k = b.getCenter(new T.Vector3()), d = b.getSize(new T.Vector3()), r = Math.max(5, d.length() / 2), f = r / Math.tan(22 * Math.PI / 180) * (camera.aspect < 1 ? 1 / camera.aspect : 1); fly(k.clone().add(new T.Vector3(0.45, 0.72, 0.53).normalize().multiplyScalar(f)), k, 1200, null, 45); return ids.size; },
       tour(keys, opt) { const list = keys.filter(k => VIEWS[k]); let i = 0; opt = opt || {}; if (state.inside) { setInside(false); paint(); }
         const next = () => { if (i >= list.length) { opt.onDone && opt.onDone(); return; } const k = list[i++], v = VIEWS[k]; opt.onStep && opt.onStep(k);
           fly(wp(v.p), wp(v.t), opt.ms || 3600, () => { const s = performance.now(), hold = now => { if (now - s < (opt.hold || 900)) { render(); anim = requestAnimationFrame(hold); } else { anim = 0; next(); } }; anim = requestAnimationFrame(hold); }, v.fov); };
