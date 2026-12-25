@@ -12,3 +12,4 @@ Web app (installable on phones) for site progress, daily manpower, photos and re
   - "Jetour T2" by UZBEK 3D (https://sketchfab.com/3d-models/75eb2bdf00a14fe3b6a0900ca62829ae)
   - "Low poly 2013 Toyota HiAce" by Alvin.Woodly (https://sketchfab.com/3d-models/f83b4ed4d8534efb81def77b6c1b642d)
   - "Nissan Sentra B17" by Davidson741 (https://sketchfab.com/3d-models/4e261bd2d93a438ebdabf8cc6b41cf58)
+- The compact SUV is simplified from "Mitsubishi RVR (2026)" by geyges (https://sketchfab.com/3d-models/39d0d7275e214986a4a811522417e7e1), Sketchfab Free Standard licence.
