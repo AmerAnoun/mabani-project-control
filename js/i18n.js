@@ -1564,6 +1564,21 @@
     '{n} reports in {p} PDFs (each small enough to email)': '{n} تقرير في {p} ملفات PDF (كل ملف مناسب للإرسال بالبريد)',
     'Preparing {i} of {n}…': 'جارٍ تجهيز {i} من {n}…',
     '{n} reports in one PDF': '{n} تقرير في ملف PDF واحد',
+    'View in AR': 'عرض بالواقع المعزز',
+    'Open in AR': 'فتح بالواقع المعزز',
+    'The AR model is ready. Tap “Open in AR”.': 'نموذج الواقع المعزز جاهز. اضغط «فتح بالواقع المعزز».',
+    'No separate rate in the BOQ': 'لا يوجد سعر منفصل في جدول الكميات',
+    'Tick the points for this report.': 'اختر النقاط لهذا التقرير.',
+    'Open key issues': 'القضايا الرئيسية المفتوحة',
+    'in the last report': 'في التقرير السابق',
+    'From the last report ({n})': 'من التقرير السابق ({n})',
+    'Closed since – tick to bring it back': 'أُغلقت منذ ذلك الحين – اخترها لإعادتها',
+    'Not in the open list – tick to keep it': 'ليست ضمن القائمة المفتوحة – اخترها للإبقاء عليها',
+    'From the open risks': 'من المخاطر المفتوحة',
+    'Wording on the report': 'النص في التقرير',
+    '{n} of 5 selected': 'تم اختيار {n} من 5',
+    'The report shows 5 key issues at most. Untick one first.': 'يعرض التقرير 5 قضايا كحد أقصى. ألغِ اختيار واحدة أولاً.',
+    'A ticked risk or old issue joins the open key issues when the report is issued.': 'تُضاف المخاطر أو القضايا السابقة المختارة إلى القضايا المفتوحة عند إصدار التقرير.',
   };
   let lang = 'en';
   function t(s, v) { let out = (lang === 'ar' && AR[s]) || s; if (v) for (const k in v) out = out.split('{' + k + '}').join(v[k]); return out; }

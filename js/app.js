@@ -896,7 +896,7 @@
     if (!setupRow?.data || !exp) return [];
     const prog = window.DashCalc.progressFromXER(window.XER, new TextDecoder('latin1').decode(exp.bytes));
     const calc = window.DashCalc.calc(setupRow.data, prog, { dataDate: prog.dataDate });
-    return window.Registers.proposeRisks({ calc, prog, cutoff: prog.dataDate, log, entries, issues, finance: fin, rows: reg.rows || [], declined: reg.declined || [] });
+    return window.Registers.proposeRisks({ calc, prog, cutoff: prog.dataDate, log, entries, issues: issues.filter(i => !(reg.rows || []).some(r => String(r.description || '').trim().toLowerCase() === String(i.text || '').trim().toLowerCase())), finance: fin, rows: reg.rows || [], declined: reg.declined || [] });
   }
 
   // ------------------------------------------------------------ ISSUE THE REPORT (planner): figures, issues, look-ahead, photos → snapshot + A3 PDF + Excel backup
@@ -942,7 +942,7 @@
         for (const r of reps.slice().sort((a, b) => String(b.data_date).localeCompare(String(a.data_date))).slice(0, 6)) { if (terms0.advance_pct != null && terms0.retention_pct != null) break;
           const pc = await api.commercial(r.id).catch(() => null); if (pc) { terms0.advance_pct = terms0.advance_pct ?? pc.advance_pct ?? null; terms0.retention_pct = terms0.retention_pct ?? pc.retention_pct ?? null; } }
         IS.terms0 = terms0;
-        Object.assign(IS, { pid, setup: setupRow.data, exp, text, prog, reps, fin, issues, photos: photos.filter(p => purposeOf(p) === 'progress'), dd: prog.dataDate, type: 'Weekly', pick: null, extra: null, look: null, sel: null, seen: null, issT: Date.now(), stale: false, caps: null, built: null });
+        Object.assign(IS, { pid, setup: setupRow.data, exp, text, prog, reps, fin, issues, photos: photos.filter(p => purposeOf(p) === 'progress'), dd: prog.dataDate, type: 'Weekly', pick: null, extra: null, look: null, sel: null, seen: null, issT: Date.now(), stale: false, caps: null, built: null, add: null, risks: null });
       } catch (err) { shell('Issue the report', `<div class="card">${esc(err.message)}</div>`, { back: true }); IS.pid = null; return; }
     }
     const weekly = IS.type === 'Weekly', dd = IS.dd;
@@ -963,6 +963,14 @@
     if (!IS.sel) { IS.sel = {}; IS.seen = {}; }
     if (!IS.seen) IS.seen = {};
     open.forEach(x => { if (!(x.id in IS.sel) || (IS.seen[x.id] !== undefined && IS.seen[x.id] !== x.status && x.status === 'active')) IS.sel[x.id] = x.status === 'active'; IS.seen[x.id] = x.status; });
+    // 2.32.0: one list to choose from: the open key issues (site and planner), the issues of the last issued report that are not open any more, and the open risks
+    if (!IS.risks || IS.riskT !== IS.issT) { try { IS.risks = ((await api.registers(pid)).risks?.data?.rows || []).filter(r => r.status !== 'Closed'); } catch (e) { console.warn(e); IS.risks = IS.risks || []; } IS.riskT = IS.issT; }
+    IS.add = IS.add || {};       // ticked lines that are not open key issues yet: { key: { text, on } }
+    const nk = x => String(x || '').toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g, ' ').trim(), openK = new Set(open.map(x => nk(x.text))), openIds = new Set(open.map(x => 'iss:' + x.id));
+    const lastRep = same[0] || null, lastIss = (lastRep?.data?.issues || []).filter(Boolean), lastK = new Set(lastIss.map(nk));
+    const fromLast = lastIss.filter(x => !openK.has(nk(x))).map(x => { const c = IS.issues.find(i => i.status === 'closed' && nk(i.text) === nk(x)); return { key: 'rep:' + nk(x), text: x, closed: c || null }; });
+    const fromRisk = IS.risks.filter(r => r.description && !openIds.has(r.key) && !openK.has(nk(r.description)) && !lastK.has(nk(r.description))).sort((a, b) => b.prob * b.impact - a.prob * a.impact).map(r => ({ key: 'risk:' + (r.id ?? nk(r.description)), text: r.description, r }));
+    const extraIss = [...fromLast, ...fromRisk], pickedN = () => open.filter(x => IS.sel[x.id]).length + extraIss.filter(x => IS.add[x.key]?.on).length;
     if (!IS.look) IS.look = autoLookahead(IS.prog, dd, weekly).join('\n');
     // photos: one per frame from this period's PROGRESS photos only (not safety / QA-QC / closeout) (area match first, then the latest not used)
     const frames = (S.project.info?.photo_frames || []).slice(0, 6);
@@ -985,9 +993,14 @@
           <span>${t('Commercial')}</span><b>${IS.fin ? t('Finance update as of {d}', { d: fmt(IS.fin.as_of) }) : t('No finance update yet')}</b></div>
         ${calc.actual_period === null ? `<div class="warnline">${t('No issued report on {d} – "actual this period" cannot be worked out.', { d: fmt(prevDate) })}</div>` : ''}</div>
       <div class="section-h"><h2>${t('Key issues')}</h2><a class="linkbtn" href="#/issues">${t('Manage')}</a></div>
-      <div class="card">${open.length ? open.map(x => `<label class="switch-row" style="align-items:flex-start"><div><div>${esc(x.text)}</div><div class="small muted">${x.status === 'proposed' ? t('Raised by the site – tick to approve') : t('Approved')}</div></div><input type="checkbox" data-is="${x.id}" ${IS.sel[x.id] ? 'checked' : ''}></label>`).join('') : `<p class="small muted" style="margin:0">${t('No open key issues.')}</p>`}
+      <div class="card isk"><div class="kvrow"><span class="small muted">${t('Tick the points for this report.')}</span><b class="small" id="isn5"></b></div>
+        <div class="cardsec">${t('Open key issues')}</div>
+        ${open.length ? open.map(x => `<label class="switch-row" style="align-items:flex-start"><div><div>${esc(x.text)}</div><div class="small muted">${x.status === 'proposed' ? t('Raised by the site – tick to approve') : t('Approved')}${lastK.has(nk(x.text)) ? ' · ' + t('in the last report') : ''}</div></div><input type="checkbox" data-is="${x.id}" ${IS.sel[x.id] ? 'checked' : ''}></label>`).join('') : `<p class="small muted" style="margin:0">${t('No open key issues.')}</p>`}
+        ${[[fromLast, lastRep ? t('From the last report ({n})', { n: (weekly ? 'WR-' : 'MR-') + String(lastRep.report_no).padStart(2, '0') }) : '', x => x.closed ? t('Closed since – tick to bring it back') : t('Not in the open list – tick to keep it')],
+          [fromRisk, t('From the open risks'), x => `${t('Risk')} · P${x.r.prob} × I${x.r.impact} = ${x.r.prob * x.r.impact}`]].map(([L, h, sub]) => L.length ? `<div class="cardsec">${h}</div>${L.map(x => { const A = IS.add[x.key];
+            return `<label class="switch-row" style="align-items:flex-start"><div style="flex:1;min-width:0"><div>${esc(x.text)}</div><div class="small muted">${sub(x)}</div></div><input type="checkbox" data-ix="${esc(x.key)}" ${A?.on ? 'checked' : ''}></label><input class="input ${A?.on ? '' : 'hidden'}" data-ixt="${esc(x.key)}" maxlength="160" aria-label="${t('Wording on the report')}" value="${esc(A?.text ?? x.text.slice(0, 160))}" style="margin:0 0 8px">`; }).join('')}` : '').join('')}
         <div class="row2" style="margin-top:8px"><input class="input" id="isn" maxlength="160" placeholder="${t('Add a key issue')}"><button class="btn ghost" id="isa" style="flex:none">${t('Add')}</button></div>
-        <p class="small muted" style="margin:6px 0 0">${t('The report shows up to 5; the Excel backup keeps the first 3.')}</p></div>
+        <p class="small muted" style="margin:6px 0 0">${t('The report shows up to 5; the Excel backup keeps the first 3.')} ${t('A ticked risk or old issue joins the open key issues when the report is issued.')}</p></div>
       <div class="section-h"><h2>${t('Look-ahead')}</h2><button class="linkbtn" id="lre">${t('Rebuild from the programme')}</button></div>
       <div class="card"><textarea class="input" id="lk" rows="5">${esc(IS.look)}</textarea><p class="small muted" style="margin:6px 0 0">${t('One line per point, from the P6 programme for the next period. Edit as needed.')}</p></div>
       <div class="section-h"><h2>${t('Photos')}</h2><span class="small muted">${t('{n} site photos this period', { n: week.length })}</span></div>
@@ -1002,8 +1015,12 @@
       <button class="btn ghost block" id="dry" style="margin-top:8px">${t('Download the PDF only (not issued)')}</button>
       <div class="small muted" id="isst" style="margin-top:8px"></div>`, { back: true });
     $$('[data-ty]').forEach(b => b.onclick = () => { IS.type = b.dataset.ty; IS.look = null; IS.pick = null; IS.extra = null; renderIssue(); });
-    $$('[data-is]').forEach(b => b.onchange = () => { IS.sel[b.dataset.is] = b.checked; });
-    $('#isa').onclick = async () => { const v = $('#isn').value.trim(); if (!v) return; try { const r = await api.addIssue(pid, v, 'active'); IS.issues.unshift(r); IS.sel[r.id] = true; renderIssue(); } catch (e) { toast(e.message, true); } };
+    const cnt5 = () => { const n = pickedN(), el = $('#isn5'); if (el) { el.textContent = t('{n} of 5 selected', { n }); el.style.color = n > 5 ? 'var(--late)' : ''; } return n; }; cnt5();
+    const tick5 = (b, set) => { set(b.checked); if (b.checked && cnt5() > 5) { b.checked = false; set(false); toast(t('The report shows 5 key issues at most. Untick one first.'), true); } cnt5(); };
+    $$('[data-is]').forEach(b => b.onchange = () => tick5(b, on => { IS.sel[b.dataset.is] = on; }));
+    $$('[data-ix]').forEach(b => { const k = b.dataset.ix, tx = $$('[data-ixt]').find(x => x.dataset.ixt === k); tx.oninput = () => { IS.add[k] = { ...IS.add[k], text: tx.value }; };
+      b.onchange = () => tick5(b, on => { IS.add[k] = { text: tx.value, on }; tx.classList.toggle('hidden', !on); }); });
+    $('#isa').onclick = async () => { const v = $('#isn').value.trim(); if (!v) return; try { const r = await api.addIssue(pid, v, 'active'); IS.issues.unshift(r); IS.sel[r.id] = pickedN() < 5; if (!IS.sel[r.id]) toast(t('The report shows 5 key issues at most. Untick one first.'), true); renderIssue(); } catch (e) { toast(e.message, true); } };
     $('#lk').oninput = e => { IS.look = e.target.value; };
     $('#lre').onclick = () => { IS.look = autoLookahead(IS.prog, dd, weekly).join('\n'); $('#lk').value = IS.look; };
     $$('[data-cap]').forEach(x => x.oninput = () => { IS.caps[+x.dataset.cap] = x.value; });
@@ -1014,7 +1031,7 @@
     });
     // build the report (snapshot + page model) from what is on screen
     const build = async () => {
-      const issues = IS.issues.filter(x => x.status !== 'closed' && IS.sel[x.id]).map(x => x.text).slice(0, 5);
+      const issues = IS.issues.filter(x => x.status !== 'closed' && IS.sel[x.id]).map(x => x.text).concat(extraIss.filter(x => IS.add[x.key]?.on).map(x => (IS.add[x.key].text || x.text).trim() || x.text)).slice(0, 5);
       const look = String(IS.look || '').split('\n').map(x => x.trim()).filter(Boolean).slice(0, 5);
       const photos = frames.map((f, i) => { const p = ph(IS.pick[i]); return { area: f.area, caption: IS.caps[i] || '', date: p ? p.taken_on : null, file: p ? (p.file_path || '').split('/').pop() : '', _p: p }; });
       const commercial = { contract_sum: c.contract_sum ?? IS.setup.contract_sum, ipc_no: c.ipc_no ?? 0, certified: c.certified ?? 0, paid: c.paid ?? 0, advance_pct: c.advance_pct ?? IS.terms0?.advance_pct ?? null, advance_recovered: c.advance_recovered ?? 0,
@@ -1152,6 +1169,10 @@
         const b = await build();
         st.textContent = t('Approving key issues…');
         for (const x of IS.issues.filter(x => x.status === 'proposed' && IS.sel[x.id])) await api.updateIssue(x.id, { status: 'active' });
+        // 2.32.0: a ticked point of the last report or a ticked risk becomes an open key issue (a closed one is opened again)
+        for (const x of extraIss.filter(x => IS.add[x.key]?.on)) { const tx = (IS.add[x.key].text || x.text).trim() || x.text;
+          const r = x.closed ? await api.updateIssue(x.closed.id, { status: 'active', text: tx }) : await api.addIssue(pid, tx, 'active');
+          IS.issues = [r, ...IS.issues.filter(i => i.id !== r.id)]; IS.sel[r.id] = true; delete IS.add[x.key]; }
         st.textContent = t('Saving the report…');
         await api.saveReports(pid, [b.snap]);
         const snapRow = (await api.reports(pid)).find(r => r.data_date === dd && r.report_type === IS.type);
@@ -2632,7 +2653,7 @@ Kindly sign and return the signed copies at your earliest convenience.
   const supKey = x => String(x || '').toLowerCase().replace(/\b(l\.?l\.?c|sole|co|est|fze|fzc|trading)\b/g, '').replace(/[^a-z0-9\u0600-\u06ff]/g, '');
   const itemRow = (r, inGroup) => { const gk = typeof inGroup === 'string' ? inGroup : null, gl = gk && S.memo?.proc ? (r.lpos || []).filter(l => grpKey(l, S.memo.proc) === gk) : [], po = gl[0]?.po_date || r.po;
     return `<div class="item" data-r="${r.id}" style="cursor:pointer"><div class="main"><div class="nm">${ndot(procNew(r, S.memo?.proc))}${esc(r.material)}</div>
-      <div class="meta">${inGroup ? '' : esc(t(r.disc || r.discipline || '')) + (r.longLead ? ' · <b>' + t('Long lead') + '</b>' : '') + ' · '}${po ? `<span class="ac">${t('LPO {d}', { d: fmt(po) })}</span>` : r.L.po_latest ? `<span class="pl">${t('LPO due by {d}', { d: fmt(r.L.po_latest) })}</span>` : ''}${r.del ? ' · <span class="ac">' + t('delivered {d}', { d: fmt(r.del) }) + '</span>' : r.po ? ' · <span class="pl">' + t('delivery by {d}', { d: fmt(r.sub_expected || r.L.delivery_latest) }) + '</span>' : ''}${!inGroup && r.sc ? ' · ' + t('Subcontract') + ': ' + esc(r.sc.supplier || '') : ''}${!inGroup && r.psc ? ' · ' + t('Planned: {n}', { n: esc(r.psc.supplier || '') }) : ''}</div>
+      <div class="meta">${inGroup ? '' : esc(t(r.disc || r.discipline || '')) + (r.longLead ? ' · <b>' + t('Long lead') + '</b>' : '') + ' · '}${po ? `<span class="ac">${t('LPO {d}', { d: fmt(po) })}</span>` : r.L.po_latest ? `<span class="pl">${t('LPO due by {d}', { d: fmt(r.L.po_latest) })}</span>` : ''}${r.del ? ' · <span class="ac">' + t('delivered {d}', { d: fmt(r.del) }) + '</span>' : r.po && (r.sub_expected || r.L.delivery_latest) ? ' · <span class="pl">' + t('delivery by {d}', { d: fmt(r.sub_expected || r.L.delivery_latest) }) + '</span>' : ''}${!inGroup && r.sc ? ' · ' + t('Subcontract') + ': ' + esc(r.sc.supplier || '') : ''}${!inGroup && r.psc ? ' · ' + t('Planned: {n}', { n: esc(r.psc.supplier || '') }) : ''}</div>
       ${r.stale ? `<div class="small" style="color:var(--warn);font-weight:700">${t('No update from the subcontractor for {n} days', { n: r.stale })}</div>` : ''}${S.memo?.proc ? qtyLine(r, S.memo.proc, gk) : ''}</div>
       <div style="text-align:end"><span class="sb ${pst(r)[0]}">${t(pst(r)[1])}</span>${r.mism.length ? `<div class="small" style="color:var(--warn);font-weight:700">${t('Differs from log')}</div>` : ''}</div></div>`; };
   const grpKey = (l, D) => { const sc = isSC(l) ? l : D.lpos.find(x => x.id === l.parent_id && isSC(x)); return sc ? 'sc' + sc.id : 's' + supKey(l.supplier); };
@@ -2685,7 +2706,7 @@ Kindly sign and return the signed copies at your earliest convenience.
     let groups = [...G.values()].map(g => { g.sc = g.rows.find(l => isSC(l)); g.lp = g.rows.filter(l => !isSC(l)).sort((a, b) => a.po_date < b.po_date ? -1 : 1);
       g.name = (g.sc || g.lp[0]).supplier || t('No supplier'); g.last = g.rows.reduce((m, l) => l.po_date > m ? l.po_date : m, '');
       g.items = g.sc ? R.filter(r => cardOf(r)?.id === g.sc.id) : R.filter(r => g.lp.some(l => (l.item_ids || []).includes(r.id))); g.dn = []; return g; });
-    groups = dnAttach(groups, D); groups.forEach(g => g.items.sort(byUrgency)); D.groups = groups;
+    groups = dnAttach(groups, D); groups.forEach(g => { g.items = g.items.map(r => partyRow(r, D, g.k)).sort(byUrgency); }); D.groups = groups;
     const gs = P.gs || 'att';
     groups.sort(gs === 'az' ? (a, b) => a.name.localeCompare(b.name) : gs === 'last' ? (a, b) => (a.last < b.last ? 1 : a.last > b.last ? -1 : 0) : (a, b) => (grpScore(b) - grpScore(a)) || !!b.sc - !!a.sc || (a.last < b.last ? 1 : -1));
     const sortRow = `<div class="chips" style="margin:0 0 10px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Sort:')}</span>${[['att', 'Needs attention first'], ['last', 'Latest activity'], ['az', 'A–Z']].map(([k, l]) => `<button class="chip ${gs === k ? 'on' : ''}" data-gs="${k}">${t(l)}</button>`).join('')}</div>`;
@@ -2727,6 +2748,14 @@ Kindly sign and return the signed copies at your earliest convenience.
     const l = (ref && ls.find(x => squashRef(x.po_number) === ref)) || (d.supplier && ls.find(x => supKey(x.supplier) === supKey(d.supplier)));
     return l ? grpKey(l, D) : r.sc ? 'sc' + r.sc.id : ls[0] ? grpKey(ls[0], D) : null; };
   const itemParties = (r, D) => { const m = new Map(); (r.lpos || []).forEach(l => { const k = grpKey(l, D); if (!m.has(k)) m.set(k, { k, name: (isSC(l) ? l : D.lpos.find(x => x.id === l.parent_id && isSC(x)) || l).supplier || t('No supplier') }); }); return [...m.values()]; };
+  // 2.32.0: the same for the status and the dates: in a card, the LPO date, the delivery and the status are that party's own (before: the item's first delivery from any supplier)
+  function partyRow(r, D, key) {
+    const ps = key && D ? itemParties(r, D) : []; if (!ps.length || (ps.length === 1 && ps[0].k === key) || !/^s/.test(key)) return r;
+    const q = qtyOf(r, D, key), min = a => a.filter(Boolean).sort()[0] || null, own = r.sc && key === 'sc' + r.sc.id;
+    const po = min(q.ol.map(x => x.l.po_date)) || (own && r.po_source === 'subcontractor' ? r.po_date : null), del = min(q.dl.map(d => d.received_date)) || (own && r.sub_delivery) || null;
+    const state = del ? 'delivered' : po ? (r.state === 'dlate' ? 'dlate' : 'po') : own ? 'sub' : r.state === 'delivered' ? 'appr' : r.state;
+    return { ...r, po, del, delSrc: del ? 'app' : null, state, mism: [], party: key };
+  }
   function qtyOf(r, D, key) {
     const ol = (r.lpos || []).filter(l => !key || grpKey(l, D) === key).map(l => ({ l, q: lpoQ(l, r.id) })), dl = D.dns.filter(d => d.procurement_item_id === r.id && (!key || dnKey(d, r, D) === key));
     const sum = a => a.length ? a.reduce((s, x) => s + x, 0) : null;
@@ -2945,7 +2974,7 @@ Kindly sign and return the signed copies at your earliest convenience.
       close(); procSheet(D.rows.find(r => String(r.id) === x.dataset.r), D, { name, go: () => reopen(here) }); });
   }
   function scCard(l, D, st) {
-    const pl = !!l.planned, d = l.details || {}, items = D.rows.filter(r => cardOf(r)?.id === l.id).sort(byUrgency), lp = D.lpos.filter(x => x.parent_id === l.id).sort((a, b) => a.po_date < b.po_date ? -1 : 1), ed = pl ? canPlan() : can('po_dates'), sp = isSup(l);
+    const pl = !!l.planned, d = l.details || {}, items = D.rows.filter(r => cardOf(r)?.id === l.id).map(r => partyRow(r, D, 'sc' + l.id)).sort(byUrgency), lp = D.lpos.filter(x => x.parent_id === l.id).sort((a, b) => a.po_date < b.po_date ? -1 : 1), ed = pl ? canPlan() : can('po_dates'), sp = isSup(l);
     const dns = D.dns.filter(x => items.some(r => r.id === x.procurement_item_id) || (!x.procurement_item_id && x.supplier && supKey(x.supplier) === supKey(l.supplier)));
     const seenAll = [['lpo', l.id], ...items.map(r => ['item', r.id]), ...lp.map(x => ['lpo', x.id]), ...dns.map(x => ['dn', x.id])]; cardNewN = [...new Set(seenAll.filter(([k, r]) => isNew(k, r)).map(([k, r]) => k + r))].filter(x => !x.startsWith('item')).length; setTimeout(() => markSeen(seenAll), 0);
     const amt = d.value != null ? `AED ${Number(d.value).toLocaleString('en-US')}${d.pricing ? ' · ' + t(d.pricing) : ''}${d.breakdown ? '<br><span class="small muted">' + esc(d.breakdown) + '</span>' : ''}` : d.breakdown ? esc(d.breakdown) + (d.pricing ? ' · ' + t(d.pricing) : '') : d.pricing ? t(d.pricing) : '';
@@ -3759,7 +3788,7 @@ Document Controller – MABANI`;
           <div class="small muted" style="margin-top:8px">${t('Exploded view')}</div>
           <div class="m3-time" style="margin-top:4px"><input type="range" id="m3ex" min="0" max="1" step="0.01" value="${MS.explode}"></div>
           <div class="small muted" style="margin-top:8px">${t('On the table in AR')}</div>
-          <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:4px"><button class="btn ghost sm" id="m3ar">${t('View in AR (iPhone / iPad)')}</button><button class="btn ghost sm" id="m3glb">${t('Download 3D file (.glb)')}</button></div>
+          <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:4px"><button class="btn ghost sm" id="m3ar">${t('View in AR')}</button><button class="btn ghost sm" id="m3glb">${t('Download 3D file (.glb)')}</button></div>
           <p class="small muted" style="margin:6px 0 0">${t('AR shows the outside of the buildings at 1:100 on a table. It opens on iPhone and iPad; other devices save the file.')}</p>
           ${model.sheet && isAdmin() ? `<div class="small muted" style="margin-top:12px">${t('On the printed drawing in AR (test)')}</div>
           <div class="chips" style="margin:4px 0 6px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Paper size of the print')}</span>${Object.keys(PAPER).map(k => `<button class="chip ${(MS.paper || 'A3') === k ? 'on' : ''}" data-ps="${k}">${k}</button>`).join('')}</div>
@@ -3828,7 +3857,7 @@ Document Controller – MABANI`;
       if (b) { const cmp = !!b.card && b.unit === b.munit && b.qty > 0, d = cmp ? (b.model - b.qty) / b.qty : 0, bad = cmp && Math.abs(d) > 0.1;
         h += `<div class="small" style="margin-top:6px"><b>${t('BOQ')}${b.ref ? ' \u2066' + esc(b.ref) + '\u2069' : ''}</b> · <span dir="ltr">${esc(b.title)}</span></div>
           <div class="small">${t('BOQ quantity')}: <b>${nf(b.qty, b.unit)}</b>${cmp ? ` · ${t('Model total')}: <b>${nf(b.model, b.munit)}</b> <span class="m3st ${bad ? 'late' : 'done'}">\u2066${d > 0 ? '+' : ''}${Math.round(d * 100)}%\u2069</span>` : ''}</div>
-          <div class="small muted">${b.rate ? `${t('Rate')}: \u2066AED ${(+b.rate).toLocaleString('en')}\u2069 · ` : ''}${t('BOQ amount')}: \u2066AED ${Math.round(b.amount || 0).toLocaleString('en')}\u2069</div>
+          <div class="small muted">${b.rate ? `${t('Rate')}: \u2066AED ${(+b.rate).toLocaleString('en')}\u2069 · ` : ''}${+b.amount ? `${t('BOQ amount')}: \u2066AED ${Math.round(b.amount).toLocaleString('en')}\u2069` : t('No separate rate in the BOQ')}</div>
           ${cmp ? (bad ? `<div class="small" style="color:var(--late)">${t('Model and BOQ differ by more than 10%. To be checked.')}</div>` : '') : `<div class="small muted">${t('Not compared')}: <span dir="ltr">${esc(b.basis || '')}</span></div>`}`; }
       if (rm) { const sum = a => a.reduce((x, y) => x + y[1], 0), fl = Math.max(0, ...rm.floor.map(f => f[1])), parts = [];
         if (fl) parts.push(`${t('Floor')} ${nf(fl, 'm2')}`); if (rm.wall.length) parts.push(`${t('Walls')} ${nf(sum(rm.wall), 'm2')}`);
@@ -3915,10 +3944,23 @@ Document Controller – MABANI`;
         if (ios) { a.rel = 'ar'; a.href = URL.createObjectURL(r.blob); a.appendChild(document.createElement('img')); document.body.appendChild(a); a.click(); a.remove(); }
         else { save(r.blob, `${S.project.code} - 3D model on the site layout (${ps}).usdz`); toast(t('Saved. Open the file on an iPhone or iPad to see it in AR.')); } }
       catch (e) { toast(e && e.message && /sheet/i.test(e.message) ? e.message : t('The 3D file could not be made on this device.') + (e && e.message ? ' (' + String(e.message).slice(0, 120) + ')' : ''), true); } arBusy(b, false); };
-    $('#m3ar').onclick = async ev => { const b = ev.currentTarget; arBusy(b, true);
-      try { const r = await V.exportFile('usdz'), a = document.createElement('a'), ios = a.relList && a.relList.supports && a.relList.supports('ar');
-        if (ios) { a.rel = 'ar'; a.href = URL.createObjectURL(r.blob); a.appendChild(document.createElement('img')); document.body.appendChild(a); a.click(); a.remove(); }
-        else { save(r.blob, `${S.project.code} - 3D model for AR.usdz`); toast(t('Saved. Open the file on an iPhone or iPad to see it in AR.')); } } catch (e) { toast(t('The 3D file could not be made on this device.'), true); }
+    // 2.32.0: iPhone / iPad: the ready-made high-quality file; Android: the same model in Google's AR viewer; other devices save the file. Without a ready-made file the model is exported on the phone as before
+    const openAr = url => { const a = document.createElement('a'); a.rel = 'ar'; a.href = url; a.appendChild(document.createElement('img')); document.body.appendChild(a); a.click(); a.remove(); };
+    $('#m3ar').onclick = async ev => { const b = ev.currentTarget, pr = document.createElement('a'), ios = !!(pr.relList && pr.relList.supports && pr.relList.supports('ar')), droid = /Android/i.test(navigator.userAgent), lab = t('View in AR');
+      if (MS.arUrl && MS.arPid === pid && ios) return openAr(MS.arUrl);
+      arBusy(b, true); const t0 = Date.now();
+      try {
+        const link = api.modelAr ? await api.modelAr(pid, droid ? 'glb' : 'usdz').catch(() => null) : null;
+        if (link && droid) { location.href = `intent://arvr.google.com/scene-viewer/1.0?file=${encodeURIComponent(link)}&mode=ar_preferred&title=${encodeURIComponent(S.project.name || S.project.code)}#Intent;scheme=https;package=com.google.android.googlequicksearchbox;action=android.intent.action.VIEW;end;`; arBusy(b, false); return; }
+        let blob = null;
+        if (link) { try { const r = await fetch(link); if (r.ok) { const n = +r.headers.get('content-length') || 0, rd = r.body && r.body.getReader ? r.body.getReader() : null, L = []; let got = 0;
+          if (rd) for (;;) { const x = await rd.read(); if (x.done) break; L.push(x.value); got += x.value.length; if (n) b.textContent = `${t('Loading…')} ${Math.min(99, Math.round(got / n * 100))}%`; } else L.push(await r.arrayBuffer());
+          blob = new Blob(L, { type: 'model/vnd.usdz+zip' }); } } catch (e) { console.warn('ar', e); blob = null; } }
+        if (!blob) blob = (await V.exportFile('usdz')).blob;
+        if (ios) { if (MS.arUrl) URL.revokeObjectURL(MS.arUrl); MS.arUrl = URL.createObjectURL(blob); MS.arPid = pid;
+          if (Date.now() - t0 < 4000) { openAr(MS.arUrl); b.textContent = lab; } else { b.textContent = '▶ ' + t('Open in AR'); toast(t('The AR model is ready. Tap “Open in AR”.')); } }      // iOS opens AR only shortly after a tap: after a long download a second tap opens it
+        else { save(blob, `${S.project.code} - 3D model for AR.usdz`); b.textContent = lab; toast(t('Saved. Open the file on an iPhone or iPad to see it in AR.')); }
+      } catch (e) { b.textContent = lab; toast(t('The 3D file could not be made on this device.'), true); }
       arBusy(b, false); };
     $('#m3glb').onclick = async ev => { const b = ev.currentTarget; arBusy(b, true); try { const r = await V.exportFile('glb'); save(r.blob, `${S.project.code} - 3D model.glb`); toast(t('Saved')); } catch (e) { toast(t('The 3D file could not be made on this device.'), true); } arBusy(b, false); };
     try {

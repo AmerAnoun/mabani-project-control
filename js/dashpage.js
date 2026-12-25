@@ -126,7 +126,7 @@
 .dp .dp-is .dp-h{font-size:10.5px;font-weight:700;margin:12px 0 4px}.dp .dp-is ul{margin:0;padding:0;list-style:none;font-size:13px}.dp .dp-is li{margin:0 0 11px 0;padding-left:13px;text-indent:-13px}.dp .dp-is li:before{content:'•  '}
 .dp .dp-ph{display:grid;grid-template-columns:repeat(6,1fr);gap:36px;height:222px}
 .dp .dp-pf{display:grid;grid-template-rows:22px 1fr 22px}.dp .dp-pf .dp-t{font-size:10.5px;font-weight:700;padding:5px 10px 0;text-transform:uppercase;white-space:nowrap;overflow:hidden}.dp .dp-pf .dp-im{background:#E1EDEF;overflow:hidden}.dp .dp-pf img{width:100%;height:100%;object-fit:cover;display:block}
-.dp .dp-pf .dp-c{display:flex;justify-content:space-between;gap:8px;font-size:10.5px;padding:5px 10px 0}.dp .dp-pf .dp-c span:first-child{overflow:hidden;white-space:nowrap}
+.dp .dp-pf .dp-c{display:flex;justify-content:space-between;gap:8px;font-size:10.5px;padding:5px 10px 0}.dp .dp-pf .dp-c span{white-space:nowrap}.dp .dp-pf .dp-c span:first-child{overflow:hidden;min-width:0}
 .dp .dp-ft{font-size:10.5px;color:#4A5660;padding:0 2px}`;
 
   function html(m, logo) {
