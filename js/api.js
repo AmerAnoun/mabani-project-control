@@ -73,10 +73,17 @@
       async modelScenery(pid) {
         const dir = `${pid}/model/scenery/`, u = await sb.storage.from('reports').createSignedUrl(dir + 'scenery.json', 300); if (u.error || !u.data) return null;
         const r = await fetch(u.data.signedUrl, { cache: 'no-store' }); if (!r.ok) return null; const man = await r.json();
-        const names = [man.bin, man.atlas, man.grass].filter(Boolean), s = await sb.storage.from('reports').createSignedUrls(names.map(n => dir + n), 900); if (s.error || !s.data) return null;
+        const names = [man.bin, man.atlas, man.grass, man.env, ...Object.values(man.tex || {})].filter(Boolean), s = await sb.storage.from('reports').createSignedUrls(names.map(n => dir + n), 900); if (s.error || !s.data) return null;
         const urls = {}; s.data.forEach((x, i) => { if (x.signedUrl) urls[names[i]] = x.signedUrl; }); let bin = null;
         if (man.bin && urls[man.bin]) { const b = await fetch(urls[man.bin]); if (b.ok) bin = await b.arrayBuffer(); }
         return { man, bin, urls };
+      },
+      // 2.31.0: design pictures (high-quality stills of the model) – private storage reports/<project>/model/stills/ (stills.json: [{ f, th, t }])
+      async modelStills(pid) {
+        const dir = `${pid}/model/stills/`, u = await sb.storage.from('reports').createSignedUrl(dir + 'stills.json', 300); if (u.error || !u.data) return [];
+        const r = await fetch(u.data.signedUrl, { cache: 'no-store' }); if (!r.ok) return []; const L = await r.json();
+        const names = L.flatMap(x => [x.f, x.th]), s = await sb.storage.from('reports').createSignedUrls(names.map(n => dir + n), 7200); if (s.error || !s.data) return [];
+        const url = {}; s.data.forEach((x, i) => { if (x.signedUrl) url[names[i]] = x.signedUrl; }); return L.map(x => ({ t: x.t, url: url[x.f], th: url[x.th] || url[x.f] })).filter(x => x.url);
       },
       async model3dPut(pid, file, kind) { const path = `${pid}/model/${kind === 'ifc' ? 'model.ifc' : kind === 'sheet' ? 'sheet.jpg' : 'model.json'}`; await sb.storage.from('reports').remove([path]); chk(await sb.storage.from('reports').upload(path, file, { cacheControl: '0', contentType: kind === 'ifc' ? 'application/octet-stream' : kind === 'sheet' ? 'image/jpeg' : 'application/json' })); return path; },
       // the printed drawing used as the AR marker (project data: private storage only)

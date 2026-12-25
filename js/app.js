@@ -3626,6 +3626,16 @@ Document Controller – MABANI`;
   const purposeOf = p => p.purpose || 'progress';
   const purposeTag = p => purposeOf(p) === 'progress' ? '' : `<b class="pp-tag ${purposeOf(p)}">${t((PURPOSES.find(x => x[0] === purposeOf(p)) || [])[1] || '')}</b>`;
   // 2.16.5: browse the filtered photos inside the viewer – swipe on phones, arrows (and keyboard ← →) on computers
+  // 2.31.0: a design picture, full width; swipe or arrows to the next one
+  function stillSheet(L, i) {
+    const save = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
+    sheet('<div id="sts"></div>', el => { const draw = () => { const p = L[i], b = $('#sts', el); b.innerHTML = `<div style="position:relative;touch-action:pan-y"><img src="${esc(p.url)}" alt="${esc(t(p.t))}" style="width:100%;border-radius:10px;display:block" draggable="false">
+          ${L.length > 1 ? `<button class="pvn" data-nv="-1" aria-label="${t('Previous')}" style="left:6px">‹</button><button class="pvn" data-nv="1" aria-label="${t('Next')}" style="right:6px">›</button><span class="pvc">${i + 1} / ${L.length}</span>` : ''}</div>
+        <p style="margin:8px 0 8px"><b>${esc(t(p.t))}</b></p><button class="btn ghost block" id="stdl">${t('Download picture')}</button>`;
+        const go = d => { i = (i + d + L.length) % L.length; draw(); }; $$('[data-nv]', b).forEach(x => x.onclick = e => { e.stopPropagation(); go(+x.dataset.nv); });
+        const im = $('img', b); let x0 = null; im.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true }); im.addEventListener('touchend', e => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 45) go(dx < 0 ? 1 : -1); }, { passive: true });
+        $('#stdl', b).onclick = async () => { try { const r = await fetch(p.url); if (!r.ok) throw new Error('x'); save(await r.blob(), `${S.project.code} - ${p.t}.jpg`); } catch (e) { toast(t('Download failed'), true); } }; }; draw(); });
+  }
   function photoSheet(p0, after, list) {
     const edit = can('photos'), L = (list && list.length ? list : [p0]).filter(Boolean); let i = Math.max(0, L.findIndex(x => x.id === p0.id));
     const desk = matchMedia('(hover:hover) and (pointer:fine)').matches;
@@ -3756,6 +3766,7 @@ Document Controller – MABANI`;
           <button class="btn ghost sm" id="m3snap">${t('Snap to the printed site layout')}</button>
           <p class="small muted" style="margin:6px 0 0">${t('Point the iPhone at the printed {n}. The buildings stand on the drawing at its scale.', { n: esc(model.sheet.title || '') })}</p>` : ''}
         </details></div>
+      <div id="m3st" hidden></div>
       <div class="chips" style="margin:10px 0 6px"><button class="chip ${!MS.area ? 'on' : ''}" data-ma="">${t('All')}</button>${areas.map(a => `<button class="chip ${MS.area === a ? 'on' : ''}" data-ma="${a}">${t(M3.AREAS[a])}</button>`).join('')}
         <button class="chip ${MS.showNs ? 'on' : ''}" id="m3ns">${t('Show not started')}</button></div>
       ${(() => { const has = new Set(model.el.map(e => M3.LAYER ? M3.LAYER(e.g) : 'str')); if (has.size < 2) return ''; const L = [['all', has.has('mep') ? 'All layers' : 'Structure & architecture'], ['str', 'Structure'], ['arc', 'Architecture'], ['mep', 'MEP']].filter(([k]) => k === 'all' || has.has(k));
@@ -3829,9 +3840,14 @@ Document Controller – MABANI`;
         const k = !a ? 'nl' : st.done ? 'done' : st.late ? 'late' : st.started ? 'prog' : 'ns';
         return `<div class="m3act"><div><b>${esc(c)}</b> <span class="m3st ${k}">${t(stTxt[k])}</span></div><div class="small">${esc(a ? a.name : t('Not in the current programme'))}</div>
           ${a ? `<div class="small muted">${t('Start')}: ${fmt(a.entry?.act_start || a.act_start || a.bl_start)}${a.entry?.act_start || a.act_start ? '' : ' (' + t('planned') + ')'} · ${t('Finish')}: ${fmt(a.entry?.act_finish || a.act_finish || a.bl_finish)}${a.entry?.act_finish || a.act_finish ? '' : ' (' + t('planned') + ')'}${weeks[MS.wi] === td && a.started && !a.done ? ` · ${a.pct}%` : ''}</div>` : ''}</div>`; }).join('');
-      sheet(`<h2 style="margin:0 0 2px">${t(e.n)}${e.lv ? ` <span class="small muted">\u2066${esc(e.lv)}\u2069</span>` : ''}</h2><div class="small muted" style="margin-bottom:10px">${t(M3.AREAS[e.a])}${e.room ? ` · ${esc(tp('room', e.room))}` : ''} · ${t(M3.GROUPS[e.g])} · <span class="m3st ${s}">${t(stTxt[s])}</span></div>${qtyCard(e)}${rows}
+      // 2.31.0: CCTV camera: its tag, the area it covers (stamped sheet CCTV100) and three views; quantities and linked activities follow as for every object
+      const camCard = e => { if (!e.cam || !e.cov) return ''; let a = 0; e.cov.forEach((p, i) => { const q = e.cov[(i + 1) % e.cov.length]; a += p[0] * q[1] - q[0] * p[1]; }); a = Math.abs(a / 2);
+        return `<div class="m3act"><div><b>\u2066CAM ${esc(e.cam)}\u2069</b> · ${t('Covered area')}: <b>\u2066${a < 10 ? a.toFixed(1) : Math.round(a)} m²\u2069</b></div><div class="small muted">${t('Coverage as drawn on sheet CCTV100, to be tested on site before final installation')}</div>
+          <div class="two" style="margin-top:8px"><button class="btn ghost" data-cam="cover">${t('Show coverage')}</button><button class="btn ghost" data-cam="fromCam">${t('View from the camera')}</button></div><button class="btn ghost block" data-cam="coverAll" style="margin-top:8px">${t('Coverage of all cameras')}</button></div>`; };
+      sheet(`<h2 style="margin:0 0 2px">${t(e.n)}${e.lv ? ` <span class="small muted">\u2066${esc(e.lv)}\u2069</span>` : ''}</h2><div class="small muted" style="margin-bottom:10px">${t(M3.AREAS[e.a])}${e.room ? ` · ${esc(tp('room', e.room))}` : ''} · ${t(M3.GROUPS[e.g])} · <span class="m3st ${s}">${t(stTxt[s])}</span></div>${camCard(e)}${qtyCard(e)}${rows}
         ${can('view_progress') || can('photos') || isAdmin() ? `<div class="m3act" id="m3ph"><div class="small muted">${t('Latest site photos of this area')}</div><div class="small muted" style="margin-top:4px">${t('Loading…')}</div></div>` : ''}
-        ${can('site_progress') || can('view_progress') ? `<button class="btn ghost block" id="m3prog" style="margin-top:10px">${t('Open Construction progress')}</button>` : ''}`, async sh => { const b = $('#m3prog', sh); if (b) b.onclick = () => { $$('.sheet-bg').forEach(x => x.remove()); location.hash = '#/progress'; };
+        ${can('site_progress') || can('view_progress') ? `<button class="btn ghost block" id="m3prog" style="margin-top:10px">${t('Open Construction progress')}</button>` : ''}`, async sh => { $$('[data-cam]', sh).forEach(x => x.onclick = () => { $$('.sheet-bg').forEach(q => q.remove()); if (V && V[x.dataset.cam]) V[x.dataset.cam](e); });
+          const b = $('#m3prog', sh); if (b) b.onclick = () => { $$('.sheet-bg').forEach(x => x.remove()); location.hash = '#/progress'; };
           const box = $('#m3ph', sh); if (!box) return;
           try { if (!S.memo.m3ph || S.memo.m3ph.pid !== pid) S.memo.m3ph = { pid, list: await api.photos(pid) };
             let list = S.memo.m3ph.list.filter(p => phArea[e.a].test(p.area || '') || phArea[e.a].test(areaLabel(p.area))).slice(0, 4); if (!box.isConnected) return;
@@ -3909,6 +3925,10 @@ Document Controller – MABANI`;
       V = await M3.mount($('#m3'), model, acts, { t, today: td, onPick: pick, lat: +S.project.info?.lat || undefined, lon: +S.project.info?.lon || undefined, onFrame: () => { if (REC.frame) REC.frame(); } });
       // 2.28.0: baked lighting for the realistic outside view, loaded after the model is on screen (the view works without it)
       if (api.modelBaked && localStorage.getItem('pc-hq') !== '0') api.modelBaked(pid).then(pk => { if (pk && V && V.setBaked) V.setBaked(pk); }).catch(e => console.warn('baked', e));
+      // 2.31.0: design pictures under the 3D view: tap to open, swipe or arrows to move, download
+      if (api.modelStills) api.modelStills(pid).then(L => { const b = $('#m3st'); if (!b || !L.length) return; b.hidden = false;
+        b.innerHTML = `<div class="section-h" style="margin-top:12px"><h2>${t('Design pictures')}</h2><span class="muted small">${L.length}</span></div><div class="m3-st">${L.map((p, i) => `<button data-st="${i}"><img src="${esc(p.th)}" alt="${esc(t(p.t))}" loading="lazy"><span>${esc(t(p.t))}</span></button>`).join('')}</div>`;
+        $$('[data-st]', b).forEach(x => x.onclick = () => stillSheet(L, +x.dataset.st)); }).catch(e => console.warn('stills', e));
       if (api.modelScenery) api.modelScenery(pid).then(pk => { if (pk && V && V.setScenery) V.setScenery(pk); }).catch(e => console.warn('scenery', e));      // 2.30.3
       if (location.hash.split('?')[0] !== '#/model' || !$('#m3')) { V.dispose(); return; }
       S.m3v = V; $('#m3home').onclick = () => { MS.inside = false; MS.view = ''; V.reset(); ui(); }; $('#m3top').onclick = () => { MS.inside = false; MS.view = ''; V.top(); ui(); };

@@ -15,6 +15,8 @@
     GRD: 'Site grading', PAV: 'Paving', KRB: 'Kerbs', LSC: 'Landscaping', SHD: 'Car sheds' };
   const ORDER = ['PIL', 'FDN', 'GS', 'COL', 'RF', 'TR', 'PAR', 'MIN', 'BLK', 'DW', 'CLD', 'WFN', 'FLR', 'CLG', 'HVC', 'PLB', 'ELE', 'FAL', 'FFG', 'LPS', 'GRD', 'PAV', 'KRB', 'LSC', 'SHD'];
   const ARCH = new Set(['DW', 'CLD', 'WFN', 'FLR', 'CLG']);   // 2.19.0 architecture layer
+  const isLt = e => e.g === 'ELE' && /^(Light F\d|Emergency light|Exit light)/.test(e.n || '');      // 2.31.0: light fittings
+  const isCam = e => e.g === 'ELE' && !!e.cam, isFx = e => isLt(e) || e.g === 'ELE' && /camera|speaker/i.test(e.n || '');      // 2.31.0: CCTV cameras carry their tag and the coverage area of sheet CCTV100
   const MEP = new Set(['HVC', 'PLB', 'ELE', 'FAL', 'FFG', 'LPS']);   // 2.20.0 MEP layer
   const LAYER = g => MEP.has(g) ? 'mep' : ARCH.has(g) ? 'arc' : 'str';
   const CONTEXT = { arc: new Set(['GS', 'RF', 'TR']), mep: new Set(['GS', 'RF', 'TR', 'BLK', 'COL', 'DW']) };   // shown faint as context
@@ -72,7 +74,7 @@
     const skyC = cv(16, 256, (x, w, h) => { const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#5b8fd6'); g.addColorStop(0.45, '#a9c9ef'); g.addColorStop(0.5, '#e9eef2'); g.addColorStop(0.52, '#cdbf9f'); g.addColorStop(1, '#b9a982'); x.fillStyle = g; x.fillRect(0, 0, w, h); });
     const sky = new T.CanvasTexture(skyC); sky.mapping = T.EquirectangularReflectionMapping; sky.colorSpace = T.SRGBColorSpace;
     const bg = new T.CanvasTexture(cv(16, 256, (x, w, h) => { const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#6f9fdf'); g.addColorStop(1, '#dfe9f3'); x.fillStyle = g; x.fillRect(0, 0, w, h); })); bg.colorSpace = T.SRGBColorSpace;
-    const ground = new T.Mesh(new T.PlaneGeometry(1600, 1600), new T.MeshStandardMaterial({ color: 0xd9c9a6, roughness: 1 }));
+    const ground = new T.Mesh(new T.PlaneGeometry(1600, 1600), new T.MeshStandardMaterial({ color: 0xEBD0A4, roughness: 1 }));
     ground.rotation.x = -Math.PI / 2; ground.position.y = -0.32; ground.receiveShadow = true; ground.visible = false; scene.add(ground);
     const S = (o) => new T.MeshStandardMaterial(Object.assign({ roughness: 0.85, metalness: 0 }, o));
     const MAT = {
@@ -82,17 +84,17 @@
       frame: S({ color: 0x3E4449, metalness: 0.6, roughness: 0.4 }), wood: S({ color: 0x7A4E31, roughness: 0.6 }),
       screen: S({ color: 0x2E3033, metalness: 0.35, roughness: 0.55, alphaMap: tMash, alphaTest: 0.5, side: T.DoubleSide }),   // 2.28.6: dark metal lattice as on the stamped perspectives
       gold: S({ color: 0xE0B85A, metalness: 0.75, roughness: 0.3, emissive: 0x3a2a08 }),
-      grass: S({ color: 0x7FA257, roughness: 1 }), sand: S({ color: 0xE1D2B0, roughness: 1 }), pavV: S({ color: 0xffffff, map: tPavV }), pavP: S({ color: 0xffffff, map: tPavP }),
+      grass: S({ color: 0x7FA257, roughness: 1 }), sand: S({ color: 0xEBD0A4, roughness: 1 }), pavV: S({ color: 0xffffff, map: tPavV }), pavP: S({ color: 0xffffff, map: tPavP }),
       bin0: S({ color: 0x2f6e3f, roughness: 0.6 }), bin1: S({ color: 0x2c5f95, roughness: 0.6 }), bin2: S({ color: 0x5c6166, roughness: 0.6 }), binS: S({ color: 0x9aa0a6, metalness: 0.7, roughness: 0.35 }), binD: S({ color: 0x1f2326, roughness: 0.7 }),
       signW: S({ color: 0xf4f4f1, roughness: 0.5 }), signR: S({ color: 0xc2201c, roughness: 0.5 }),
-      kerb: S({ color: 0xC7C4BE }), fabric: S({ color: 0xEFEAE0, roughness: 0.7, side: T.DoubleSide }), steel: S({ color: 0x8E959C, metalness: 0.5, roughness: 0.5 }),
+      kerb: S({ color: 0xC7C4BE }), paint: S({ color: 0xF2F1EC, roughness: 0.8 }), asph: S({ color: 0x4a4b4d, roughness: 0.95 }), fabric: S({ color: 0xEFEAE0, roughness: 0.7, side: T.DoubleSide }), steel: S({ color: 0x8E959C, metalness: 0.5, roughness: 0.5 }),
       mep: S({ color: 0x9fb3c2, metalness: 0.4, roughness: 0.5 })
     };
     const isTrav = e => (e.col || '').toUpperCase() === '#D8C8A8';
     let mat = function (e) {
       const g = e.g, n = e.n || '';
       // 2.30.6: waste bins and signs (Amer 24-Dec: full look audit): own colours, not the kerb or plaster colour of their group
-      if (/^Waste bin 240/i.test(n)) return MAT['bin' + (Math.abs(Math.round(((e.p && e.p[0] && e.p[0][0]) || 0) / 0.7)) % 3)];
+      if (/^Waste bin 240/i.test(n)) return MAT['bin' + ((+String(e.id || '').replace(/\D/g, '') || 0) % 3)];
       if (/^Waste bin/i.test(n)) return MAT.binS; if (/^No-smoking sign on post/i.test(n)) return MAT.steel; if (/^No-smoking sign/i.test(n)) return MAT.signW;
       if (g === 'CLD') return isTrav(e) ? MAT.trav : MAT.white;
       if (g === 'MIN') return /crescent/i.test(n) ? MAT.gold : MAT.white;
@@ -102,7 +104,7 @@
       if (g === 'BLK' || g === 'COL' || g === 'WFN' || g === 'CLG') return MAT.plaster;
       if (g === 'FLR' || g === 'GS') return MAT.floor;
       if (g === 'PIL' || g === 'FDN') return MAT.conc;
-      if (g === 'LSC') return MAT.grass; if (g === 'GRD') return MAT.sand; if (g === 'KRB') return MAT.kerb;
+      if (g === 'LSC') return MAT.grass; if (g === 'GRD') return MAT.sand; if (g === 'KRB') return /marking|\(paint\)/i.test(n) ? MAT.paint : MAT.kerb;
       if (g === 'PAV') return /vehicular/i.test(n) ? MAT.pavV : MAT.pavP;
       if (g === 'SHD') return /column|steel/i.test(n) ? MAT.steel : MAT.fabric;
       if (/\(cover\)/i.test(n)) return MAT.cover;      // 2.30.5: manhole, gully and pit covers in a cast iron grey (were the plain services colour)
@@ -120,7 +122,7 @@
       for (const p of P) { const s = (p[0] - best.a[0]) * dx + (p[1] - best.a[1]) * dy, t = (p[0] - best.a[0]) * nx + (p[1] - best.a[1]) * ny; s0 = Math.min(s0, s); s1 = Math.max(s1, s); t0 = Math.min(t0, t); t1 = Math.max(t1, t); }
       const L = s1 - s0, th = Math.max(0.08, (t1 - t0) + 0.04), tm = (t0 + t1) / 2, z0 = e.z[0], z1 = e.z[1], H = z1 - z0;
       // 2.28.6: curtain wall grid as on stamped A200 / A201: bays of about 2.05 m, transoms 1.20, 3.60, 6.00 and 8.16 m above the floor (+1.95, +4.35, +6.75, +8.91 in the mosque)
-      const cw = /curtain/i.test(e.n || ''), mw = cw ? 2.05 : 1.0, fw = cw ? 0.06 : 0.07, zb = z0 < 3 ? z0 : 0.75;
+      const cw = /curtain/i.test(e.n || ''), mw = cw ? 2.05 : 1.0, fw = cw ? 0.055 : 0.07, zb = z0 < 3 ? z0 : 0.75;
       const nv = Math.max(1, Math.round(L / mw)), lv = cw ? [z0].concat([1.2, 3.6, 6.0, 8.16].map(d => zb + d).filter(z => z > z0 + 0.4 && z < z1 - 0.4), [z1]) : [z0, z0 + H / 2, z1];
       const boxes = [];
       for (let i = 0; i <= nv; i++) boxes.push([s0 + L * i / nv, z0 + H / 2, fw, H]);
@@ -128,7 +130,7 @@
       const im = new T.InstancedMesh(unit, MAT.frame, boxes.length), M4 = new T.Matrix4(), q = new T.Quaternion(), ang = Math.atan2(dy, dx);
       q.setFromAxisAngle(new T.Vector3(0, 1, 0), ang);
       boxes.forEach(([s, z, w, h], k) => { const x = best.a[0] + dx * s + nx * tm, y = best.a[1] + dy * s + ny * tm;
-        M4.compose(new T.Vector3(x, z, -y), q, new T.Vector3(w, h, th)); im.setMatrixAt(k, M4); });
+        M4.compose(new T.Vector3(x, z, -y), q, new T.Vector3(w, h, cw ? 0.11 : th)); im.setMatrixAt(k, M4); });
       im.castShadow = true; return im;
     };
     // 2.28.1 (Amer 20-Dec: "all objects … realistic shapes"): roof water tanks, AC outdoor units, exhaust fans. One merged mesh per element, added to its plinth / casing.
@@ -166,7 +168,7 @@
       return detailBase(e); };
     const detMat = () => MAT.frame;
     // trees: round-crown shade trees and date palms on a jittered grid inside the landscape areas
-    function trees(list, phone) {
+    function trees(list, phone, keep) {
       const pts = [], shr = [];
       const inside = (P, x, y) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
       for (const e of list) { const P = e.p; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of P) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
@@ -177,7 +179,7 @@
       for (const e of list) { const P = e.p; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of P) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
         const sp = 3.3; for (let x = x0 + sp / 2; x < x1; x += sp) for (let y = y0 + sp / 2; y < y1; y += sp) { const jx = x + (rand() - .5) * 1.6, jy = y + (rand() - .5) * 1.6;
           if (inside(P, jx, jy) && inside(P, jx + 0.7, jy) && inside(P, jx - 0.7, jy) && inside(P, jx, jy + 0.7) && inside(P, jx, jy - 0.7) && !pts.some(t => Math.hypot(t[0] - jx, t[1] - jy) < 2.4)) shr.push([jx, jy, rand(), e.z ? e.z[1] : 0]); } }
-      const lim = pts.slice(0, phone ? 220 : 400), G = new T.Group();
+      const clear = (q, d) => !(keep || []).some(k => Math.hypot(k[0] - q[0], k[1] - q[1]) < d), lim = pts.filter(q => clear(q, 1.6)).slice(0, phone ? 220 : 400), G = new T.Group();      // 2.31.0: no tree or shrub on top of a light pole, bollard or sign
       // 2.30.6: date palm crown as arched fronds (was an upturned cone that read as a flat slab). One crown geometry, used for every palm.
       const palmCrown = () => { const P = [], nF = phone ? 15 : 27, nS = phone ? 4 : 6;
         for (let f = 0; f < nF; f++) { const tier = f % 3, an = f / nF * Math.PI * 2 + (tier ? 0.17 : 0), ca = Math.cos(an), sa = Math.sin(an), Lf = tier === 0 ? 1.0 : tier === 1 ? 0.92 : 0.8, up = tier === 0 ? 0.25 : tier === 1 ? 0.62 : 1.0, dr = tier === 0 ? 0.95 : tier === 1 ? 0.75 : 0.45;
@@ -197,7 +199,7 @@
         else { const s = 1.6 + r * 1.2; M4.compose(new V3(x, h + s * 0.6, -y), q, new V3(s, s * 0.85, s)); cr.setMatrixAt(nc++, M4); } });
       tr.count = lim.length; cr.count = nc; fr.count = nf;
       [tr, cr, fr].forEach(m => { m.castShadow = true; G.add(m); });
-      G.userData.sc = { lim, shr: shr.slice(0, phone ? 70 : 160), tr, cr }; treeG = G;
+      G.userData.sc = { lim, shr: shr.filter(q => clear(q, 1.1)).slice(0, phone ? 70 : 160), tr, cr, fr }; treeG = G;
       return G;
     }
     // ---- 2.23.0: finer detail -------------------------------------------------------------------------------------------
@@ -223,7 +225,7 @@
     MAT.kufw = S({ color: 0xffffff, map: tex(kuficC('#e4dccb', '#cfc5ae'), 1 / 0.65, 1 / 0.65), roughness: 0.9 });
     MAT.cove = S({ color: 0xFFF8F0, emissive: 0xFFF2E2, emissiveIntensity: 1.6, roughness: 1 });
     MAT.cryst = S({ color: 0xFFFFFF, emissive: 0xFFF6EA, emissiveIntensity: 0.9, roughness: 0.15, transparent: true, opacity: 0.42, side: T.DoubleSide, depthWrite: false });
-    MAT.coping = S({ color: 0xCFC7B6, roughness: 0.8 }); MAT.rail = S({ color: 0xCFE3EA, metalness: 0.3, roughness: 0.08, transparent: true, opacity: 0.38 });   // clear glass handrails MAT.behind = new T.MeshLambertMaterial({ color: 0xB3412E, transparent: true, opacity: 0.3, depthWrite: false });
+    MAT.coping = S({ color: 0xCFC7B6, roughness: 0.8 }); MAT.rail = S({ color: 0xCFE3EA, metalness: 0.3, roughness: 0.08, transparent: true, opacity: 0.24 });   // clear glass handrails MAT.behind = new T.MeshLambertMaterial({ color: 0xB3412E, transparent: true, opacity: 0.3, depthWrite: false });
     MAT.pavV.userData.flat = 0x8f8b84; MAT.pavP.userData.flat = 0xc2beb6;
     MAT.glassOp = S({ color: 0x51697A, metalness: 0.8, roughness: 0.07, envMapIntensity: 1.7 });   // 2.29.3: opaque glass (ladies' prayer room), same tint and grid as the clear glass
     // 2.29.9 (Amer 21-Dec "yes": both prayer hall entrances as per the tender schedules): black frames and steel pull handles of the hall screen W 06, carved teak leaf of the door D 01
@@ -251,9 +253,11 @@
       if (!bump) for (let i = 0; i < 420; i++) { x.strokeStyle = `rgba(${rr() < .5 ? '255,214,160' : '24,10,0'},${0.03 + rr() * 0.06})`; x.lineWidth = 1; const gx = rr() * 448, gy = rr() * H; x.beginPath(); x.moveTo(gx, gy); x.lineTo(gx + (rr() - .5) * 3, gy + 30 + rr() * 90); x.stroke(); } });
     MAT.teak = S({ color: 0xffffff, map: (t => { t.wrapS = t.wrapT = T.ClampToEdgeWrapping; return t; })(tex(starC(false), 1, 1)), bumpMap: new T.CanvasTexture(starC(true)), bumpScale: 1.5, roughness: 0.5 });
     Object.values(MAT).forEach(m => { if (m !== MAT.glass) m.side = T.DoubleSide; });   // so a section cut does not look hollow
+    // 2.31.0: the light fittings F1 to F20 of the stamped electrical sheets: a trim or body from the model, the lens drawn here
+    MAT.lens = S({ color: 0xffffff, emissive: 0xFFE3BF, emissiveIntensity: 0.2, roughness: 0.3 }); MAT.trim = S({ color: 0xF4F3EF, roughness: 0.5 }); MAT.exitL = S({ color: 0x0E8A3E, emissive: 0x0E8A3E, emissiveIntensity: 0.6, roughness: 0.5 });
     const mat0 = mat;
     mat = function (e) {
-      if (e.g === 'HVC' && /outdoor|package units/i.test(e.n || '')) return MAT.tank; if (e.g === 'ELE' && /wall light \(external/i.test(e.n || '')) return MAT.grille;      // 2.28.5: external wall lights      // 2.28.2: light casing for the roof AC units
+      if (e.g === 'HVC' && /outdoor|package units/i.test(e.n || '')) return MAT.tank; if (isCam(e) || e.g === 'ELE' && /^Wall speaker/.test(e.n || '')) return MAT.trim; if (isLt(e)) return /^Light F(4|10|16|18) /.test(e.n) ? MAT.grille : /^Light F13 /.test(e.n) ? MAT.gold : /^Light F11 /.test(e.n) ? MAT.cove : /^Exit/.test(e.n) ? MAT.exitL : MAT.trim;      // 2.28.5: external wall lights      // 2.28.2: light casing for the roof AC units
       if (e.g === 'FLR') return /carpet/i.test(e.n) ? MAT.carpet : /travertine/i.test(e.n) ? MAT.trav : /granite/i.test(e.n) ? MAT.granite : /wet|tiling/i.test(e.n) ? MAT.tile : /porcelain/i.test(e.n) ? MAT.porc : /terrazzo/i.test(e.n) ? MAT.terr : MAT.floor;
       if (e.g === 'CLG') return /crystal/i.test(e.n) ? MAT.cryst : /hidden light/i.test(e.n) ? MAT.cove : /gold/i.test(e.n) ? MAT.gold : /travertine/i.test(e.n) ? MAT.trav : MAT.clg;
       if (e.g === 'GS' && /^Entrance/.test(e.n || '')) return MAT.granite;
@@ -375,9 +379,10 @@
       const pav = els.filter(e => e.g === 'PAV' && e.p && !/vehicular/i.test(e.n || '')), ppl = [];
       let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const e of els) if (e.a === 'MSQ' && e.g === 'GS' && e.p) for (const p of e.p) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
       const slabs = els.filter(e => e.g === 'GS' && e.p);
-      for (let i = 0; i < 4000 && ppl.length < (phone ? 10 : 18); i++) { const x = x0 - 9 + rand() * (x1 - x0 + 18), y = y0 - 9 + rand() * (y1 - y0 + 18);
+      const lad = els.filter(e => e.g === 'FLR' && /female|ladies|kids/i.test(e.room || '') && e.p).map(e => e.p), nearL = (x, y) => lad.some(P => P.some(q => Math.hypot(q[0] - x, q[1] - y) < 7) || inside(P, x, y));      // 2.31.0: fewer people, none beside the ladies' rooms
+      for (let i = 0; i < 4000 && ppl.length < (phone ? 5 : 8); i++) { const x = x0 - 9 + rand() * (x1 - x0 + 18), y = y0 - 9 + rand() * (y1 - y0 + 18);
         const pe = pav.find(e => inside(e.p, x, y) && !(e.hl || []).some(h => inside(h, x, y)));      // 2.30.2: people stand on the paving under them (was a fixed level)
-        if (pe && !slabs.some(e => inside(e.p, x, y)) && !ppl.some(p => Math.hypot(p[0] - x, p[1] - y) < 1.2)) ppl.push([x, y, rand(), pe.z ? pe.z[1] : 0.05, rand(), rand()]); }
+        if (pe && !nearL(x, y) && !slabs.some(e => inside(e.p, x, y)) && !ppl.some(p => Math.hypot(p[0] - x, p[1] - y) < 1.2)) ppl.push([x, y, rand(), pe.z ? pe.z[1] : 0.05, rand(), rand()]); }
       if (ppl.length) {
         const lathe = (pts, sz) => partG(new T.LatheGeometry(pts.map(p => new T.Vector2(p[0], p[1])), phone ? 9 : 12), 0, 0, 0, 0, 0, 0, 1, 1, sz), sph = (r, x, y, z, sx, sy, sz, th) => partG(new T.SphereGeometry(r, 10, 7, 0, Math.PI * 2, 0, th || Math.PI), x, y, z, 0, 0, 0, sx || 1, sy || 1, sz || 1);
         const tube = (r0, r1, h, x, y, z, rz) => partG(new T.CylinderGeometry(r0, r1, h, 7), x, y, z, 0, 0, rz || 0), bx = (w, h, d, x, y, z) => partG(new T.BoxGeometry(w, h, d), x, y, z);
@@ -433,8 +438,33 @@
         }
         return detail0b(e); }; }
     const setAim = (x, y) => { aim = [x, y]; };
+    // 2.31.0: a bullet camera (housing, sunshield, bracket) aimed at the middle of its coverage area, or a dome under the ceiling; the lens is a detail
+    const camAxis = e => { let cx = 0, cy = 0, tx = 0, ty = 0; e.p.forEach(p => { cx += p[0]; cy += p[1]; }); cx /= e.p.length; cy /= e.p.length; let A = 0; const C = e.cov; for (let i = 0; i < C.length; i++) { const a = C[i], b = C[(i + 1) % C.length], w = a[0] * b[1] - b[0] * a[1]; A += w; tx += (a[0] + b[0]) * w; ty += (a[1] + b[1]) * w; } tx /= 3 * A; ty /= 3 * A;
+      const L = Math.hypot(tx - cx, ty - cy) || 1, d = new T.Vector3((tx - cx) / L, -0.28, -(ty - cy) / L).normalize(); return { cx, cy, tx, ty, d, q: new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(d, new T.Vector3().crossVectors(new T.Vector3().crossVectors(d, new T.Vector3(0, 1, 0)).normalize(), d).normalize(), new T.Vector3().crossVectors(d, new T.Vector3(0, 1, 0)).normalize())) }; };
+    const camGeo = e => { const a = camAxis(e), P = [], bul = /bullet/i.test(e.n);
+      if (bul) { const o = new T.Vector3(a.cx, (e.z[0] + e.z[1]) / 2, -a.cy).addScaledVector(a.d, 0.05), at = (x, y, z) => o.clone().add(new T.Vector3(x, y, z).applyQuaternion(a.q)), ax = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 0, 1), Math.PI / 2);
+        P.push(primDet(new T.CylinderGeometry(0.05, 0.05, 0.26, 16), at(0, 0, 0), a.q.clone().multiply(ax)), primDet(new T.BoxGeometry(0.33, 0.01, 0.12), at(0.035, 0.056, 0), a.q), primDet(new T.CylinderGeometry(0.016, 0.016, 0.16, 8), at(-0.12, -0.06, 0)), primDet(new T.CylinderGeometry(0.045, 0.045, 0.03, 12), at(-0.12, -0.14, 0))); }
+      else { P.push(primDet(new T.CylinderGeometry(0.085, 0.085, 0.045, 20), new T.Vector3(a.cx, e.z[1] - 0.0225, -a.cy)), primDet(new T.CylinderGeometry(0.075, 0.066, 0.02, 20), new T.Vector3(a.cx, e.z[1] - 0.055, -a.cy))); }
+      return joinG(P, P.map(() => 0)); };
     { const detail1 = detail;
       detail = function (e) {
+        if (e.g === 'ELE' && e.fn && /^Wall speaker/.test(e.n || '')) { let cx = 0, cy = 0; e.p.forEach(p => { cx += p[0]; cy += p[1]; }); cx /= e.p.length; cy /= e.p.length;      // cloth front of the speaker
+          const m = new T.Mesh(primDet(new T.BoxGeometry(0.008, (e.z[1] - e.z[0]) * 0.86, 0.185), new T.Vector3(cx + e.fn[0] * 0.077, (e.z[0] + e.z[1]) / 2, -(cy + e.fn[1] * 0.077)), new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.atan2(e.fn[1], e.fn[0]))), MAT.grille); m.userData.own = m.material; return m; }
+        if (isCam(e)) { const a = camAxis(e); let g;
+          if (/bullet/i.test(e.n)) { const o = new T.Vector3(a.cx, (e.z[0] + e.z[1]) / 2, -a.cy).addScaledVector(a.d, 0.183); g = primDet(new T.CylinderGeometry(0.04, 0.04, 0.012, 16), o, a.q.clone().multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 0, 1), Math.PI / 2))); }
+          else g = primDet(new T.SphereGeometry(0.06, 18, 9, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), new T.Vector3(a.cx, e.z[1] - 0.064, -a.cy));
+          const m = new T.Mesh(g, MAT.camLens = MAT.camLens || S({ color: 0x0B0D10, roughness: 0.12, metalness: 0.5 })); m.userData.own = m.material; return m; }
+        if (isLt(e) && e.p && !/^(Light F11 |Exit)/.test(e.n)) {
+          let cx = 0, cy = 0; e.p.forEach(p => { cx += p[0]; cy += p[1]; }); cx /= e.p.length; cy /= e.p.length; const P = [], k = +(/^Light F(\d+)/.exec(e.n) || [0, 0])[1], zb = e.z[0], yq = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), e.fn ? Math.atan2(e.fn[1], e.fn[0]) : 0);
+          const x0 = Math.min(...e.p.map(p => p[0])), x1 = Math.max(...e.p.map(p => p[0])), y0 = Math.min(...e.p.map(p => p[1])), y1 = Math.max(...e.p.map(p => p[1])), lens = (x, y, R, z) => P.push(primDet(new T.CylinderGeometry(R, R, 0.006, 14), new T.Vector3(x, z, -y)));
+          if (k === 4) { const h = x1 - x0 > y1 - y0; for (let i = -1; i < 2; i++) lens(cx + (h ? i * 0.115 : 0), cy + (h ? 0 : i * 0.115), 0.042, zb - 0.002); }
+          else if (k === 10) { lens(cx, cy, 0.036, zb - 0.002); lens(cx, cy, 0.036, e.z[1] + 0.002); }
+          else if (k === 13 || k === 17 && e.fn || k === 18) { const fx = e.fn || [1, 0]; P.push(primDet(new T.BoxGeometry(0.012, (e.z[1] - e.z[0]) * 0.72, k === 13 ? 0.1 : 0.13), new T.Vector3(cx + fx[0] * (k === 13 ? 0.045 : 0.05), (e.z[0] + e.z[1]) / 2, -(cy + fx[1] * (k === 13 ? 0.045 : 0.05))), yq)); }
+          else if (k === 16) P.push(primDet(new T.BoxGeometry(0.22, 0.01, 0.18), new T.Vector3(cx, e.z[1] + 0.004, -cy)));
+          else if (k === 19 || !k) P.push(primDet(new T.BoxGeometry(k ? 1.1 : 0.22, 0.008, k ? 0.08 : 0.06), new T.Vector3(cx, zb - 0.003, -cy), new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.atan2(e.p[1][1] - e.p[0][1], e.p[1][0] - e.p[0][0]) + (k ? 0 : 0))));
+          else lens(cx, cy, (x1 - x0) / 2 * (k === 8 || k === 3 || k === 15 ? 0.88 : 0.7), zb - 0.002);
+          if (P.length) { const m = new T.Mesh(P.length > 1 ? joinG(P, P.map(() => 0)) : P[0], P.length > 1 ? [MAT.lens] : MAT.lens); m.userData.own = m.material; return m; }
+        }
         if (e.g === 'ELE' && /^Light pole/i.test(e.n || '') && e.p && e.p.length > 2) {      // arm and flat LED head, as the street lamp of the scene (one head: the BOQ item is one luminaire)
           let cx = 0, cy = 0; e.p.forEach(p => { cx += p[0]; cy += p[1]; }); cx /= e.p.length; cy /= e.p.length; let ux = aim ? aim[0] - cx : 1, uy = aim ? aim[1] - cy : 0; const L = Math.hypot(ux, uy) || 1; ux /= L; uy /= L;
           const top = new T.Vector3(cx, e.z[1] - 0.04, -cy), dh = new T.Vector3(ux, 0, -uy), up = new T.Vector3(ux * 0.966, 0.259, -uy * 0.966), qa = new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), up), qh = new T.Quaternion().setFromUnitVectors(new T.Vector3(1, 0, 0), dh);
@@ -457,6 +487,16 @@
       const man = pk.man, TL = new T.TextureLoader();
       if (man.grass && pk.urls[man.grass]) TL.load(pk.urls[man.grass], tx => { tx.colorSpace = T.SRGBColorSpace; tx.wrapS = tx.wrapT = T.RepeatWrapping; tx.repeat.set(1 / (man.grassM || 2), 1 / (man.grassM || 2)); tx.anisotropy = 4;
         MAT.grass.map = tx; MAT.grass.color.set(0xffffff); MAT.grass.needsUpdate = true; on.grass(tx); });
+      // 2.31.0: stone, paving, lattice and asphalt pictures (real scale), a sky-and-garden picture for the reflections, and the road beside the plot (from the site layout)
+      const px = (name, m, use, lin) => { const f = man.tex && man.tex[name]; if (f && pk.urls[f]) TL.load(pk.urls[f], tx => { tx.colorSpace = lin ? T.NoColorSpace : T.SRGBColorSpace; tx.wrapS = tx.wrapT = T.RepeatWrapping; tx.repeat.set(1 / m, 1 / m); tx.anisotropy = 8; use(tx); on.redraw(); }); };
+      const skin = k => tx => { MAT[k].map = tx; MAT[k].color.set(0xffffff); MAT[k].needsUpdate = true; on.skin(k, tx); };
+      px('trav', 4.8, skin('trav')); px('white', 4.8, skin('white')); px('pavP', 3.2, skin('pavP')); px('pavV', 3.2, skin('pavV')); px('asph', 4, tx => { MAT.asph.map = tx; MAT.asph.color.set(0xffffff); MAT.asph.needsUpdate = true; });
+      px('lattice', 0.82, tx => { MAT.screen.alphaMap = tx; MAT.screen.color.set(0x8f9398); MAT.screen.metalness = 0.6; MAT.screen.needsUpdate = true; }, true);
+      if (man.env && pk.urls[man.env]) TL.load(pk.urls[man.env], tx => { tx.mapping = T.EquirectangularReflectionMapping; tx.colorSpace = T.SRGBColorSpace; envDay = tx; cur = null; on.redraw(true); });
+      if (man.ctx) { const G = new T.Group(), c = man.ctx, flat = (rg, z, m, rec) => { const sh = new T.Shape(rg[0].map(p => new T.Vector2(p[0], p[1]))); (rg[1] || []).forEach(h => sh.holes.push(new T.Path(h.map(p => new T.Vector2(p[0], p[1]))))); const g = new T.ShapeGeometry(sh); g.rotateX(-Math.PI / 2); g.translate(0, z, 0); const o = new T.Mesh(g, m); o.receiveShadow = true; G.add(o); };
+        c.road.forEach(q => flat(q, 0.22, MAT.asph)); MAT.verge = MAT.verge || MAT.sand.clone(); c.verge.forEach(q => flat(q, 0.29, MAT.verge)); c.dash.forEach(q => flat([q, []], 0.232, MAT.paint));
+        c.kerb.forEach(q => { const sh = new T.Shape(q[0].map(p => new T.Vector2(p[0], p[1]))); (q[1] || []).forEach(h => sh.holes.push(new T.Path(h.map(p => new T.Vector2(p[0], p[1]))))); const g = new T.ExtrudeGeometry(sh, { depth: 0.2, bevelEnabled: false }); g.rotateX(-Math.PI / 2); g.translate(0, 0.14, 0); const o = new T.Mesh(g, MAT.kerb); o.receiveShadow = true; G.add(o); });
+        on.ctx(G); }
       if (man.atlas && pk.urls[man.atlas] && treeG && man.trees) TL.load(pk.urls[man.atlas], tx => { tx.colorSpace = T.SRGBColorSpace; tx.anisotropy = 4;
         const u = treeG.userData.sc, M4 = new T.Matrix4(), q = new T.Quaternion(), V3 = T.Vector3, side = { P: [], U: [], C: [], I: [] }, top = { P: [], U: [], C: [], I: [] }; let nc = 0, B = side;
         const quad = (pts, c, t) => { const P = B.P, U = B.U, Cc = B.C, I = B.I, o = P.length / 3; pts.forEach(p => P.push(p[0], p[1], p[2])); U.push(c[0], c[1], c[2], c[1], c[2], c[3], c[0], c[3]); for (let i = 0; i < 4; i++) Cc.push(t, t, t); I.push(o, o + 1, o + 2, o, o + 2, o + 3); };
@@ -464,13 +504,20 @@
           for (let a = 0; a < 2; a++) { const an = yaw + a * Math.PI / 2, dx = Math.cos(an) * s, dz = Math.sin(an) * s; quad([[X - dx, cy - s, Z - dz], [X + dx, cy - s, Z + dz], [X + dx, cy + s, Z + dz], [X - dx, cy + s, Z - dz]], t.c[a], tint); }
           if (t.c[2]) { B = top; const ty = z0 + H * (t.top || 0.6), c = Math.cos(yaw) * s, n = Math.sin(yaw) * s; quad([[X - c + n, ty, Z - n - c], [X + c + n, ty, Z + n - c], [X + c - n, ty, Z + n + c], [X - c - n, ty, Z - n + c]], t.c[2], tint); }
           return t.s * f; };
-        u.lim.forEach(([x, y, r, z0], k) => { if (r > 0.55) return; const kind = r < 0.3 ? 'holm' : 'oak', H = kind === 'holm' ? 5 + r * 3.2 : 5.6 + (r - 0.3) * 6, w = put(x, y, z0 || 0, kind, H, r * 40, 0.9 + ((r * 977) % 1) * 0.14);
+        let np = 0; const palmK = ['palm', 'palm2'].filter(k => man.trees[k]);
+        u.lim.forEach(([x, y, r, z0], k) => {
+          if (r > 0.55) { if (!palmK.length) return; const kd = palmK[Math.floor(r * 997) % palmK.length], t = man.trees[kd]; np++; put(x, y, z0 || 0, kd, t.h * (0.95 + (r * 577) % 1 * 0.25), r * 40, 1); M4.makeScale(0, 0, 0); u.tr.setMatrixAt(k, M4); return; }      // 2.31.0: date palms as pictures of a full palm (drawn fronds stay when the pack has none)
+          const kind = r < 0.3 || !man.trees.oak ? 'holm' : 'oak', H = kind === 'holm' ? 5 + r * 5 : 5.6 + (r - 0.3) * 6, w = put(x, y, z0 || 0, kind, H, r * 40, 0.9 + ((r * 977) % 1) * 0.14);
           if (!w) return; M4.compose(new V3(x, (z0 || 0) + H * 0.11, -y), q, new V3(0.9, H * 0.22, 0.9)); u.tr.setMatrixAt(k, M4);
-          M4.compose(new V3(x, (z0 || 0) + H * 0.62, -y), q, new V3(w * 0.36, H * 0.33, w * 0.36)); u.cr.setMatrixAt(nc++, M4); });
+          M4.compose(new V3(x, (z0 || 0) + H * 0.62, -y), q, new V3(w * 0.36, H * 0.33, w * 0.36)); u.cr.setMatrixAt(nc++, M4); }); if (np) u.fr.visible = false;
         u.shr.forEach(([x, y, r, z0]) => put(x, y, z0 || 0, 'lilac', 1.15 + r * 0.5, r * 40, 0.92 + ((r * 977) % 1) * 0.12));
         if (!side.I.length) return; u.tr.instanceMatrix.needsUpdate = true; u.cr.instanceMatrix.needsUpdate = true; u.cr.material.visible = false;      // the plain round crowns stay only for the AR / GLB file
-        cardM = new T.MeshBasicMaterial({ map: tx, alphaTest: 0.5, side: T.DoubleSide, vertexColors: true }); const G = new T.Group();
-        for (const b of [side, top]) { if (!b.I.length) continue; const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(b.P, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(b.U, 2)); g.setAttribute('color', new T.Float32BufferAttribute(b.C, 3)); g.setIndex(b.I);
+        cardM = new T.MeshBasicMaterial({ map: tx, alphaTest: 0.5, side: T.DoubleSide, vertexColors: true });
+        cardM.onBeforeCompile = h => {      // the crown picture seen from above is not drawn at eye level, where it would show as a flat line through the tree (its shadow stays); of the two upright pictures the one seen edge-on is left out
+          h.vertexShader = 'attribute float tp;\nattribute vec3 ct;\nvarying float vTp;\nvarying vec3 vEy;\nvarying vec3 vCt;\n' + h.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvTp = tp; vEy = cameraPosition - ( modelMatrix * vec4( position, 1.0 ) ).xyz; vCt = cameraPosition - ( modelMatrix * vec4( ct, 1.0 ) ).xyz;');
+          h.fragmentShader = 'varying float vTp;\nvarying vec3 vEy;\nvarying vec3 vCt;\n' + h.fragmentShader.replace('#include <map_fragment>', 'if ( vTp > 0.5 && normalize( vCt ).y < 0.3 ) discard;\nif ( vTp < 0.5 ) { vec3 nC = normalize( cross( dFdx( vEy ), dFdy( vEy ) ) ); vec2 eC = normalize( vCt.xz ); if ( abs( dot( nC.xz, eC ) ) < 0.45 ) discard; }\n#include <map_fragment>'); };
+        const G = new T.Group();
+        for (const b of [side, top]) { if (!b.I.length) continue; const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(b.P, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(b.U, 2)); g.setAttribute('color', new T.Float32BufferAttribute(b.C, 3)); { const ct = new Float32Array(b.P.length); for (let i = 0; i < b.P.length; i += 12) for (let k = 0; k < 3; k++) { const c = (b.P[i + k] + b.P[i + 3 + k] + b.P[i + 6 + k] + b.P[i + 9 + k]) / 4; for (let j = 0; j < 4; j++) ct[i + j * 3 + k] = c; } g.setAttribute('ct', new T.Float32BufferAttribute(ct, 3)); } g.setAttribute('tp', new T.Float32BufferAttribute(new Float32Array(b.P.length / 3).fill(b === top ? 1 : 0), 1)); g.setIndex(b.I);
           const m = new T.Mesh(g, cardM); m.castShadow = b === top || !top.I.length; G.add(m); }      // the shadow comes from the crown seen from above (upright pictures would throw a cross)
         cur = null; on.cards(G); });
       if (pk.bin && man.parts && man.put) { const f = new Float32Array(pk.bin), G = new T.Group(), M4 = new T.Matrix4(); let o = 0;
@@ -497,24 +544,34 @@
     const bgCv = bg.image, skyCv = sky.image;
     const stars = (() => { const n = 500, p = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const a = rand() * 6.283, e = 0.12 + rand() * 1.4, R = 900; p[i * 3] = R * Math.cos(e) * Math.cos(a); p[i * 3 + 1] = R * Math.sin(e); p[i * 3 + 2] = R * Math.cos(e) * Math.sin(a); }
       const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(p, 3)); const m = new T.Points(g, new T.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, fog: false })); m.visible = false; m.frustumCulled = false; scene.add(m); return m; })();
+    let glows = null;      // 2.31.0: light of the up/down wall lights on the wall and of the canopy spotlights on the paving, at night
+    const setGlows = L => { const mk = d => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), I = x.createImageData(128, 128); for (let j = 0; j < 128; j++) for (let i = 0; i < 128; i++) { let v; if (d) { const h = (j + 0.5) / 128, w = Math.abs(i - 63.5) / 64; const sp = 0.16 + 0.8 * Math.sqrt(h); v = Math.exp(-Math.pow(w / sp, 2) * 1.7) * Math.pow(1 - h, 1.15) * Math.min(1, h * 9 + 0.35) * Math.max(0, 1 - Math.pow(w, 6)); } else { const q = Math.hypot(i - 63.5, j - 63.5) / 64; v = Math.pow(Math.max(0, 1 - q * q), 2.2); }
+        const o = (j * 128 + i) * 4; I.data[o] = 255; I.data[o + 1] = 222; I.data[o + 2] = 178; I.data[o + 3] = Math.round(255 * Math.min(1, v)); } x.putImageData(I, 0, 0); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t; };
+      const A = [], B = [];
+      L.forEach(e => { const k = +/^Light F(\d+)/.exec(e.n)[1]; let cx = 0, cy = 0; e.p.forEach(p => { cx += p[0]; cy += p[1]; }); cx /= e.p.length; cy /= e.p.length;
+        if (k === 10 && e.fn) { const n = e.fn, px = cx - n[0] * 0.03, py = cy - n[1] * 0.03, W = 0.95, H = 2.5, q = (s, v) => [px - n[1] * s, v, -(py + n[0] * s)]; A.push([q(-W, e.z[1]), q(W, e.z[1]), q(W, e.z[1] + H), q(-W, e.z[1] + H)], [q(-W, e.z[0]), q(W, e.z[0]), q(W, e.z[0] - 1.75), q(-W, e.z[0] - 1.75)]); }
+        else if (k === 12 || k === 3 || k === 15) { const R = k === 12 ? 2.1 : 1.7, z = k === 12 ? 0.335 : 0.765, q = (a, b) => [cx + a * R, z, -(cy + b * R)]; B.push([q(-1, -1), q(1, -1), q(1, 1), q(-1, 1)]); } });
+      glows = new T.Group(); glows.visible = false;
+      [[A, true, 0.9], [B, false, 0.55]].forEach(([Q, d, k]) => { if (!Q.length) return; const g = new T.BufferGeometry(), P = [], U = [], X = []; Q.forEach((q, i) => { q.forEach(v => P.push(...v)); U.push(0, 1, 1, 1, 1, 0, 0, 0); X.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3); }); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(U, 2)); g.setIndex(X);
+        const m = new T.Mesh(g, new T.MeshBasicMaterial({ map: mk(d), transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); m.userData.k = k; m.raycast = () => {}; m.renderOrder = 3; glows.add(m); }); return glows; };
     const lamps = []; let lampsOn = null;
     function setLamps(list) { for (const [x, y, z, I, dist, col] of list) { const L = new T.PointLight(col || 0xfff0dc, 0, dist || 16, 2); L.position.set(x, y, z); L.userData.I = I; scene.add(L); lamps.push(L); } }
     const hallLamps = [];
     function setHall(list) { for (const [x, y, z, I] of list) { const L = new T.PointLight(0xfff4e6, 0, 30, 1.6); L.position.set(x, y, z); L.userData.I = I; scene.add(L); hallLamps.push(L); } }
-    let cur = null;
+    let cur = null, envDay = null;
     function light(o) {   // o: { mode, date, hour, lat, lon, c, wdir(az, el), inside, ghost }
       const key = [o.mode, o.date, o.hour, o.inside, o.ghost].join('|'); if (key === cur) return null; cur = key;
       const real = o.mode !== 'prog', hemi = scene.children.find(x => x.isHemisphereLight);
       ground.visible = real && !o.hideGround; ground.material.transparent = !!o.ghost; ground.material.opacity = o.ghost ? 0.45 : 1; ground.material.depthWrite = !o.ghost;
       if (!real) { scene.background = null; scene.environment = null; sun.castShadow = false; sun.intensity = 1.1; sun.color.set(0xffffff); sun.position.set(-60, 90, 40); sun.target.position.set(0, 0, 0);
-        hemi.intensity = 1.15; hemi.color.set(0xffffff); hemi.groundColor.set(0x8a8f98); stars.visible = false; lamps.forEach(L => L.intensity = 0); hallLamps.forEach(L => L.intensity = 0);
+        hemi.intensity = 1.15; hemi.color.set(0xffffff); hemi.groundColor.set(0x8a8f98); stars.visible = false; lamps.forEach(L => L.intensity = 0); hallLamps.forEach(L => L.intensity = 0); if (glows) glows.visible = false;
         MAT.glass.emissiveIntensity = 0; MAT.glassOp.emissiveIntensity = 0; return { el: 90, night: 0 }; }
       const sp = sunAt(o.date, o.hour, o.lat, o.lon), el = sp.el, kDay = ss(-2, 12, el), nf = ss(4, -6, el);
       // sky
-      const top = mixH(mixH(0x33507e, 0x5b8fd6, kDay), 0x060a16, nf), hor = mixH(mixH(0xf0a35c, 0xdfe9f3, kDay), 0x18203a, nf), gnd = mixH(mixH(0x9a7f5c, 0xcdbf9f, kDay), 0x10131c, nf);
+      const top = mixH(mixH(0x33507e, envDay ? 0x3f78c4 : 0x5b8fd6, kDay), 0x060a16, nf), hor = mixH(mixH(0xf0a35c, 0xdfe9f3, kDay), 0x18203a, nf), gnd = mixH(mixH(0x9a7f5c, 0xcdbf9f, kDay), 0x10131c, nf);
       let x = bgCv.getContext('2d'), g = x.createLinearGradient(0, 0, 0, bgCv.height); g.addColorStop(0, '#' + top.getHexString()); g.addColorStop(1, '#' + hor.getHexString()); x.fillStyle = g; x.fillRect(0, 0, bgCv.width, bgCv.height); bg.needsUpdate = true;
       x = skyCv.getContext('2d'); g = x.createLinearGradient(0, 0, 0, skyCv.height); g.addColorStop(0, '#' + top.getHexString()); g.addColorStop(0.47, '#' + hor.getHexString()); g.addColorStop(0.52, '#' + gnd.getHexString()); g.addColorStop(1, '#' + gnd.getHexString()); x.fillStyle = g; x.fillRect(0, 0, skyCv.width, skyCv.height); sky.needsUpdate = true;
-      scene.background = bg; scene.environment = sky;
+      scene.background = bg; scene.environment = envDay && el > 7 && !o.inside ? envDay : sky;      // 2.31.0: by day the glass mirrors the garden and the sky
       // sun (or a soft moon at night)
       const dir = el > -3 ? o.wdir(sp.az, Math.max(el, 3)) : o.wdir(140, 55);
       sun.position.copy(o.c).addScaledVector(dir, 170); sun.target.position.copy(o.c);
@@ -526,13 +583,14 @@
       hemi.intensity = 0.16 + 0.74 * ss(-6, 10, el) + (o.inside ? 0.35 : 0); hemi.color.copy(mixH(0x5a6c96, 0xffffff, ss(-6, 8, el))); hemi.groundColor.copy(mixH(0x1a1d26, 0x8a8f98, ss(-6, 8, el)));
       // night: lit interiors behind the glass, glowing crescent, facade lighting, stars
       MAT.glass.emissive.set(0xfff1e0); MAT.glass.emissiveIntensity = 0.9 * nf; MAT.glassOp.emissive.set(0xfff1e0); MAT.glassOp.emissiveIntensity = 0.45 * nf; MAT.gold.emissive.set(0x9a6a14); MAT.gold.emissiveIntensity = 0.4 + 2.2 * nf;
-      MAT.led.emissiveIntensity = 1.6 * nf; if (cardM) cardM.color.copy(mixH(0x232832, 0xffffff, ss(-6, 14, el)));      // 2.30.3: lamp heads glow at night; the tree pictures darken with the sky
-      stars.visible = nf > 0.3; stars.material.opacity = nf;
-      lamps.forEach(L => L.intensity = L.userData.I * nf); hallLamps.forEach(L => L.intensity = L.userData.I * Math.max(nf, o.inside ? 0.55 : 0));
+      MAT.led.emissiveIntensity = 1.6 * nf; MAT.lens.emissiveIntensity = o.inside ? 1.5 : 0.15 + 1.7 * nf; if (glows) { glows.visible = nf > 0.02; glows.children.forEach(c => { c.material.opacity = nf * c.userData.k; }); } if (cardM) cardM.color.copy(mixH(0x3c4450, 0xffffff, ss(-6, 14, el)));      // 2.30.3: lamp heads glow at night; the tree pictures darken with the sky
+      if (MAT.verge) MAT.verge.color.copy(mixH(0xEBD0A4, 0x7A6C55, nf)); stars.visible = nf > 0.3; stars.material.opacity = nf;
+      lamps.forEach(L => L.intensity = L.userData.I * nf); hallLamps.forEach(L => L.intensity = L.userData.I * Math.max(o.inside ? 0.55 * nf : nf, o.inside ? 0.28 : 0));
+      { const cl = o.inside ? 1 : 0; if (cl) MAT.glass.emissiveIntensity = MAT.glassOp.emissiveIntensity = 0; MAT.glass.opacity = 0.9 - 0.62 * cl; MAT.glass.metalness = 0.8 - 0.6 * cl; MAT.glass.envMapIntensity = 1.7 - 1.3 * cl; MAT.glass.color.copy(mixH(0x51697A, mixH(0xA9C2CC, 0x2A3340, nf), cl)); }      // 2.31.0: from inside the garden is seen through the glass, by day and at night
       return { el, az: sp.az, night: nf };
     }
     function dispose() { [tTrav, tWhite, tMash, tPavV, tPavP, sky, bg].forEach(t => t.dispose()); Object.values(MAT).forEach(m => m.dispose()); unit.dispose(); ground.geometry.dispose(); stars.geometry.dispose(); }
-    return { mat: e => mat(e), detail: e => detail(e), detMat, trees, light, dispose, pane, props, setLamps, setHall, MAT, frameOf, sunAt, ground, setScenery, setAim };
+    return { mat: e => mat(e), detail: e => detail(e), detMat, trees, light, dispose, pane, props, setLamps, setHall, MAT, frameOf, sunAt, ground, setScenery, setAim, setGlows, camGeo, camAxis };
   }
 
   async function mount(box, model, acts, o) {
@@ -590,7 +648,7 @@
           g.setAttribute('uv', new T.BufferAttribute(UV0, 2)); g.setAttribute('uv1', new T.BufferAttribute(U, 2)); tx.channel = 1;
           const b = R.MAT[m.k] || (m.k === 'ceilx' ? R.MAT.plaster : null); mt = new T.MeshBasicMaterial({ color: b ? b.color : 0xffffff, map: b && b.map || null, lightMap: tx, lightMapIntensity: Math.PI * (pack.man.gain || 1.3), side: T.DoubleSide });
           // 2.30.6: a floor under the stored light. The package holds daylight only, so rooms closed in (shoe rack room, female entrance, ablution corridor) and deep soffits came out black
-          mt.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.split('lightMapTexel.rgb * lightMapIntensity').join('max( lightMapTexel.rgb, vec3( ' + (pack.man.floor || 0.085).toFixed(3) + ' ) ) * lightMapIntensity'); };
+          mt.onBeforeCompile = sh => { sh.fragmentShader = 'vec3 shLift( vec3 c ) { float l = dot( c, vec3( 0.3, 0.59, 0.11 ) ); return mix( vec3( l * 1.02, l, l * 0.96 ), c, 0.4 + 0.6 * smoothstep( 0.1, 0.45, l ) ) * ( 1.0 + 1.15 * exp( - l / 0.17 ) ); }\n' + sh.fragmentShader.split('lightMapTexel.rgb * lightMapIntensity').join('shLift( max( lightMapTexel.rgb, vec3( ' + (pack.man.floor || 0.085).toFixed(3) + ' ) ) ) * lightMapIntensity').replace('#include <opaque_fragment>', 'vec3 hv = max( outgoingLight - vec3( 0.62 ), vec3( 0.0 ) ); outgoingLight = min( outgoingLight, vec3( 0.62 ) ) + 0.36 * ( vec3( 1.0 ) - exp( - hv / 0.36 ) );\n#include <opaque_fragment>'); };      // 2.31.0: bright stone keeps its veins (was clipped to plain white)
           // 2.29.4: the baked light holds one sun position (15:00). For every other hour the same surface is lit live (sun or moon with shadows, lamps), with the baked sky occlusion on it when the package has one
           g.computeVertexNormals(); ml = b ? b.clone() : new T.MeshStandardMaterial({ color: 0xcccccc, roughness: 0.85 }); ml.side = T.DoubleSide;
           if (m.ao && pack.urls[m.ao]) { const ax = TL.load(pack.urls[m.ao], () => draw()); ax.channel = 1; ax.generateMipmaps = false; ax.minFilter = T.LinearFilter; ml.aoMap = ax; ml.aoMapIntensity = 1; }
@@ -599,7 +657,8 @@
       G.userData.hour = pack.man.hour || 15; G.visible = false; root.add(G); bakedG = G; }
     const wp = a => root.localToWorld(new T.Vector3(a[0], a[2], -a[1]));                                // model [x, y, z] → world point
     const wd = a => wp(a).sub(root.localToWorld(new T.Vector3(0, 0, 0))).normalize();                   // model direction → world
-    const wdir = (az, el) => { const r = Math.PI / 180, n = (model.north || 0) * r; return wd([Math.sin(az * r - n) * Math.cos(el * r), Math.cos(az * r - n) * Math.cos(el * r), Math.sin(el * r)]); };
+    // 2.31.0: model.yb = compass bearing of the model's +y axis (qibla), read from the north arrow of the site layout. Before, the qibla was taken as north and the sun came from the wrong side
+    const wdir = (az, el) => { const r = Math.PI / 180, n = (model.yb ?? model.north ?? 0) * r; return wd([Math.sin(az * r - n) * Math.cos(el * r), Math.cos(az * r - n) * Math.cos(el * r), Math.sin(el * r)]); };
 
     const M = {
       done: new T.MeshLambertMaterial({ color: COL.done }), prog: new T.MeshLambertMaterial({ color: COL.prog }),
@@ -617,6 +676,7 @@
     const meshes = [];
     const R = realKit(T, renderer, scene, sun);
     { let g = null; for (const e of model.el) if (e.g === 'GRD' && e.z) g = g === null ? e.z[1] : Math.min(g, e.z[1]); if (g !== null) R.ground.position.y = g - 0.03; }      // 2.30.5: the plain round the plot lies just under the plot's own ground level (was a fixed level: the plot stood on a step after the site levels were raised)
+    root.add(R.setGlows(model.el.filter(e => isLt(e) && e.p && /^Light F(3|10|12|15) /.test(e.n))));
     { let sx = 0, sy = 0, n = 0; for (const e of model.el) if (e.g === 'ELE' && /^Light pole/i.test(e.n || '') && e.p) { sx += e.p[0][0]; sy += e.p[0][1]; n++; } if (n) R.setAim(sx / n, sy / n); }      // 2.30.3: lamp heads point into the site
     // element dates for the build sequence (day numbers): planned from the baseline, actual from P6 / site entries
     const dn = v => v ? Math.floor(Date.parse(String(v).slice(0, 10) + 'T00:00:00Z') / 864e5) : null, tdn = dn(td);
@@ -635,6 +695,7 @@
         g = new T.ExtrudeGeometry(new T.Shape(e.vp.map(p => new T.Vector2(p[0], p[1]))), { depth: Math.max(0.02, e.vx[1] - e.vx[0]), bevelEnabled: false, curveSegments: 24 });
         g.applyMatrix4(new T.Matrix4().set(0, 0, 1, e.vx[0], 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 0, 1));
       }
+      else if (isCam(e)) g = R.camGeo(e);
       else if ((g = R.pane(e))) { /* thin glass pane */ }
       else {
         const shp = (e.pp || [e.p]).map(pp => new T.Shape(pp.map(p => new T.Vector2(p[0], p[1]))));
@@ -677,17 +738,19 @@
       if (B.res && !phone) L.push([B.res.x0 - 3, B.res.cy, 3.6, 30, 16], [B.res.cx, B.res.y1 + 3, 3.6, 30, 16]);
       if (B.park && !phone) L.push([B.park.cx, B.park.cy, 9, 120, 36]);
       R.setLamps(L.map(q => { const w = wp(q); return [w.x, w.y, w.z, q[3], q[4]]; }));
-      for (const e of model.el) if (e.g === 'FLR' && /carpet/i.test(e.n || '') && /female/i.test(e.room || '') && e.p) { let sx = 0, sy = 0; for (const q of e.p) { sx += q[0]; sy += q[1]; } const w = wp([sx / e.p.length, sy / e.p.length, 4.6]); R.setHall([[w.x, w.y, w.z, 38]]); }
-      if (B.hall) { const h = B.hall; R.setHall([[h.cx, h.cy, 6.5], [h.x0 + (h.x1 - h.x0) * 0.22, h.cy, 6.5], [h.x0 + (h.x1 - h.x0) * 0.78, h.cy, 6.5]].map(q => { const w = wp(q); return [w.x, w.y, w.z, 55]; })); }
+      for (const e of model.el) if (e.g === 'FLR' && /carpet/i.test(e.n || '') && /female/i.test(e.room || '') && e.p) { let sx = 0, sy = 0; for (const q of e.p) { sx += q[0]; sy += q[1]; } const w = wp([sx / e.p.length, sy / e.p.length, 2.9]); R.setHall([[w.x, w.y, w.z, 38]]); }
+      if (B.hall) { const h = B.hall; R.setHall([[h.cx, h.cy, 4.2], [h.x0 + (h.x1 - h.x0) * 0.22, h.cy, 3.4], [h.x0 + (h.x1 - h.x0) * 0.78, h.cy, 3.4]].map(q => { const w = wp(q); return [w.x, w.y, w.z, 55]; })); }
     }
 
     // trees, people and cars (realistic views)
-    const trees = R.trees(model.el.filter(e => e.g === 'LSC' && e.p), phone); if (trees) { root.add(trees); trees.visible = false; }
+    const posts = model.el.filter(e => e.p && e.p.length > 2 && (e.a === 'EXT' && e.g === 'ELE' && /^(Light pole|Bollard)/i.test(e.n || '') || /sign on post/i.test(e.n || ''))).map(e => [e.p.reduce((a, q) => a + q[0], 0) / e.p.length, e.p.reduce((a, q) => a + q[1], 0) / e.p.length]);
+    const trees = R.trees(model.el.filter(e => e.g === 'LSC' && e.p), phone, posts); if (trees) { root.add(trees); trees.visible = false; }
     const props = R.props(model.el, phone); root.add(props); props.visible = false;
     // 2.30.3: scenery pack from private storage (tree and shrub pictures, grass picture, Quran stands). The view works without it.
-    let scCards = null, scStands = null;
+    let scCards = null, scStands = null, scCtx = null;
     function setScenery(pk) { if (!pk || !pk.man || scCards || scStands) return;
-      R.setScenery(pk, { cards: m => { scCards = m; m.visible = false; root.add(m); paint(); }, stands: g => { scStands = g; g.visible = false; root.add(g); paint(); },
+      R.setScenery(pk, { cards: m => { scCards = m; m.visible = false; root.add(m); paint(); }, stands: g => { scStands = g; g.visible = false; root.add(g); paint(); }, redraw: full => full ? paint() : draw(), ctx: g => { scCtx = g; g.visible = false; root.add(g); if (R.ground.position.y < 0.17) R.ground.position.y = 0.17; paint(); },
+        skin: (k, tx) => { if (bakedG) bakedG.children.forEach(ms => { if (ms.userData.baked === k) [ms.userData.mb, ms.userData.ml].forEach(m => { if (m && m.map !== tx) { m.map = tx; m.color.set(0xffffff); m.needsUpdate = true; } }); }); },
         grass: tx => { if (bakedG) bakedG.children.forEach(ms => { if (ms.userData.baked === 'grass') [ms.material, ms.userData.mb, ms.userData.ml].forEach(m => { if (m && m.map !== tx) { m.map = tx; m.color.set(0xffffff); m.needsUpdate = true; } }); }); draw(); } }); }
 
     const state = { date: td, area: '', group: '', showNs: true, sel: null, layer: 'all', mode: 'prog', real: false,
@@ -702,12 +765,24 @@
     const baseShow = (e, md) => {   // which elements the realistic / build / inside views draw
       const inA = !state.area || e.a === state.area, inG = !state.group || e.g === state.group, ly = LAYER(e.g), own = state.layer === 'all' || state.layer === ly;
       let show = inA && inG && (own || (CONTEXT[state.layer] && CONTEXT[state.layer].has(e.g)));
-      if (state.inside) return show && ly !== 'mep';
+      if (state.inside) return show && (ly !== 'mep' || isFx(e));
       if (md === 'build' || state.explode > 0 || state.cut) return show && (md === 'build' || state.explode > 0 || state.layer === 'mep' || ly !== 'mep');
-      if (show && !state.group && state.layer !== 'mep' && (ly === 'mep' && !/outdoor|package units|exhaust fan|roof water tank|ductwork on roof|air terminal|horn speaker|wall light \(external|\(cover\)|water meter box/i.test(e.n || '') || !state.camIn && (e.g === 'CLG' || e.g === 'WFN'))) show = false;   // hidden inside, unless the camera itself is inside a building (2.29.8) (2.28.1: roof equipment stays visible) (2.30.4: manhole, gully and pit covers stay visible: the paving is open under them)
+      if (show && !state.group && state.layer !== 'mep' && (ly === 'mep' && !/outdoor|package units|exhaust fan|roof water tank|ductwork on roof|air terminal|horn speaker|detection bullet|^light f(3|10|12|15|16|18) |\(cover\)|water meter box/i.test(e.n || '') && !(state.camIn && isFx(e)) || !state.camIn && (e.g === 'CLG' || e.g === 'WFN'))) show = false;   // hidden inside, unless the camera itself is inside a building (2.29.8) (2.28.1: roof equipment stays visible) (2.30.4: manhole, gully and pit covers stay visible: the paving is open under them)
       if (show && !state.group && state.layer !== 'str' && (e.z[1] < -0.25 || e.g === 'FDN' || e.g === 'PIL')) show = false;   // below ground
       return show;
     };
+    // 2.31.0: the area a camera covers, as drawn on the stamped sheet CCTV100: shown when the camera is tapped (or for all cameras)
+    let covG = null; const CAMS = model.el.filter(isCam), covCol = e => /bullet/i.test(e.n) ? 0x1F4BFF : /identification/i.test(e.n) ? 0x1AA7DE : 0x2FA84A;
+    const showCov = L => { if (covG) { root.remove(covG); covG.traverse(q => { if (q.geometry) q.geometry.dispose(); if (q.material) q.material.dispose(); }); covG = null; } if (!L || !L.length) return;
+      covG = new T.Group(); L.forEach(e => { const a = R.camAxis(e), z = /outdoor/i.test(e.n) ? 0.5 : 0.82, y0 = (e.z[0] + e.z[1]) / 2, c = covCol(e), o = { transparent: true, depthWrite: false, depthTest: false, side: T.DoubleSide };
+        const f = new T.ShapeGeometry(new T.Shape(e.cov.map(p => new T.Vector2(p[0], p[1])))); f.rotateX(-Math.PI / 2); f.translate(0, z, 0); const m = new T.Mesh(f, new T.MeshBasicMaterial({ color: c, opacity: 0.3, ...o })); m.renderOrder = 20;
+        const R1 = e.cov.map(p => new T.Vector3(p[0], z, -p[1])), ln = new T.LineLoop(new T.BufferGeometry().setFromPoints(R1), new T.LineBasicMaterial({ color: c, transparent: true, opacity: 0.95, depthTest: false })); ln.renderOrder = 21;
+        const S1 = []; const ap = new T.Vector3(a.cx, y0, -a.cy); if (L.length === 1) R1.forEach(v => { S1.push(ap, v); }); covG.add(m, ln); if (S1.length) { const rs = new T.LineSegments(new T.BufferGeometry().setFromPoints(S1), new T.LineBasicMaterial({ color: c, transparent: true, opacity: 0.45, depthTest: false })); rs.renderOrder = 21; covG.add(rs); }
+        const dot = new T.Mesh(new T.SphereGeometry(L.length === 1 ? 0.16 : 0.28, 14, 10), new T.MeshBasicMaterial({ color: c, transparent: true, depthTest: false })); dot.position.copy(ap); dot.renderOrder = 22; covG.add(dot); });
+      root.add(covG); };
+    const camNear = (ev, hit) => {      // a camera is a few centimetres wide: a tap close to one that is in sight takes it
+      const b = renderer.domElement.getBoundingClientRect(), px = ev.clientX - b.left, py = ev.clientY - b.top; let best = null, bd = phone ? 26 : 16; const v = new T.Vector3();
+      for (const m of meshes) { const e = m.userData.e; if (!isCam(e) || !m.visible) continue; const a = R.camAxis(e); v.set(a.cx, (e.z[0] + e.z[1]) / 2, -a.cy); root.localToWorld(v); const far = v.distanceTo(camera.position); v.project(camera); if (v.z > 1) continue; const d = Math.hypot((v.x + 1) / 2 * b.width - px, (1 - v.y) / 2 * b.height - py); if (d < bd && (!hit || far < hit.distance + 0.9)) { bd = d; best = m; } } return best; };
     const place = (m, f, off) => { const e = m.userData.e; m.scale.y = f; m.position.y = e.z[0] * (1 - f) + off; };
     const EXH = [-9, 0, 13, 26, 39];   // exploded view: foundations down; architecture, MEP and roofs lifted
     const lift = m => state.explode > 0 && mode() !== 'prog' ? EXH[m.userData.tier + 1] * state.explode : 0;
@@ -773,6 +848,7 @@
       if (trees) trees.visible = md === 'real' && ext && (!state.group || state.group === 'LSC');
       props.visible = md === 'real' && ext && !state.group && state.layer === 'all';
       if (scCards) scCards.visible = !!(trees && trees.visible);
+      if (scCtx) scCtx.visible = md === 'real' && !state.area && !state.group && state.layer === 'all' && state.explode === 0;
       if (scStands) scStands.visible = md === 'real' && (state.inside || !!state.camIn) && (!state.area || state.area === 'MSQ') && !state.group && state.layer === 'all' && state.explode === 0;
       for (const m of meshes) {
         const e = m.userData.e, s = elAt(e, A, state.date, td);
@@ -838,7 +914,7 @@
     Object.assign(VIEWS, o.views || {});
     function setInside(on) {
       if (!!state.inside === !!on) return; state.inside = !!on; stopAnim();
-      if (on) { const h = B.hall, eye = 0.77 + 1.62, p = wp([h.x1 - (h.x1 - h.x0) * 0.18, h.cy, eye]), tg = wp([h.x1 - (h.x1 - h.x0) * 0.18 - 0.1, h.cy + 0.02, eye]);
+      if (on) { const h = B.hall, eye = 0.77 + 1.62, a0 = [h.x0 + 1.6, h.y1 - 2.4], b0 = [h.x1 - 5.5, h.y0 + 3], L0 = Math.hypot(b0[0] - a0[0], b0[1] - a0[1]), p = wp([a0[0], a0[1], eye]), tg = wp([a0[0] + (b0[0] - a0[0]) / L0 * 0.1, a0[1] + (b0[1] - a0[1]) / L0 * 0.1, eye + 0.012]);
         camera.fov = 68; camera.near = 0.08; camera.updateProjectionMatrix(); controls.minDistance = 0.05; controls.maxDistance = 0.2; controls.maxPolarAngle = Math.PI * 0.92; controls.minPolarAngle = Math.PI * 0.12;
         controls.rotateSpeed = -0.45; controls.enableZoom = false; controls.enablePan = false; camera.position.copy(p); controls.target.copy(tg); controls.update(); }
       else { camera.fov = 40; camera.near = 0.5; camera.updateProjectionMatrix(); controls.minDistance = 5; controls.maxDistance = 600; controls.maxPolarAngle = Math.PI * 0.495; controls.minPolarAngle = 0;
@@ -884,11 +960,11 @@
       ray.setFromCamera(v2, camera);
       const cut = h => !state.cut || !h.object.material.clippingPlanes || plane.distanceToPoint(h.point) >= 0;
       if (state.inside) {   // tap the floor to walk there
-        const h = ray.intersectObjects(meshes.filter(m => m.visible), false).filter(cut)[0]; if (!h) return; const g = h.object.userData.e.g;
+        const h = ray.intersectObjects(meshes.filter(m => m.visible), false).filter(cut)[0], cm = camNear(ev, h); if (cm) { state.sel = cm; showCov([cm.userData.e]); paint(); o.onPick && o.onPick(cm.userData.e, cm.userData.s); return; } if (!h) return; const g = h.object.userData.e.g;
         if (g === 'FLR' || g === 'GS' || g === 'PAV') stepTo(h.point.x, h.point.z);
         return;
       }
-      if (md !== 'prog') { const h = ray.intersectObjects(meshes.filter(m => m.visible && m.material !== R.MAT.behind), false).filter(cut)[0]; state.sel = h ? h.object : null; paint(); o.onPick && o.onPick(state.sel ? state.sel.userData.e : null, state.sel ? state.sel.userData.s : null); return; }
+      if (md !== 'prog') { const h = ray.intersectObjects(meshes.filter(m => m.visible && m.material !== R.MAT.behind), false).filter(cut)[0]; state.sel = camNear(ev, h) || (h ? h.object : null); showCov(state.sel && isCam(state.sel.userData.e) ? [state.sel.userData.e] : null); paint(); o.onPick && o.onPick(state.sel ? state.sel.userData.e : null, state.sel ? state.sel.userData.s : null); return; }
       const hit = ray.intersectObjects(meshes.filter(m => m.visible && m.material !== M.off), false).filter(cut)
         .find(h => h.object.material !== M.ns || state.showNs);
       const prefer = hit ? ray.intersectObjects(meshes.filter(m => m.visible && m.material !== M.off && m.material !== M.ns), false).filter(cut)[0] || hit : null;
@@ -957,6 +1033,10 @@
       pos() { const q = root.worldToLocal(camera.position.clone()); return [+q.x.toFixed(2), +(-q.z).toFixed(2), +q.y.toFixed(2)]; },
       frame() { render(); },
       buildTo(d) { state.bdate = d; if (!(state.basis === 'split')) applyBuild(state.basis); render(); },
+      // 2.31.0: camera coverage: one camera from above, all cameras, or the view of the camera itself
+      cover(e) { if (state.inside) { setInside(false); paint(); } showCov([e]); const b = new T.Box2(); [...e.cov, [R.camAxis(e).cx, R.camAxis(e).cy]].forEach(p => b.expandByPoint(new T.Vector2(p[0], p[1]))); const q = b.getCenter(new T.Vector2()), w = b.getSize(new T.Vector2()).length(), h = Math.max(13, w * (phone ? 1.9 : 1.35)); fly(wp([q.x - h * 0.3, q.y + h * 0.12, h]), wp([q.x, q.y, 1]), 1200, null, 45); },
+      coverAll() { if (state.inside) { setInside(false); paint(); } showCov(CAMS); fly(wp([-26, -14, phone ? 150 : 105]), wp([0, -14, 0]), 1400, null, 45); }, coverOff() { showCov(null); draw(); }, cams: CAMS,
+      fromCam(e) { showCov(null); state.sel = null; const a = R.camAxis(e), y = (e.z[0] + e.z[1]) / 2, k = 0.35, x0 = a.cx + a.d.x * k, y0 = a.cy - a.d.z * k; if (state.inside) setInside(false); paint(); fly(wp([x0, y0, y - 0.1]), wp([x0 + a.d.x * 7, y0 - a.d.z * 7, y - 0.1 + a.d.y * 7]), 1400, () => paint(), 78); },
       exportFile,
       reset() { if (state.inside) { setInside(false); paint(); } stopAnim(); camera.position.copy(home.p); controls.target.copy(home.t); controls.update(); draw(); },
       top() { if (state.inside) { setInside(false); paint(); } stopAnim(); camera.position.set(c.x, c.y + sz * 1.5, c.z + 0.01); controls.target.copy(c); controls.update(); draw(); },
