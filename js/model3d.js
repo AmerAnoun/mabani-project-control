@@ -98,7 +98,7 @@
       if (/^Waste bin/i.test(n)) return MAT.binS; if (/^No-smoking sign on post/i.test(n)) return MAT.steel; if (/^No-smoking sign/i.test(n)) return MAT.signW;
       if (g === 'CLD') return isTrav(e) ? MAT.trav : MAT.white;
       if (g === 'MIN') return /crescent/i.test(n) ? MAT.gold : MAT.white;
-      if (g === 'DW') return /decorative/i.test(n) ? MAT.screen : /wooden|external door/i.test(n) ? MAT.wood : /handrail/i.test(n) ? MAT.rail : /ladder|staircase/i.test(n) ? MAT.steel : e.op ? MAT.glassOp : MAT.glass;   // 2.29.3: e.op = glass that must not be seen through
+      if (g === 'DW') return /decorative/i.test(n) ? MAT.screen : /wooden|external door/i.test(n) ? MAT.wood : /handrail/i.test(n) ? MAT.rail : /ladder|staircase/i.test(n) ? MAT.steel : e.op ? MAT.glassOp : e.a === 'MSQ' && /^(Curtain wall|Glazed screen & doors W)/.test(n) ? MAT.glassC : MAT.glass;   // 2.29.3: e.op = glass that must not be seen through
       if (g === 'PAR') return e.z[1] > 11 ? MAT.trav : MAT.white;
       if (g === 'RF' || g === 'TR') return MAT.roof;
       if (g === 'BLK' || g === 'COL' || g === 'WFN' || g === 'CLG') return MAT.plaster;
@@ -228,6 +228,7 @@
     MAT.coping = S({ color: 0xCFC7B6, roughness: 0.8 }); MAT.rail = S({ color: 0xCFE3EA, metalness: 0.3, roughness: 0.08, transparent: true, opacity: 0.24 });   // clear glass handrails
     MAT.behind = new T.MeshLambertMaterial({ color: 0xB3412E, transparent: true, opacity: 0.3, depthWrite: false });
     MAT.pavV.userData.flat = 0x8f8b84; MAT.pavP.userData.flat = 0xc2beb6;
+    MAT.glassC = S({ color: 0x51697A, metalness: 0.8, roughness: 0.07, transparent: true, opacity: 0.9, envMapIntensity: 1.7 });      // 2.42.1 (Amer 25-Dec): prayer hall glass and main entrance: the hall is seen through it from outside
     MAT.glassOp = S({ color: 0x51697A, metalness: 0.8, roughness: 0.07, envMapIntensity: 1.7 });   // 2.29.3: opaque glass (ladies' prayer room), same tint and grid as the clear glass
     // 2.29.9 (Amer 21-Dec "yes": both prayer hall entrances as per the tender schedules): black frames and steel pull handles of the hall screen W 06, carved teak leaf of the door D 01
     MAT.ceram = S({ color: 0xF6F7F7, metalness: 0.05, roughness: 0.2 });   // 2.29.10: sanitary ware
@@ -253,7 +254,7 @@
       x.restore(); x.lineWidth = 3; x.strokeStyle = bump ? '#000000' : '#36200F'; x.strokeRect(bd * kx, bd * ky, (1.3 - 2 * bd) * kx, (3 - 2 * bd) * ky);
       if (!bump) for (let i = 0; i < 420; i++) { x.strokeStyle = `rgba(${rr() < .5 ? '255,214,160' : '24,10,0'},${0.03 + rr() * 0.06})`; x.lineWidth = 1; const gx = rr() * 448, gy = rr() * H; x.beginPath(); x.moveTo(gx, gy); x.lineTo(gx + (rr() - .5) * 3, gy + 30 + rr() * 90); x.stroke(); } });
     MAT.teak = S({ color: 0xffffff, map: (t => { t.wrapS = t.wrapT = T.ClampToEdgeWrapping; return t; })(tex(starC(false), 1, 1)), bumpMap: new T.CanvasTexture(starC(true)), bumpScale: 1.5, roughness: 0.5 });
-    Object.values(MAT).forEach(m => { if (m !== MAT.glass) m.side = T.DoubleSide; });   // so a section cut does not look hollow
+    Object.values(MAT).forEach(m => { if (m !== MAT.glass && m !== MAT.glassC) m.side = T.DoubleSide; });   // so a section cut does not look hollow
     // 2.31.0: the light fittings F1 to F20 of the stamped electrical sheets: a trim or body from the model, the lens drawn here
     MAT.lens = S({ color: 0xffffff, emissive: 0xFFE3BF, emissiveIntensity: 0.2, roughness: 0.3 }); MAT.trim = S({ color: 0xF4F3EF, roughness: 0.5 }); MAT.exitL = S({ color: 0x0E8A3E, emissive: 0x0E8A3E, emissiveIntensity: 0.6, roughness: 0.5 });
     // 2.36.0 (Amer 25-Dec: "also the tiles … texture, colour, size"): tile sizes and joints of the finishing schedule: ASP and PFT 600 x 600, PTW-1 600 x 1200 upright from the floor, PTW-2 600 x 600, EMT marble 800 x 1200, MTF travertine 600 x 600, CMT x 1200, TTF terrazzo 300 x 300.
@@ -652,7 +653,7 @@
       MAT.led.emissiveIntensity = 1.6 * nf; MAT.lens.emissiveIntensity = o.inside ? 1.5 : 0.15 + 1.7 * nf; if (glows) { glows.visible = nf > 0.02; glows.children.forEach(c => { c.material.opacity = nf * c.userData.k; }); } if (cardM) cardM.color.copy(mixH(0x3c4450, 0xffffff, ss(-6, 14, el)));      // 2.30.3: lamp heads glow at night; the tree pictures darken with the sky
       if (MAT.verge) MAT.verge.color.copy(mixH(0xEBD0A4, 0x7A6C55, nf)); stars.visible = nf > 0.3; stars.material.opacity = nf;
       lamps.forEach(L => L.intensity = L.userData.I * nf); hallLamps.forEach(L => L.intensity = L.userData.I * Math.max(o.inside ? 0.55 * nf : nf, o.inside ? 0.28 : 0));
-      { const cl = o.inside ? 1 : 0; if (cl) MAT.glass.emissiveIntensity = MAT.glassOp.emissiveIntensity = 0; MAT.glass.opacity = 0.9 - 0.62 * cl; MAT.glass.metalness = 0.8 - 0.6 * cl; MAT.glass.envMapIntensity = 1.7 - 1.3 * cl; MAT.glass.color.copy(mixH(0x51697A, mixH(0xA9C2CC, 0x2A3340, nf), cl)); }      // 2.31.0: from inside the garden is seen through the glass, by day and at night
+      { const cl = o.inside ? 1 : 0; if (cl) MAT.glass.emissiveIntensity = MAT.glassOp.emissiveIntensity = 0; MAT.glass.opacity = 0.9 - 0.62 * cl; MAT.glass.metalness = 0.8 - 0.6 * cl; MAT.glass.envMapIntensity = 1.7 - 1.3 * cl; MAT.glass.color.copy(mixH(0x51697A, mixH(0xA9C2CC, 0x2A3340, nf), cl)); const g = MAT.glassC; g.emissive.set(0xfff1e0); g.emissiveIntensity = cl ? 0 : 0.1 * nf; g.opacity = cl ? 0.28 : 0.4 - 0.18 * nf; g.metalness = cl ? 0.2 : 0.45; g.envMapIntensity = cl ? 0.4 : 1.5 - 0.7 * nf; if (cl) g.color.copy(MAT.glass.color); else g.color.set(0x6F8896); }      // 2.31.0: from inside the garden is seen through the glass, by day and at night
       return { el, az: sp.az, night: nf };
     }
     function dispose() { [tTrav, tWhite, tMash, tPavV, tPavP, sky, bg, roomEnv].forEach(t => t.dispose()); Object.values(MAT).forEach(m => m.dispose()); unit.dispose(); ground.geometry.dispose(); stars.geometry.dispose(); }
@@ -1014,11 +1015,13 @@
     const fAct0 = (d, n) => { if (d.as == null) return 0; const x = Math.min(n, tdn); if (x < d.as) return 0; if (d.af != null) return x >= d.af ? 1 : Math.max(0.03, (x - d.as) / Math.max(1, d.af - d.as));
       const now = Math.max(0.06, Math.min(0.95, d.pct / 100)); return tdn <= d.as ? now : Math.max(0.03, now * Math.min(1, (x - d.as) / (tdn - d.as))); };
     const mode = () => state.mode || (state.real ? 'real' : 'prog');
+    const HALL = /^(Male Prayer Hall|Minbar)$/, hallIn = e => HALL.test(e.room || '') && /^(WFN|CLG|FLR)$/.test(e.g) || HALL.test(e.room || '') && isLt(e);      // 2.42.1: seen from outside through the clear glass
     const baseShow = (e, md) => {   // which elements the realistic / build / inside views draw
       const inA = !state.area || e.a === state.area, inG = !state.group || e.g === state.group, ly = LAYER(e.g), own = state.layer === 'all' || state.layer === ly;
       let show = inA && inG && (own || (CONTEXT[state.layer] && CONTEXT[state.layer].has(e.g)));
       if (state.inside) return show && (ly !== 'mep' || isFx(e));
       if (md === 'build' || state.explode > 0 || state.cut) return show && (md === 'build' || state.explode > 0 || state.layer === 'mep' || ly !== 'mep');
+      if (show && md === 'real' && !state.group && state.layer === 'all' && hallIn(e)) return true;
       if (show && !state.group && state.layer !== 'mep' && (ly === 'mep' && !/outdoor|package units|exhaust fan|roof water tank|\(roof\)|ductwork on roof|air terminal|horn speaker|detection bullet|^light f(3|10|12|15|16|18) |\(cover\)|water meter box/i.test(e.n || '') && !(state.camIn && isFx(e)) || !state.camIn && (e.g === 'CLG' || e.g === 'WFN'))) show = false;   // hidden inside, unless the camera itself is inside a building (2.29.8) (2.28.1: roof equipment stays visible) (2.30.4: manhole, gully and pit covers stay visible: the paving is open under them)
       if (show && !state.group && state.layer !== 'str' && (e.z[1] < -0.25 || e.g === 'FDN' || e.g === 'PIL')) show = false;   // below ground
       return show;
@@ -1263,7 +1266,7 @@
       props.children.forEach(im => inst(im, rm));
       const out = new T.Scene(); let tris = 0;
       for (const b of buf.values()) { const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(b.p, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(b.n, 3)); tris += b.p.length / 9;
-        const s = b.mat, glass = s === R.MAT.glass || s === R.MAT.glassOp;
+        const s = b.mat, glass = s === R.MAT.glass || s === R.MAT.glassC || s === R.MAT.glassOp;
         out.add(new T.Mesh(g, new T.MeshStandardMaterial({ color: PAL.get(s) ?? s.userData.flat ?? (s.color ? s.color.getHex() : 0xcccccc), metalness: glass ? 0.85 : Math.min(0.6, s.metalness || 0), roughness: glass ? 0.12 : s.roughness ?? 0.85 }))); }
       out.updateMatrixWorld(true);
       if (kind === 'usdz') { const X = await libX('USDZExporter.js'); const u8 = await new X.USDZExporter().parse(out, snap ? { quickLookCompatible: true, ar: { anchoring: { type: 'image' }, planeAnchoring: { alignment: 'horizontal' }, image: { name: 'sheet.jpg', data: snap.img, widthCm: Math.round(snap.w * 1000) / 10 } } } : { quickLookCompatible: true }); return { blob: new Blob([u8], { type: 'model/vnd.usdz+zip' }), tris }; }
