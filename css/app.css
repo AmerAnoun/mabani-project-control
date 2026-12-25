@@ -684,3 +684,6 @@ details.hsed > summary { cursor: pointer; list-style: none; display: flex; justi
 .today .trow .s.info { color: var(--teal-dark, #4f8a94); font-weight: 600; }
 .today .small { padding: 4px 0 8px; }
 @media (min-width: 700px) { .today .trows { display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; } .today .trow:nth-child(2) { border-top: 0; } }
+
+.m3bq{display:flex;width:100%;align-items:center;gap:8px;text-align:start;background:var(--card,#fff);border:1px solid var(--line,#d9e0e3);border-radius:10px;padding:8px 10px;margin-top:6px;font:inherit;color:inherit;cursor:pointer}.m3bq>span{flex:1;min-width:0;font-size:13px;overflow-wrap:anywhere}.m3bq em{display:block;font-style:normal;font-size:12px;opacity:.7;margin-top:2px}.m3bq i{font-style:normal;opacity:.5}[dir=rtl] .m3bq i{transform:scaleX(-1)}
+.m3foc{display:flex;align-items:center;gap:10px;margin-top:10px;padding:8px 10px;border-radius:10px;background:rgba(143,181,188,.22);font-size:13px}.m3foc[hidden]{display:none}.m3foc>span{flex:1;min-width:0;overflow-wrap:anywhere}.m3foc em{display:block;font-style:normal;font-size:12px;opacity:.7}
