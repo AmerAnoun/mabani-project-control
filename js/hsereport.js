@@ -196,8 +196,8 @@
     if (manpower?.rows) {
       let L = layout(w); resize(R, w, L.mp[0], L.mp[1], manpower.rows.length); L = layout(w);
       manpower.rows.forEach((m, i) => { const r = L.mp[0] + i;
-        w.set('A' + r, m.label); w.set('B' + r, m.staff || 0); w.set('C' + r, m.labour || 0); w.set('E' + r, m.hours || 8); w.set('F' + r, m.days || 0); w.set('H' + r, m.remarks || null);
-        w.set('G' + r, Math.round((m.manDays || 0) * (m.hours || 8))); });
+        w.set('A' + r, m.label); w.set('B' + r, m.staff || 0); w.set('C' + r, m.labour || 0); w.set('E' + r, m.hours || window.PC_RULES.hours); w.set('F' + r, m.days || 0); w.set('H' + r, m.remarks || null);
+        w.set('G' + r, Math.round((m.manDays || 0) * (m.hours || window.PC_RULES.hours))); });
     } else if (manpower) {
       if (!/company/i.test(String(w.get('A11')?.value || '')) || !/total/i.test(String(w.get('A16')?.value || ''))) throw new Error('The manpower table in the Weekly Report sheet is not in the usual place (rows 12–15).');
       const put = (r, m) => { w.set('A' + r, m.label); w.set('C' + r, m.labour); w.set('F' + r, m.days); w.set('H' + r, m.remarks || null);
@@ -267,7 +267,7 @@
     const blob = await zip(R.files);
     const v = r => +(w.get(r)?.value) || 0, LS = layout(w).st;
     const stats = entries ? { manhours_week: v('B' + LS(0)), manhours_to_date: v('D' + LS(0)), safe_manhours_to_date: v('D' + LS(1)), lti_to_date: v('D' + LS(3)), near_miss_to_date: v('D' + LS(7)), observations_to_date: v('D' + LS(10)), toolbox_talks_to_date: v('D' + LS(12)) } : null;
-    return { blob, stats, model: entries ? model(R, cutoff, reportDate) : null, report_no: no, week, name: `P241-Weekly HSE Report ${String(week).padStart(2, '0')}.xlsx`, prev };
+    return { blob, stats, model: entries ? model(R, cutoff, reportDate) : null, report_no: no, week, name: `${window.PC_CODE}-Weekly HSE Report ${String(week).padStart(2, '0')}.xlsx`, prev };
   }
 
   // everything on the sheets, as plain data, for the PDF made by the app (same content as the workbook)

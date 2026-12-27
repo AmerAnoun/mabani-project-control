@@ -30,7 +30,7 @@
       if (!/^P\d+-AUT-\d+/.test(a)) { if (a) group = a; continue; }
       items.push({ ref: a, authority: group, item: txt(r[1]), drawings: stage(r, 2), stage: stage(r, 7), final: stage(r, 12), validity: txt(r[17]) || null, responsible: txt(r[18]) || null, gate: txt(r[19]) || null });
     }
-    if (!items.length) throw new Error('No authority items found (Ref. No. like P241-AUT-01).');
+    if (!items.length) throw new Error('No authority items found (Ref. No. like ' + window.PC_CODE + '-AUT-01).');
     return { title: txt(R[0] && R[0].find(v => v)) || 'Authority Matrix', items };
   }
 

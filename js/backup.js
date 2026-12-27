@@ -6,7 +6,7 @@
    The folder is chosen once (browser folder permission); the app reminds the administrator when a backup is 7 days old. */
 (function (root) {
   const TABLES = ['projects', 'profiles', 'project_access', 'project_members', 'project_terms', 'calendars', 'resources', 'activities', 'activity_links', 'activity_updates', 'periods',
-    'progress_entries', 'daily_manpower', 'daily_equipment', 'photos', 'report_photos', 'site_issues', 'submittal_uploads', 'submittal_items', 'procurement_items', 'lpos', 'delivery_notes',
+    'progress_entries', 'daily_manpower', 'daily_equipment', 'photos', 'report_photos', 'site_issues', 'concrete_pours', 'submittal_uploads', 'submittal_items', 'procurement_items', 'lpos', 'delivery_notes',
     'payments', 'variations', 'finance_updates', 'hse_reports', 'reports', 'report_snapshots', 'report_commercial', 'plan_curves', 'dashboard_setup', 'project_registers', 'doc_links',
     'activity_feed', 'audit_log'];
   const BUCKETS = ['site-photos', 'delivery-notes', 'lpos', 'logs', 'finance', 'reports'];

@@ -20,7 +20,7 @@
   const MEP = new Set(['HVC', 'PLB', 'ELE', 'FAL', 'FFG', 'LPS']);   // 2.20.0 MEP layer
   const LAYER = g => MEP.has(g) ? 'mep' : ARCH.has(g) ? 'arc' : 'str';
   const CONTEXT = { arc: new Set(['GS', 'RF', 'TR']), mep: new Set(['GS', 'RF', 'TR', 'BLK', 'COL', 'DW']) };   // shown faint as context
-  const AREAS = { MSQ: 'Mosque', RES: 'Residence', EXT: 'External works' };
+  const AREAS = window.PC_AREAS;
 
   // status of one activity at date d (d >= today: live status as on the Progress page)
   function actAt(a, d, td) {

@@ -18,15 +18,14 @@
   const n0 = v => Math.round(v).toLocaleString('en-US');
   const money = v => v === null || v === undefined || v === '' ? '' : (+v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const two = n => String(n).padStart(2, '0');
-  const HOURS = 8;
 
   // working-day share of an activity's baseline at a date (Friday off) – used for the Civil / MEP split
   const wdays = (a, b) => { let n = 0; for (let d = dn(a); d <= dn(b); d++) if (new Date(d * DAY).getUTCDay() !== 5) n++; return n; };
   const planFrac = (b, dd) => !b.bls ? 0 : dd < b.bls ? 0 : dd >= b.blf ? 1 : wdays(b.bls, dd) / Math.max(1, wdays(b.bls, b.blf));
   const isMEP = wbs => /\.CON\.(MSQ|RES)\.MEP\.|\.CON\.EXT\.(ELC|DRN)\./.test('.' + wbs + '.');
   const isCon = wbs => ('.' + wbs + '.').includes('.CON.');
-  const AREA = { MSQ: 'Mosque', RES: 'Residence', EXT: 'External Works' };
-  const areaOf = wbs => { const m = /\.CON\.(MSQ|RES|EXT)\./.exec('.' + wbs + '.'); return m ? AREA[m[1]] : ''; };
+  const AREA = window.PC_AREAS;
+  const areaOf = wbs => { const m = /\.CON\.([A-Z0-9]+)\./.exec('.' + wbs + '.'); return m ? AREA[m[1]] || '' : ''; };
 
   // ---------------------------------------------------------------- the model
   // inp: { DC, setup, prog, T (XER tables), calc, type, no, cutoff, from, reportDate, log, finance, daily: { days:[{day,total}], equipment:[{day,resource_code,qty}] }, res (resources), hse (this period's incidents) }
@@ -94,7 +93,7 @@
       planned: a.planned, actual: a.actual, pp: a.planned_period, ap: a.actual_period, spi: a.spi,
       con: { planned: conPlanAt(dd), actual: conAct, share: conW / (setup.totals.weight || 1), planAt: conPlanAt },
       civil, mep, cats, planAt: d => DC.plannedAt(setup, d, 1),
-      manpower: { planned: (setup.manpower_plan.find(x => x[0] === eomOf(dd)) || [])[1] ?? null, avg, days: days.length, manDays, hours: manDays * HOURS },
+      manpower: { planned: (setup.manpower_plan.find(x => x[0] === eomOf(dd)) || [])[1] ?? null, avg, days: days.length, manDays, hours: manDays * window.PC_RULES.hours },
       equipment: { planned: eqPlanned, actual: eqActual, rows: eqRows, planByName: eqPlanByName },
       registers: inp.registers || {}, log: inp.log, hist: inp.hist || null,
       subs, proc, cp, finance: inp.finance, hse: inp.hse || {},
@@ -284,7 +283,7 @@
           t.forEach((r, i) => { const v = map[r[0]]; if (!v || !i) return; [v.total, v.A, v.B, v.C, v.D, v.UR].forEach((n, k) => { o = D.setTableCell(o, i, k + 1, String(n)); }); }); return o; });
         if (t[0][0] === 'Category' && /Material\s+Order/.test(t[0][2] || '')) await deck.shape(s5, f.id, gx => { let o = gx; [M.proc.total, M.proc.ordered, M.proc.transit, M.proc.delivered].forEach((n, k) => { o = D.setTableCell(o, 1, k + 1, String(n)); }); return o; });
       }
-      await deck.shape(s5, s => /Source: P241 Submittal Log dated/.test(D.textOf(s.xml)), sx => { const m = /Submittal Log dated ([0-9A-Za-z-]+)/.exec(D.textOf(sx)); return m ? D.replaceInRuns(sx, m[1], d4(M.cutoff)) : sx; }).catch(() => {});
+      await deck.shape(s5, s => /Source: \S+ Submittal Log dated/.test(D.textOf(s.xml)), sx => { const m = /Submittal Log dated ([0-9A-Za-z-]+)/.exec(D.textOf(sx)); return m ? D.replaceInRuns(sx, m[1], d4(M.cutoff)) : sx; }).catch(() => {});
     }
     // 6 HSE: previous period = the template's cumulative, this period from Daily
     const s6 = await slideOf(deck, /HSE Statistic/);
@@ -305,7 +304,7 @@
       return o;
     });
     if (s6) await deck.shape(s6, s => s.kind === 'sp' && /^Notes:/.test(D.textOf(s.xml)), sx => { const ps = D.paras(sx);
-      return D.setParas(sx, [{ tpl: ps[0], text: 'Notes:' }, { tpl: ps[1] || ps[0], text: `Total manhours = ${n0(M.manpower.manDays)} man-days from the Daily records × 8 hrs/day (${M.manpower.days} working days, ${period}) = ${n0(M.manpower.hours)}.` },
+      return D.setParas(sx, [{ tpl: ps[0], text: 'Notes:' }, { tpl: ps[1] || ps[0], text: `Total manhours = ${n0(M.manpower.manDays)} man-days from the Daily records × ${window.PC_RULES.hours} hrs/day (${M.manpower.days} working days, ${period}) = ${n0(M.manpower.hours)}.` },
         { tpl: ps[1] || ps[0], text: 'LTIFR = (No. of LTI × 200,000) ÷ Total Manhours.' }]); }).catch(() => {});
     // 7 NOC / permit tracker (Authority Matrix Rev.01, updated weekly)
     const s7 = await slideOf(deck, /NOC\/? ?Permit Tracker/);

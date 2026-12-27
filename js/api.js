@@ -45,6 +45,18 @@
       },
       async updateMe(fields) { const s = await this.session(); chk(await sb.from('profiles').update(fields).eq('id', s.user.id)); },
       async projects() { return chk(await sb.from('projects').select('*').order('code')); },
+      // 2.44.0: new project / project details (administrator only: database rule projects_admin). info is read again first, so nothing entered elsewhere is lost.
+      async saveProject(id, f, info, terms, copyFrom) {
+        let p;
+        if (id) { const cur = chk(await sb.from('projects').select('info').eq('id', id).single()); p = chk(await sb.from('projects').update({ ...f, info: { ...(cur.info || {}), ...info } }).eq('id', id).select().single()); }
+        else p = chk(await sb.from('projects').insert({ ...f, info }).select().single());
+        if (terms) chk(await sb.from('project_terms').upsert({ project_id: p.id, ...terms, updated_at: new Date().toISOString() }, { onConflict: 'project_id' }));
+        if (!id && copyFrom) { const r = chk(await sb.from('resources').select('code,name,kind,sort_order').eq('project_id', copyFrom)); if (r.length) chk(await sb.from('resources').upsert(r.map(x => ({ ...x, project_id: p.id })), { onConflict: 'project_id,code' })); }
+        return p;
+      },
+      async pours(pid) { return chk(await sb.from('concrete_pours').select('*').eq('project_id', pid).order('cast_date', { ascending: false }).order('id', { ascending: false })); },
+      async savePour(pid, id, f) { return chk(id ? await sb.from('concrete_pours').update(f).eq('id', id).select().single() : await sb.from('concrete_pours').insert({ project_id: pid, ...f }).select().single()); },
+      async delPour(id) { chk(await sb.from('concrete_pours').delete().eq('id', id)); },
       async calendars(pid) { return chk(await sb.from('calendars').select('*').eq('project_id', pid)); },
       async resources(pid) { return chk(await sb.from('resources').select('*').eq('project_id', pid).order('sort_order')); },
       async activities(pid, kinds) {
@@ -121,7 +133,7 @@
         chk(await sb.storage.from('reports').upload(path, blob, { contentType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' }));
         chk(await sb.from('report_snapshots').update({ ['pptx_' + kind + '_path']: path }).in('id', snapIds)); return path;
       },
-      async dailyDays(pid) { return chk(await sb.from('daily_manpower').select('day').eq('project_id', pid).gte('day', todayISO())).map(r => r.day); },
+      async dailyDays(pid) { return chk(await sb.from('daily_manpower').select('day').eq('project_id', pid).gte('day', new Date(Date.parse(todayISO()) - 864e5).toISOString().slice(0, 10))).map(r => r.day); },
       async saveDaily(pid, day, manpower, equipment) {
         if (manpower.length) chk(await sb.from('daily_manpower').upsert(manpower.map(r => ({ project_id: pid, day, ...r })), { onConflict: 'project_id,day,resource_code' }));
         if (equipment.length) chk(await sb.from('daily_equipment').upsert(equipment.map(r => ({ project_id: pid, day, ...r })), { onConflict: 'project_id,day,resource_code' }));
@@ -419,7 +431,7 @@
       async updateUser(id, profile, access) { return fn({ action: 'update', id, profile, access }); },
       async resetUserPassword(id) { return fn({ action: 'reset_password', id }); },
       async programmeStatus(pid) {
-        const { count } = await sb.from('activities').select('id', { count: 'exact', head: true }).eq('project_id', pid);
+        const { count, error } = await sb.from('activities').select('id', { count: 'exact', head: true }).eq('project_id', pid); if (error) throw new Error(error.message);
         const p = chk(await sb.from('projects').select('data_date').eq('id', pid).single());
         return { activities: count || 0, dataDate: p.data_date };
       },

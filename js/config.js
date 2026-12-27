@@ -2,7 +2,12 @@
 window.PC_CONFIG = {
   url: 'https://jexgkyobcxkwqwmoitmq.supabase.co',
   key: 'sb_publishable_v5KKp8ziiwaHNcTvw6EGQw_-hqtnYKx',
-  version: '2.43.0',
+  version: '2.44.0',
   emailEnabled: false,          // true once company SMTP is connected (email invitations + forgot password)
   adminEmail: ''                // administrator contact (Eng. Amer) – to be filled
 };
+
+// 2.44.0: area codes and names of the open project (projects.info.areas), set when a project is opened
+window.PC_AREAS = {}; window.PC_CODE = '';
+// rules of the open project (projects.info): hours per man-day, consultant review period in working days
+window.PC_RULES = { hours: 8, review: 7 };

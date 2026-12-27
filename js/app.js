@@ -122,8 +122,14 @@
   const mine = by => isAdmin() || (!!by && by === S.me?.id);   // the person who uploaded it, or the administrator
   const displayName = u => (isAr() && u.full_name_ar) ? u.full_name_ar : (u.known_as || u.full_name || u.email || '');
   const accessFor = pid => (S.me.access || []).find(a => a.project_id === pid) || (S.me.access || []).find(a => a.project_id === null);
+  // 2.44.0: area names come from the project (projects.info.areas: [{ c: code used in WBS and activity IDs, n: name }])
+  const P241_AREAS = [{ c: 'MSQ', n: 'Mosque' }, { c: 'RES', n: 'Residence' }, { c: 'EXT', n: 'External Works' }];
+  const areasOf = p => p?.info?.areas?.length ? p.info.areas : p?.code === 'P241' ? P241_AREAS : [];
+  function setAreas(p) { const A = window.PC_AREAS; Object.keys(A).forEach(k => delete A[k]); areasOf(p).forEach(x => A[x.c] = x.n); window.PC_CODE = p?.code || ''; window.PC_RULES.hours = +p?.info?.day_hours || 8; window.PC_RULES.review = +p?.info?.review_days || 7; }
+  // another project: the app starts again, so nothing of the last project stays in memory
+  function openProject(p) { selectProject(p); if (api.mode === 'live') { history.replaceState(null, '', location.pathname + location.search + '#/home'); location.reload(); } else { ['reports', 'curve', 'boqD', 'prep', 'pr', 'eng', 'arch', 'gal', 'cmp', 'engCache', 'up', 'phf', 'boqF'].forEach(k => delete S[k]); location.hash = '#/home'; route(); } }
   function selectProject(p) {
-    S.project = p; S.memo = {}; S.acts = null; S.entries = null; S.res = null;
+    S.project = p; S.memo = {}; S.acts = null; S.entries = null; S.res = null; S.cal6 = null; S.hasProg = null; setAreas(p);
     const a = accessFor(p.id); S.access = a; S.perms = isAdmin() ? window.PERMS.slice() : (a?.perms || []);
     try { localStorage.setItem('pc-project', p.id); } catch (e) {}
   }
@@ -266,7 +272,7 @@
     sheet(`<h2>${t('My projects')}</h2><div class="list" style="margin-top:12px">${S.projects.map(p => `
       <div class="item" data-p="${p.id}"><div class="main"><div class="nm">${esc(p.code)} – ${esc(p.name)}</div>
       <div class="meta">${esc(t(accessFor(p.id)?.preset || (isAdmin() ? 'Administrator' : '')))}</div></div>${p.id === S.project.id ? `<span class="badge ok">${t('Current')}</span>` : ''}</div>`).join('')}</div>`,
-      (el, close) => $$('[data-p]', el).forEach(r => r.onclick = () => { selectProject(S.projects.find(p => p.id === r.dataset.p)); close(); location.hash = '#/overview'; route(); }));
+      (el, close) => $$('[data-p]', el).forEach(r => r.onclick = () => { close(); if (r.dataset.p !== S.project.id) openProject(S.projects.find(p => p.id === r.dataset.p)); }));
   }
 
   async function loadActs(force) {
@@ -363,14 +369,16 @@
       can('submittal_upload') || can('view_status') ? Promise.all([api.subLatest(pid0), api.subItems(pid0), api.subsDoneInP6(pid0)]).then(([u, items, done]) => { if (!u) return; const d = new Set(done), asAt = u.log_date || today();
         live.qaOpen = ['ncr', 'sor'].reduce((n, k) => n + (u.data?.qa?.[k] || []).filter(x => x.open).length, 0); live.engOverdue = new Set(items.filter(i => (i.extra?.kind || 'submittal') !== 'inspection' && i.status === 'NS' && !d.has(i.sub_activity_id) && i.extra?.planned_submission && i.extra.planned_submission < asAt).map(i => i.log_name + '|' + (i.ref || '#' + i.sn))).size; }).catch(() => {}) : null,
       can('daily') || isAdmin() ? api.dailyReports(pid0).then(async l => { const C = await siteCal().catch(() => null), pd = C ? prevWd(C, today()) : null; live.dsrToday = l.some(r => r.content?.report_date === today() || r.day === pd || r.day === today()); }).catch(() => {}) : null,
+      api.pours ? api.pours(pid0).then(l => { live.cubes = l.filter(x => cubeDue(x).some(c => c.late)).length; }).catch(() => {}) : null,
       api.registers(pid0).then(R => { if (R.authority && window.Registers) live.nocOverdue = window.Registers.nocRows(R.authority.data, addDays(today(), -7), today()).filter(r => r.overdue).length; }).catch(() => {}) ]);
     if (can('daily') || seeProg) [acts, days] = await Promise.all([seeProg ? loadActs() : [], (can('daily') || seeProg) ? api.dailyDays(S.project.id).catch(() => []) : []]);
     await liveP;
     const cnt = (n, txt, cls = 'due') => n ? `<span class="s ${cls}">${t(txt, { n })}</span>` : null;
-    if (can('daily') || seeProg) T('site', '#/daily', I.crew, 'Daily manpower', days.includes(today()) ? `<span class="s done">${t('✓ Entered today')}</span>` : mine('daily') ? `<span class="s due">${t('Due today')}</span>` : ns('Not entered yet today'), mine('daily'));
+    if (can('daily') || seeProg) T('site', '#/daily', I.crew, 'Daily manpower', days.includes(workDay()) ? `<span class="s done">${t('✓ Entered today')}</span>` : mine('daily') ? `<span class="s due">${t('Due today')}</span>` : ns('Not entered yet today'), mine('daily'));
     if (seeProg) { const late = acts.filter(a => a.late).length, inprog = acts.filter(a => a.started && !a.done).length;
       T('site', '#/progress', I.prog, 'Construction progress', `<span class="s">${t('{n} in progress', { n: inprog })}${late ? ` · <b style="color:var(--late)">${t('{n} late', { n: late })}</b>` : ''}</span>`, mine('site_progress')); }
     T('prog', '#/model', I.cube, '3D model', ns('Model coloured by P6 progress'));
+    if (can('daily') || can('view_progress') || can('view_reports')) T('site', '#/pours', I.check, 'Concrete casting register', cnt(live.cubes, '{n} cube results due') || ns('Pours, quantities and cube tests'));
     if (can('photos')) T('site', '#/photos', I.cam, 'Site photos', ns('Upload today’s photos'), mine('photos'));
     else if (can('view_progress')) T('site', '#/gallery', I.cam, 'Site photos', ns('View and download'));
     if (can('daily') || isAdmin()) T('site', '#/dsr', I.rep, 'Daily site report', live.dsrToday ? `<span class="s done">${t('✓ Issued today')}</span>` : mine('daily') ? `<span class="s due">${t('Issue today’s report')}</span>` : ns('Signed by contractor and consultant'), mine('daily'));
@@ -393,6 +401,7 @@
     else T('doc', '#/authorities', I.doc, 'Authorities', cnt(live.nocOverdue, '{n} NOC / permit stages overdue') || ns('NOC / permits – download the matrix'));
     if (can('site_progress') || can('review') || can('view_progress')) T('site', '#/issues', I.info, 'Key issues', cnt(rv0 ? live.issuesWaiting : 0, '{n} waiting for your approval') || cnt(live.issuesOpen, '{n} open', 'info') || ns(mine('site_progress') ? 'Raise issues for the report' : can('review') ? 'Issues and risks' : 'Raised by the site'), mine('site_progress'));
     if (isAdmin()) T('prog', '#/admin/import', I.upload, 'Programme (P6)', ns('Import XER'));
+    if (S.hasProg === false) tiles.forEach(x => { if (NEEDS_BASE[x.h]) { x.sub = ns('Waits for the baseline'); x.mine = false; } });      // 2.44.0
     const GROUPS = [['prog', 'Progress'], ['site', 'Site'], ['hse', 'HSE'], ['com', 'Commercial', 'الشؤون المالية'], ['doc', 'Documents'], ['rep', 'Reports']];   // 3rd item: Arabic for the hub name where the dictionary word means something else
     const tileHtml = x => { const n = NEWK[x.h] ? newCount(NEWK[x.h]) : 0;
       return `<button class="tile" onclick="location.hash='${x.h}'">${n ? `<b class="tdot" title="${t('{n} new', { n })}">${n > 99 ? '99+' : n}</b>` : ''}<div class="ic">${x.ic}</div><div class="t">${t(x.tt)}</div>${x.sub}</button>`; };
@@ -408,7 +417,7 @@
       ${isAdmin() && window.Backup ? `<div class="card ${window.Backup.due() ? 'warn-card' : 'flat'}" id="bkc" style="margin-bottom:12px"><div class="kvrow"><span><b>${t('Backup to this computer')}</b><div class="small muted">${window.Backup.supported()
         ? (window.Backup.last() ? t('Last backup {d}', { d: fmt(window.Backup.last().slice(0, 10)) }) + (window.Backup.due() ? ' · ' + t('weekly backup due') : '') : t('No backup yet – choose a folder on this computer once.'))
         : t('Open the app in Chrome or Edge on your laptop to back up.')}</div><div class="small" id="bkst"></div></span>${window.Backup.supported() ? `<button class="btn ${window.Backup.due() ? '' : 'ghost'}" id="bkgo" style="flex:none">${t('Back up now')}</button>` : ''}</div></div>` : ''}
-      ${todayHtml}${groupsHtml}`);
+      ${S.hasProg === false ? noBaseCard() : ''}${todayHtml}${groupsHtml}`);
     if ($('#bkgo')) $('#bkgo').onclick = async () => { const b = $('#bkgo'), st = $('#bkst'); b.disabled = true;
       try { const r = await window.Backup.run(api.sb, x => { st.textContent = x; });
         st.textContent = t('Done: {a} tables, {b} new files ({c} MB) in "{f}"', { a: r.tables, b: r.files, c: (r.bytes / 1048576).toFixed(1), f: r.folder }) + (r.skipped.length ? ' · ' + t('skipped: {s}', { s: r.skipped.join(', ') }) : '');
@@ -493,10 +502,10 @@
     ov_ms: 'Plan = baseline finish date. Actual / Fcst = actual finish if achieved, otherwise the forecast from the latest P6 update. Slip = calendar days against the plan (− = ahead). Status: Achieved, Achieved late, On track, At risk.',
     eng_total: 'Submittals in the document controller\'s logs (documents, method statements, PQ, materials, shop drawings, samples), counted once per reference. MIR and WIR are under QA/QC.',
     eng_ab: 'Returned by the consultant with code A (approved) or B (approved as noted), plus items marked \'Not Required\' in the log (closed).',
-    eng_ur: 'Submitted and waiting for the consultant\'s reply. The consultant has 7 working days (6-day site calendar) to return it.',
+    eng_ur: 'Submitted and waiting for the consultant\'s reply. The consultant has the review period of the contract (working days of the site calendar) to return it.',
     eng_c: 'Returned with code C – revise and resubmit.',
     eng_d: 'Returned with code D – rejected.',
-    eng_overdue: 'Not submitted although the baseline submission date has passed (unless P6 already shows the submission complete), plus submittals with the consultant for more than 7 working days. Counted once per reference.',
+    eng_overdue: 'Not submitted although the baseline submission date has passed (unless P6 already shows the submission complete), plus submittals with the consultant for longer than the review period. Counted once per reference.',
     qa_wir: 'Work Inspection Requests from the WIR Log: total, approved (code A or B), under review.',
     qa_mir: 'Material Inspection Requests from the MIR Log: total, approved (code A or B), under review.',
     qa_ncr: 'Non-Conformance Reports from the NCR Log sheet: total, closed, open. "Open past target" = still open after its target close-out date.',
@@ -906,7 +915,7 @@
     pdf: ['https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js', 'sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk'],
     plib: ['https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js', 'sha384-weMABwrltA6jWR8DDe9Jp5blk+tZQh7ugpCsF3JwSA53WZM9/14PjS5LAJNHNjAI'],
   };
-  const AREA = { MSQ: 'Mosque', RES: 'Residence', EXT: 'External Works' };
+  const AREA = window.PC_AREAS;
   // look-ahead from the P6 export: construction by area, then engineering and procurement counts
   function autoLookahead(prog, dd, weekly) {
     const end = weekly ? addDays(dd, 7) : (() => { const x = new Date(dd + 'T00:00:00Z'); return new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + 2, 0)).toISOString().slice(0, 10); })();
@@ -1714,13 +1723,14 @@
   // ============================================================ 2.12.0 – DAILY SITE REPORT (DSR) ===================================
   const DSR = { day: null };
   // 2.12.1: numbered by date – DSR-001 = the first day of the period (P241: 10-Oct-2026), so back-dated reports take their own number
-  const dsrStart = () => S.project.info?.dsr_start || '2026-10-10';
+  const dsrStart = () => S.project.info?.dsr_start || S.project.commencement || (S.project.code === 'P241' ? '2026-10-10' : addDays(today(), -30));
   // 2.12.3: baseline 6-day site calendar (Sat–Thu, P6 holidays) – off days have no daily report; numbers count working days only
   async function siteCal() { if (!S.cal6 || S.cal6.pid !== S.project.id) { const cals = await api.calendars(S.project.id).catch(() => []);
-      const c = cals.find(x => /6 day site/i.test(x.name)) || cals.find(x => (x.workdays || []).length === 6) || { name: 'Sat–Thu', workdays: [1, 2, 3, 4, 6, 7], holidays: [] };
+      const c = cals.find(x => /6 day site/i.test(x.name)) || cals.find(x => (x.workdays || []).length === 6) || (!cals.length && S.project.info?.workdays?.length ? { name: t('Project working days'), workdays: S.project.info.workdays, holidays: S.project.info.holidays || [] } : null) || { name: 'Sat–Thu', workdays: [1, 2, 3, 4, 6, 7], holidays: [] };
       S.cal6 = { pid: S.project.id, name: c.name, workdays: c.workdays, holidays: new Set(c.holidays || []) }; } return S.cal6; }
   const calWd = (C, d) => { const w = new Date(d + 'T00:00:00Z').getUTCDay() || 7; return C.workdays.includes(w) && !C.holidays.has(d); };
   const dsrNo = (list, day, C) => { const same = list.find(r => r.day === day); if (same) return same.report_no; let n = 0;
+    if (S.project.code !== 'P241' && !S.project.info?.dsr_start && !S.project.commencement) return `${S.project.code}-DSR-${String(new Set(list.filter(r => r.day < day).map(r => r.day)).size + 1).padStart(3, '0')}`;      // start date not entered yet: next number after the issued ones
     for (let d = dsrStart(); d <= day; d = addDays(d, 1)) if (calWd(C, d)) n++; return `${S.project.code}-DSR-${String(Math.max(1, n)).padStart(3, '0')}`; };
   // 2.16.1 (Amer 17-Dec): the report is dated the next working day and covers the data (cut-off) date before it
   // 2.24.0 (Amer 20-Dec): signatures kept with the project (projects.info.signs – private data, never in the code) and placed by the app.
@@ -1732,9 +1742,17 @@
   const nextWd = (C, d) => stepWd(C, d, 1), prevWd = (C, d) => stepWd(C, d, -1);
   const repDate = (C, r) => r?.content?.report_date || nextWd(C, r.day);
   // 2.22.0 (Amer 19-Dec): the day's own report can be issued once the working day is over (default 18:00, projects.info.dsr_day_end)
-  const dsrDayEnd = () => S.project.info?.dsr_day_end || '18:00';
-  const dayOver = () => { const n = new Date(), [h, m] = dsrDayEnd().split(':').map(Number); return n.getHours() * 60 + n.getMinutes() >= h * 60 + (m || 0); };
-  const dsrMax = () => dayOver() ? today() : addDays(today(), -1);
+  // 2.44.0 (Amer 26-Dec): the rule comes from the project's working hours (projects.info.shift_start / shift_end), not from one fixed hour.
+  // A shift that ends after midnight belongs to the day it started: that day is over at the finish time of the next morning.
+  const hm = s => { const [h, m] = String(s).split(':').map(Number); return h * 60 + (m || 0); };
+  const dsrDayEnd = () => S.project.info?.shift_end || S.project.info?.dsr_day_end || '18:00';
+  const shiftStart = () => S.project.info?.shift_start || null;
+  const overnight = () => { const a = shiftStart(); return !!a && !!S.project.info?.shift_end && hm(dsrDayEnd()) <= hm(a); };
+  const nowMin = () => { const n = new Date(); return n.getHours() * 60 + n.getMinutes(); };
+  // the working day the site is in: with a night shift, everything before the next start belongs to the day before
+  const workDay = () => overnight() && nowMin() < hm(shiftStart()) ? addDays(today(), -1) : today();
+  const dayOver = () => nowMin() >= hm(dsrDayEnd()) && (!overnight() || nowMin() < hm(shiftStart()));      // is workDay() finished?
+  const dsrMax = () => dayOver() ? workDay() : addDays(workDay(), -1);      // last finished working day
   const consName = () => (S.project.info?.contacts || []).find(c => /consult/i.test(c.company || ''))?.name || '';
   const phoneSign = () => S.project.info?.dsr_consultant_sign === 'phone';
   async function dsrModel(day) {
@@ -1757,7 +1775,7 @@
     // 2.16.5: deliveries entered on the report without a delivery note (daily_work kind 'delivery') – report only
     const man = work.filter(w => w.kind === 'delivery');
     dl.push(...man.map(w => ({ dn: 'DN to follow', material: w.description, qty: w.qty, unit: w.unit || '', manual: true, id: w.id, remarks: w.remarks || '' })));
-    return { day, weather: wx, isFri, manpower: mp, mTot: m, sTot: s, equipment: eq, work: work.filter(w => w.kind !== 'delivery'), manual: man, itemNames: [...new Set(items.map(i => i.material).filter(Boolean))].sort(), deliveries: dl, photos: ph, hse, issues: iss, manhours: (m + s) * 8 };
+    return { day, weather: wx, isFri, manpower: mp, mTot: m, sTot: s, equipment: eq, work: work.filter(w => w.kind !== 'delivery'), manual: man, itemNames: [...new Set(items.map(i => i.material).filter(Boolean))].sort(), deliveries: dl, photos: ph, hse, issues: iss, manhours: (m + s) * window.PC_RULES.hours };
   }
   // 2.16.0: weather register – every working day since the first daily report, flagged against the limits, with the impact recorded in the DSR
   async function renderWeather() {
@@ -1794,7 +1812,7 @@
     const ed = can('daily') || isAdmin();
     if (!DSR.day) try { DSR.day = sessionStorage.getItem('pc-dsr-day') || ''; } catch (e) {}   // 2.16.9: an app update / reload keeps the day you opened
     const C0 = await siteCal(); if (DSR.day && DSR.day > dsrMax()) DSR.day = '';
-    DSR.day = DSR.day || (dayOver() && calWd(C0, today()) ? today() : prevWd(C0, today()) < dsrStart() ? dsrStart() : prevWd(C0, today()));
+    { const M0 = dsrMax(), L0 = calWd(C0, M0) ? M0 : prevWd(C0, M0); DSR.day = DSR.day || (L0 < dsrStart() ? dsrStart() : L0); }
     shell('Daily site report', `<div class="empty">${t('Loading…')}</div>`, { back: true });
     const [list, M, acts] = await Promise.all([api.dailyReports(S.project.id), dsrModel(DSR.day), ed && (can('site_progress') || can('view_progress')) ? loadActs().catch(() => []) : []]);
     const C = await siteCal(), off = !calWd(C, DSR.day); M.reportDate = DSR.day === today() ? today() : nextWd(C, DSR.day);   // same-day report after work: dated today
@@ -1805,7 +1823,7 @@
     const wx = M.weather, wfl = wxFlags(wx);
     const statusBadge = r => r.status === 'signed' ? `<span class="badge ok">${t('Signed by both')}</span>` : `<span class="badge warn">${t('Awaiting consultant')}</span>`;
     shell('Daily site report', `
-      <div class="two" style="margin-bottom:10px"><div class="field" style="margin:0"><label>${t('Data date (cut-off)')}</label><input class="input" type="date" id="dsd" value="${DSR.day}" min="${dsrStart()}" max="${dsrMax()}">${ed && !dayOver() ? `<div class="small muted" style="margin-top:4px">${t('Today’s report can be issued from {t}, when the working day is over.', { t: dsrDayEnd() })}</div>` : ''}</div><div class="small muted" style="align-self:end;padding-bottom:8px"><b dir="ltr">${esc(no)}</b>${off ? '' : ' · ' + t('Report date {d}', { d: fmt(issued ? repDate(C, issued) : M.reportDate) })}${issued ? ' · ' + statusBadge(issued) : ''}</div></div>
+      <div class="two" style="margin-bottom:10px"><div class="field" style="margin:0"><label>${t('Data date (cut-off)')}</label><input class="input" type="date" id="dsd" value="${DSR.day}" min="${dsrStart()}" max="${dsrMax()}">${ed && !dayOver() ? `<div class="small muted" style="margin-top:4px">${overnight() ? t('The report of {d} can be issued from {t} the next morning, when the shift is over.', { d: fmt(workDay()), t: dsrDayEnd() }) : t('Today’s report can be issued from {t}, when the working day is over.', { t: dsrDayEnd() })}</div>` : ''}</div><div class="small muted" style="align-self:end;padding-bottom:8px"><b dir="ltr">${esc(no)}</b>${off ? '' : ' · ' + t('Report date {d}', { d: fmt(issued ? repDate(C, issued) : M.reportDate) })}${issued ? ' · ' + statusBadge(issued) : ''}</div></div>
       ${issued ? `<div class="card flat"><div class="kvrow"><span>${t('Issued')}</span><b>${fmt(issued.day)} · ${esc(issued.contractor?.name || '')}</b></div>
         <div class="kvrow"><span>${t('Consultant')}</span><b>${issued.consultant?.name ? esc(issued.consultant.name) + ' · ' + fmt(String(issued.consultant.at).slice(0, 10)) : t('Not signed yet')}</b></div>
         <div class="two" style="margin-top:10px"><button class="btn ghost" id="dso">${I.doc} ${t('Open PDF')}</button>${ed && issued.status !== 'signed' && phoneSign() ? `<button class="btn" id="dsc">${t('Consultant signs')}</button>` : issued.status !== 'signed' && issued.file_path ? `<button class="btn ghost" id="dsm1">${I.mail || ''} ${t('Email to the consultant')}</button>` : `<span></span>`}</div>
@@ -2049,7 +2067,7 @@ Kindly sign and return the signed copies at your earliest convenience.
         <tr><th>Contractor</th><td>${e(c.project.contractor)}</td><th>Contract No.</th><td>${e(c.project.contract_no)}</td></tr></table></div>`,
       sec('1. Weather', wx ? `<table class="kv" style="width:100%"><colgroup><col style="width:16%"><col style="width:34%"><col style="width:16%"><col style="width:34%"></colgroup><tr><th>Temperature</th><td>${wx.tmax}°C max / ${wx.tmin}°C min</td><th>Wind</th><td>${wx.wind} km/h</td></tr><tr><th>Conditions</th><td>${e(wx.desc || '')}</td><th>Rain</th><td>${wx.rain ? wx.rain + ' mm' : 'Nil'}</td></tr>${wx.gust != null ? `<tr><th>Wind gusts</th><td>${wx.gust} km/h</td><th>Limits</th><td>Wind ${WXL().wind} km/h · rain ${WXL().rain} mm</td></tr>` : ''}${(c.weather_flags || []).length ? `<tr><th>Adverse weather</th><td colspan="3" style="color:#b00020"><b>${e(c.weather_flags.join(' · '))}</b></td></tr>` : ''}${c.weather_impact ? `<tr><th>Impact on site</th><td colspan="3">${e(impTxt(c.weather_impact, fillT))}</td></tr>` : ''}</table><div class="note">Source: Open-Meteo, ${e(wx.place)}</div>` : '<p>Not available.</p>'),
       sec('2. Manpower', c.manpower.length ? tbl(['Trade', 'Mabani', 'Subcontractor', 'Total'], [...c.manpower.map(r => `<tr><td>${e(r.trade)}</td><td class="n">${r.m}</td><td class="n">${r.s}</td><td class="n">${r.m + r.s}</td></tr>`),
-        `<tr class="t"><td>Total</td><td class="n">${c.mTot}</td><td class="n">${c.sTot}</td><td class="n">${c.mTot + c.sTot}</td></tr>`], ['52%', '16%', '16%', '16%']) + `<div class="note">Man-hours today: ${nf(c.hse.manhours)} (8 h/day)</div>` : '<p>No manpower on site.</p>'),
+        `<tr class="t"><td>Total</td><td class="n">${c.mTot}</td><td class="n">${c.sTot}</td><td class="n">${c.mTot + c.sTot}</td></tr>`], ['52%', '16%', '16%', '16%']) + `<div class="note">Man-hours today: ${nf(c.hse.manhours)} (${window.PC_RULES.hours} h/day)</div>` : '<p>No manpower on site.</p>'),
       sec('3. Plant & equipment', c.equipment.length ? tbl(['Equipment', 'Qty', 'Equipment', 'Qty'], Array.from({ length: Math.ceil(c.equipment.length / 2) }, (_, i) => { const a = c.equipment[i * 2], b = c.equipment[i * 2 + 1]; return `<tr><td>${e(a.name)}</td><td class="n">${a.qty}</td><td>${b ? e(b.name) : ''}</td><td class="n">${b ? b.qty : ''}</td></tr>`; }), ['38%', '12%', '38%', '12%']) : '<p>No equipment recorded.</p>'),
       sec('4. Work done today – quantities', c.work.length ? tbl(['#', 'Description', 'Location', 'Qty', 'Unit', 'Remarks'], c.work.map((w, i) => `<tr><td class="n">${i + 1}</td><td>${e(w.description)}</td><td>${e(w.location)}</td><td class="n">${nf(w.qty)}</td><td>${e(w.unit)}</td><td>${e(w.remarks)}</td></tr>`), ['5%', '38%', '18%', '10%', '8%', '21%']) : '<p>No quantities recorded.</p>'),
       sec('5. Materials delivered to site', c.deliveries.length ? tbl(['DN No.', 'Material', 'Qty'], c.deliveries.map(x => `<tr><td>${e(x.dn)}</td><td>${e(x.material)}</td><td class="n">${nf(x.qty)} ${e(x.unit)}</td></tr>`), ['22%', '58%', '20%']) : '<p>No deliveries today.</p>'),   // 2.16.4 (Amer): no supplier, no LPO ref., no costs
@@ -2437,7 +2455,7 @@ Kindly sign and return the signed copies at your earliest convenience.
     const isWd = d => { const w = new Date(d + 'T00:00:00Z').getUTCDay() || 7; return CAL.workdays.includes(w) && !(CAL.holidays || []).includes(d); };
     const wdAdd = (d, n) => { let x = d; while (n > 0) { x = addDays(x, 1); if (isWd(x)) n--; } return x; };
     const wdBetween = (a, b) => { let n = 0, x = a; while (x < b) { x = addDays(x, 1); if (isWd(x)) n++; } return n; };   // working days after a, up to and including b
-    const REVIEW_WD = 7;
+    const REVIEW_WD = window.PC_RULES.review;
     const wc = i => { if (i.status !== 'UR' || i.kind === 'inspection') return null; const r = (i.revisions || []).filter(x => x.submitted && !x.returned).pop(); if (!r) return null;
       const now = today(), due = wdAdd(r.submitted, REVIEW_WD);
       return { since: r.submitted, days: wdBetween(r.submitted, now), due, late: due < now ? wdBetween(due, now) : 0 }; };
@@ -3595,7 +3613,7 @@ Document Controller – MABANI`;
         <div id="docr" class="small muted hidden" style="margin:6px 2px"></div>
         ${pasteBox('dpc')}
         <div class="two" style="margin-top:10px"><div class="field"><label>${t('DN number')}</label><input class="input" id="dno" dir="ltr"></div><div class="field"><label>${t('DN date (printed)')}</label><input class="input" type="date" id="dpd" max="${today()}"></div></div>
-        <div class="field"><label>${t('Received on site')}</label><input class="input" type="date" id="ddt" value="${today()}" max="${today()}"></div>
+        <div class="field"><label>${t('Received on site')}</label><input class="input" type="date" id="ddt" value="${workDay()}" max="${today()}"></div>
         <div class="field"><label>${t('Supplier')}</label><input class="input" id="dsu" value="${esc(pre.supplier || '')}" list="dsul"><datalist id="dsul">${[...new Set(D.lpos.map(l => l.supplier).filter(Boolean))].map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>
         <div class="field" id="ditw"><label>${t('Procurement item')}</label><select class="input" id="dit"><option value="">${t('Choose the item delivered')}</option>
           ${open.length ? `<optgroup label="${t('Ordered – awaiting delivery')}">${open.map(r => `<option value="${r.id}" ${pre.item === r.id ? 'selected' : ''}>${esc(r.material)}${r.lpo ? ' · ' + esc(r.lpo.po_number) : ''}</option>`).join('')}</optgroup>` : ''}
@@ -3862,6 +3880,7 @@ Document Controller – MABANI`;
       const fb = $('#m3foc'); if (fb) { fb.hidden = !(MS.only && MS.mode === 'prog'); if (!fb.hidden) { fb.innerHTML = `<span><b>${t('BOQ')} \u2066${esc(MS.only.ref)}\u2069</b> <span dir="ltr">${esc(MS.only.label)}</span><em>${t('{n} objects', { n: MS.only.ids.size })}</em></span><button class="btn ghost sm">${t('Show all')}</button>`; $('button', fb).onclick = () => { MS.only = null; apply(); V.reset(); }; } } if (MS.mode === 'build') { V.frame(); buildTxt(); } };
     const stTxt = { done: 'Complete', prog: 'In progress', late: 'Late', ns: 'Not started', nl: 'Not linked to P6' };
     const phArea = { MSQ: /mosque|msq|minaret|prayer/i, RES: /resid|imam|moazen|muezzin|res\b/i, EXT: /extern|site|park|landscap|road|ext\b/i };
+    if (S.project.code !== 'P241') { Object.keys(phArea).forEach(k => delete phArea[k]); Object.entries(M3.AREAS).forEach(([k, n]) => phArea[k] = new RegExp(n.replace(/[^\p{L}\p{N}]+/gu, '.*') || k, 'iu')); }
     // quantity block of the object card: the object's own estimated quantity, its BOQ line with the model total, and the finishes of its room.
     // All figures come with the model file from the private project storage (model.qto); none of them is in the code.
     const qtyCard = e => { const Q = model && model.qto; if (!Q || !e.q || (Q.review && !isAdmin())) return '';   // Q.review: the planner checks the links first; other users see the block once the model file is issued without it
@@ -4253,7 +4272,7 @@ Document Controller – MABANI`;
     const wdAdd = (d, n) => { let x = d; while (n > 0) { x = addDays(x, 1); if (isWd(x)) n--; } return x; };
     const lateL = all.filter(i => i.kind !== 'inspection' && i.status === 'NS' && !D6.has(i.sub_activity_id) && i.extra?.planned_submission && i.extra.planned_submission < asAt).filter((i, k, A) => A.findIndex(x => key(x) === key(i)) === k);
     const fl = { yes: 0, no: 0, unk: 0 }; lateL.forEach(i => { const f = TF[i.sub_activity_id]; if (f == null) fl.unk++; else if (f > 0) fl.yes++; else fl.no++; });
-    const conLate = new Set(all.filter(i => { if (i.status !== 'UR' || i.kind === 'inspection') return false; const r = (i.revisions || []).filter(x => x.submitted && !x.returned).pop(); return r && wdAdd(r.submitted, 7) < asOf; }).map(key)).size;
+    const conLate = new Set(all.filter(i => { if (i.status !== 'UR' || i.kind === 'inspection') return false; const r = (i.revisions || []).filter(x => x.submitted && !x.returned).pop(); return r && wdAdd(r.submitted, window.PC_RULES.review) < asOf; }).map(key)).size;
     const ins = n => { const L = all.filter(i => i.log_name === n); return { n: L.length, ok: L.filter(i => ['A', 'B'].includes(i.status)).length, ur: L.filter(i => i.status === 'UR').length, cd: L.filter(i => ['C', 'D'].includes(i.status)).length }; };
     const reg = L => L ? { n: L.length, open: L.filter(x => x.open).length, closed: L.filter(x => !x.open).length } : null;
     const sm = SubLog.summary(all, asAt), qa = up.data?.qa || {};
@@ -4365,7 +4384,7 @@ Document Controller – MABANI`;
       <div class="pj-hero"><div class="code">${esc(p.code)}</div><div class="ttl">${esc(inf.title || p.name)}</div>
         ${inf.location ? `<div class="loc">${I.pin}<span>${esc(inf.location)}</span></div>` : ''}
         <div class="tags">${(inf.tags || []).map(x => `<span>${esc(x)}</span>`).join('')}</div></div>
-      <div id="pjpic"></div>${isAdmin() ? `<div style="margin:-4px 0 12px"><label class="btn ghost sm">${t('Replace project picture')}<input type="file" id="pjpicup" accept="image/*" hidden></label></div>` : ''}
+      <div id="pjpic"></div>${isAdmin() ? `<div style="margin:-4px 0 12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" id="pjedit">${t('Edit project details')}</button><label class="btn ghost sm">${t('Replace project picture')}<input type="file" id="pjpicup" accept="image/*" hidden></label></div>` : ''}
       ${inf.description ? `<div class="card"><div class="ov-h">${t('About the project')}</div>${isAr() && inf.description_ar ? `<p class="pj-desc">${esc(inf.description_ar)}</p>` : `<p class="pj-desc" dir="ltr">${esc(inf.description)}</p>`}
         ${(inf.facts || []).length ? `<div class="facts">${inf.facts.map(f => `<div><b>${esc(isAr() && f.v_ar ? f.v_ar : f.v)}</b><span>${esc(t(f.l))}</span></div>`).join('')}</div>` : ''}</div>` : ''}
       <div class="card"><div class="ov-h">${t('Key dates')}</div>
@@ -4373,7 +4392,7 @@ Document Controller – MABANI`;
         <div class="bar" style="margin:8px 0 4px"><i style="width:${Math.round(pc * 100)}%;background:var(--slate)"></i></div>
         <div class="kd small muted"><span>${dayTxt}</span><span>${inf.duration_months ? t('{n} months', { n: inf.duration_months }) : ''}</span></div>
         <div class="kv" style="margin-top:10px"><span>${t('Approved EOT')}</span><b>${t('{n} days', { n: inf.eot_days || 0 })}</b>
-          <span>${t('Revised completion')}</span><b>${fmt(revised)}</b>${inf.baseline ? `<span>${t('Baseline')}</span><b>${esc(inf.baseline)}</b>` : ''}</div></div>
+          <span>${t('Revised completion')}</span><b>${fmt(revised)}</b>${inf.baseline ? `<span>${t('Baseline')}</span><b>${esc(inf.baseline)}</b>` : S.hasProg === false ? `<span>${t('Baseline')}</span><b>${t('Not approved yet')}</b>` : ''}</div></div>
       <div class="card"><div class="ov-h">${t('Variations')}</div>
         ${vo ? `<div class="kv"><span>${t('Approved variations')}</span><b>${ltr(String(vo.vo_approved_no ?? 0))}${seeAmt ? ` · ${aed(vo.vo_approved_value ?? 0)}` : ''}</b>
           <span>${t('Pending variations')}</span><b>${ltr(String(vo.vo_pending_no ?? 0))}${seeAmt ? ` · ${aed(vo.vo_pending_value ?? 0)}` : ''}</b>
@@ -4394,7 +4413,72 @@ Document Controller – MABANI`;
       ${team.length ? `<div class="card"><div class="ov-h">${t('Project team')}</div>${team.map(m => person(m.name, t(m.role), m.mobile, m.email)).join('')}</div>` : ''}
       ${inf.map_url ? `<a class="card maplink" href="${esc(inf.map_url)}" target="_blank" rel="noopener">${I.pin}<span>${t('Site location')}</span><b>${t('Open in Maps')} ›</b></a>` : ''}`);
     api.projPic(p.id).then(u => { const el = $('#pjpic'); if (u && el) el.innerHTML = `<img src="${u}" alt="${esc(inf.title || p.name)}" style="width:100%;border-radius:14px;display:block;margin:0 0 12px">`; }).catch(() => {});
+    if ($('#pjedit')) $('#pjedit').onclick = () => projectSheet(p, terms);
     const pu = $('#pjpicup'); if (pu) pu.onchange = async () => { const f = pu.files[0]; if (!f) return; try { await api.projPicPut(p.id, f); toast(t('Saved')); renderProject(); } catch (e) { toast(e.message, true); } };
+  }
+
+  // ------------------------------------------------------------ 2.44.0 (Amer 26-Dec): concrete casting register
+  const POUR = [['start', 'Start time'], ['finish', 'Finish time'], ['trucks', 'Trucks'], ['dn', 'Delivery note nos.'], ['wir', 'Inspection ref. (WIR no.)'], ['slump', 'Slump (mm)'], ['temp', 'Concrete temperature (°C)'], ['cubes', 'Cubes taken'], ['lab_ref', 'Lab report ref.'], ['r7', '7-day result (N/mm²)'], ['r28', '28-day result (N/mm²)']];
+  const m3 = v => v === null || v === undefined || v === '' ? '–' : ltr((+v).toLocaleString('en', { maximumFractionDigits: 2 }) + ' m³');
+  // cube results still to come: only for pours with cubes taken
+  const cubeDue = x => { const d = x.details || {}, out = []; if (!(+d.cubes > 0)) return out; for (const [k, n] of [['r7', 7], ['r28', 28]]) if (d[k] == null || d[k] === '') out.push({ n, on: addDays(x.cast_date, n), late: addDays(x.cast_date, n) <= today() }); return out; };
+  async function renderPours() {
+    if (!can('daily') && !can('view_progress') && !can('view_reports')) return renderHome();
+    shell('Concrete casting register', `<div class="empty">${t('Loading…')}</div>`, { back: true });
+    let L; try { L = await api.pours(S.project.id); } catch (e) { if (!/concrete_pours/.test(e.message)) throw e; shell('Concrete casting register', `<div class="card">${t('The register is not ready yet. The administrator must run the database update.')}</div>`, { back: true }); return; }
+    const ed = can('daily'), F = S.pourF = S.pourF && S.pourF.pid === S.project.id ? S.pourF : { pid: S.project.id, area: '' }, A = window.PC_AREAS;
+    const V = L.filter(x => !F.area || x.area === F.area), sum = V.reduce((a, x) => a + (+x.qty || 0), 0), due = V.filter(x => cubeDue(x).some(c => c.late)).length;
+    const areas = [...new Set(L.map(x => x.area).filter(Boolean))];
+    shell('Concrete casting register', `
+      ${ed ? `<button class="btn block mb" id="padd">+ ${t('Add pour')}</button>` : ''}
+      <div class="card"><div class="kv"><span>${t('Pours')}</span><b>${ltr(V.length)}</b><span>${t('Concrete placed')}</span><b>${m3(sum)}</b><span>${t('Cube results due')}</span><b ${due ? 'style="color:var(--late)"' : ''}>${ltr(due)}</b></div></div>
+      ${areas.length > 1 ? `<div class="chips" style="margin:0 0 10px"><button class="chip ${F.area ? '' : 'on'}" data-pa="">${t('All')}</button>${areas.map(a => `<button class="chip ${F.area === a ? 'on' : ''}" data-pa="${esc(a)}">${esc(t(A[a] || a))}</button>`).join('')}</div>` : ''}
+      ${V.length ? `<div class="list">${V.map(x => { const c = cubeDue(x), lt = c.filter(k => k.late), d = x.details || {}; return `<div class="item" data-pour="${x.id}"><div class="main"><div class="nm">${esc(x.element)}${x.location ? ` · <span dir="ltr">${esc(x.location)}</span>` : ''}</div>
+        <div class="meta">${fmt(x.cast_date)}${x.area ? ' · ' + esc(t(A[x.area] || x.area)) : ''} · <b>${m3(x.qty)}</b>${x.grade ? ` · <span dir="ltr">${esc(x.grade)}</span>` : ''}</div>
+        <div class="meta">${lt.length ? lt.map(k => `<span class="badge late">${t('{n}-day result due', { n: k.n })}</span>`).join(' ') : c.length ? `<span class="small muted">${t('Next cube result: {d}', { d: fmt(c[0].on) })}</span>` : d.r28 ? `<span class="badge ok">${t('28-day: {v} N/mm²', { v: ltr(d.r28) })}</span>` : ''}</div></div>${I.chev}</div>`; }).join('')}</div>
+        <button class="btn ghost block" id="pxl" style="margin-top:12px">${t('Download Excel')}</button>` : `<div class="empty">${t('No pours recorded yet.')}</div>`}`, { back: true });
+    if ($('#padd')) $('#padd').onclick = () => pourSheet(null, L);
+    $$('[data-pa]').forEach(b => b.onclick = () => { F.area = b.dataset.pa; soft(renderPours); });
+    $$('[data-pour]').forEach(r => r.onclick = () => pourSheet(L.find(x => String(x.id) === r.dataset.pour), L));
+    if ($('#pxl')) $('#pxl').onclick = async () => { try { const X = await loadXLSX(), num = v => v === '' || v == null ? null : +v;
+      const H = ['S/N', 'Casting date', 'Area', 'Element', 'Location', 'P6 activity', 'Grade', 'Supplier', 'Planned (m³)', 'Actual (m³)', ...POUR.map(p => p[1]), 'Remarks'], rows = V.slice().reverse().map((x, i) => { const d = x.details || {}; return [i + 1, Date.parse(x.cast_date + 'T00:00:00Z') / 864e5 + 25569, A[x.area] || x.area || '', x.element, x.location || '', x.activity_id || '', x.grade || '', x.supplier || '', num(x.qty_plan), num(x.qty), ...POUR.map(([k]) => ['trucks', 'slump', 'temp', 'cubes', 'r7', 'r28'].includes(k) ? num(d[k]) : d[k] || ''), x.remarks || '']; });
+      const n = rows.length, ws = X.utils.aoa_to_sheet([[`${S.project.code} – ${S.project.name}`], [`Concrete Casting Register – as at ${fmt(today()).replace(/[⁦⁩]/g, '')}`], [], H, ...rows, ['', '', '', '', '', '', '', 'Total', null, null]], {});
+      for (let i = 0; i < n; i++) { const c = ws['B' + (5 + i)]; if (c) c.z = 'dd-mmm-yy'; } for (const c of ['I', 'J']) ws[c + (5 + n)] = { t: 'n', f: `SUM(${c}5:${c}${4 + n})`, v: V.reduce((a, x) => a + (+(c === 'I' ? x.qty_plan : x.qty) || 0), 0), z: '#,##0.00' };
+      ws['!cols'] = [5, 12, 16, 34, 22, 20, 12, 22, 12, 12, 10, 10, 8, 22, 22, 11, 14, 11, 16, 14, 14, 36].map(w => ({ wch: w })); ws['!autofilter'] = { ref: `A4:V${4 + n}` };
+      const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, 'Casting register'); X.writeFile(wb, `${S.project.code} - Concrete Casting Register.xlsx`); } catch (e) { toast(e.message, true); } };
+  }
+  async function pourSheet(x, L) {
+    const isNew = !x, d = x?.details || {}, ed = can('daily'), dis = ed ? '' : 'disabled', A = window.PC_AREAS, acts = (S.hasProg === false ? [] : await loadActs().catch(() => [])).filter(a => /concrete casting|blinding|pcc|pil(e|ing)/i.test(a.name) && !/formwork|reinforcement|test/i.test(a.name));
+    const uniq = k => [...new Set(L.map(y => y[k]).filter(Boolean))], dl = (id, a) => `<datalist id="${id}">${a.map(v => `<option value="${esc(v)}">`).join('')}</datalist>`;
+    const f = (n, l, v, a = '') => `<div class="field"><label>${t(l)}</label><input class="input" name="${n}" value="${esc(v ?? '')}" ${a} ${dis}></div>`, num = 'inputmode="decimal" dir="ltr"';
+    const due = x ? cubeDue(x) : [];
+    sheet(`<h2>${t(isNew ? 'Add pour' : 'Concrete pour')}</h2><form id="pof" style="margin-top:12px">
+      <div class="two">${f('cast_date', 'Casting date', x?.cast_date || workDay(), `type="date" required max="${today()}"`)}<div class="field"><label>${t('Area')}</label><select class="input" name="area" ${dis}><option value=""></option>${Object.entries(A).map(([k, n]) => `<option value="${esc(k)}" ${x?.area === k ? 'selected' : ''}>${esc(t(n))}</option>`).join('')}</select></div></div>
+      ${f('element', 'Element', x?.element, `required maxlength="120" list="pel" placeholder="${t('e.g. Pile caps and tie beams')}"`)}${dl('pel', uniq('element'))}
+      ${f('location', 'Location (grid, level, mark)', x?.location, 'maxlength="160" dir="ltr"')}
+      ${acts.length ? `<div class="field"><label>${t('P6 activity')}</label><select class="input" name="activity_id" ${dis}><option value=""></option>${acts.map(a => `<option value="${esc(a.activity_id)}" ${x?.activity_id === a.activity_id ? 'selected' : ''}>${esc(a.activity_id)} – ${esc(a.name)}</option>`).join('')}</select></div>` : ''}
+      <div class="two">${f('grade', 'Concrete grade', x?.grade, 'maxlength="60" list="pgr" dir="ltr"')}${f('supplier', 'Supplier', x?.supplier, 'maxlength="80" list="psu" dir="ltr"')}</div>${dl('pgr', uniq('grade'))}${dl('psu', uniq('supplier'))}
+      <div class="two">${f('qty_plan', 'Planned quantity (m³)', x?.qty_plan, num)}${f('qty', 'Actual quantity (m³)', x?.qty, num)}</div>
+      <div class="two">${f('start', 'Start time', d.start, 'type="time"')}${f('finish', 'Finish time', d.finish, 'type="time"')}</div>
+      <div class="two">${f('trucks', 'Trucks', d.trucks, num)}${f('dn', 'Delivery note nos.', d.dn, 'dir="ltr"')}</div>
+      ${f('wir', 'Inspection ref. (WIR no.)', d.wir, 'dir="ltr"')}
+      <div class="section-h"><h2>${t('Tests')}</h2></div>
+      <div class="two">${f('slump', 'Slump (mm)', d.slump, num)}${f('temp', 'Concrete temperature (°C)', d.temp, num)}</div>
+      <div class="two">${f('cubes', 'Cubes taken', d.cubes, num)}${f('lab_ref', 'Lab report ref.', d.lab_ref, 'dir="ltr"')}</div>
+      <div class="two">${f('r7', '7-day result (N/mm²)', d.r7, num)}${f('r28', '28-day result (N/mm²)', d.r28, num)}</div>
+      ${due.length ? `<p class="small muted">${due.map(k => t('{n}-day result due {d}', { n: k.n, d: fmt(k.on) })).join(' · ')}</p>` : ''}
+      <div class="field"><label>${t('Remarks')}</label><textarea class="input" name="remarks" rows="2" maxlength="400" ${dis}>${esc(x?.remarks || '')}</textarea></div>
+      <div class="err" id="poe"></div>${ed ? `<button class="btn block">${t('Save')}</button>` : ''}
+      ${x && (isAdmin() || (x.entered_by === S.me.id && Date.now() - new Date(x.entered_at) < 864e5)) ? `<button type="button" class="btn ghost block" id="pod" style="margin-top:8px;color:var(--late)">${t('Delete')}</button>` : ''}</form>`, (el, close) => { el.guard = ed;
+      if ($('#pod', el)) $('#pod', el).onclick = async () => { if (!confirm(t('Delete this pour?'))) return; try { await api.delPour(x.id); close(); toast(t('Deleted')); quiet(renderPours); } catch (e) { toast(e.message, true); } };
+      $('#pof', el).onsubmit = async ev => { ev.preventDefault(); if (!ed) return; const fd = new FormData(ev.target), v = k => String(fd.get(k) || '').trim(), err = m => { $('#poe', el).textContent = m; };
+        const N = {}; for (const k of ['qty_plan', 'qty', 'trucks', 'slump', 'temp', 'cubes', 'r7', 'r28']) { const y = v(k).replace(',', '.'); if (y && !(Number.isFinite(+y) && +y >= 0)) return err(t('Check the numbers entered.')); N[k] = y ? +y : null; }
+        if (v('cast_date') > today()) return err(t('The casting date cannot be in the future.'));
+        const det = { ...d }; for (const [k] of POUR) det[k] = k in N ? N[k] : v(k) || null;
+        const b = $('button.btn.block', ev.target); b.disabled = true;
+        try { await api.savePour(S.project.id, x?.id || null, { cast_date: v('cast_date'), area: v('area') || null, element: v('element'), location: v('location') || null, activity_id: acts.length ? v('activity_id') || null : x?.activity_id || null, grade: v('grade') || null, supplier: v('supplier') || null, qty_plan: N.qty_plan, qty: N.qty, remarks: v('remarks') || null, details: det }); close(); toast(t('Saved')); quiet(renderPours); }
+        catch (e) { b.disabled = false; err(e.message); } };
+    });
   }
 
   // ------------------------------------------------------------ PAYMENTS (Finance Manager uploads the Finance Update workbook)
@@ -4580,7 +4664,7 @@ Document Controller – MABANI`;
   async function renderDaily() {
     if (!can('daily') && !can('view_progress')) return renderHome();
     const ro = !can('daily');
-    D.day = D.day || today();
+    D.day = D.day || workDay();
     shell('Daily manpower & equipment', `<div class="empty">${t('Loading…')}</div>`);
     S.res = S.res || await api.resources(S.project.id);
     const cur = await api.daily(S.project.id, D.day);
@@ -4593,7 +4677,7 @@ Document Controller – MABANI`;
     D.extra = D.extra || [];
     const extraCodes = [...new Set([...(src.equipment || []).map(r => r.resource_code).filter(c => c.startsWith('X:')), ...D.extra])];
     extraCodes.forEach(c => { if (!eq.some(r => r.code === c)) eq.push({ code: c, name: c.slice(2), extra: true }); });
-    const isFri = new Date(D.day + 'T00:00:00').getDay() === 5;
+    const offDow = new Date(D.day + 'T00:00:00Z').getUTCDay() || 7, isFri = !(await siteCal()).workdays.includes(offDow);
     // this report week (Monday – Sunday cut-off): average per working day that has an entry, as used in the reports
     const dow = new Date(D.day + 'T00:00:00Z').getUTCDay(), wkFrom = addDays(D.day, -((dow + 6) % 7)), wkTo = addDays(wkFrom, 6);
     const wk = await api.dailyRange(S.project.id, wkFrom, wkTo).catch(() => []);
@@ -4606,7 +4690,7 @@ Document Controller – MABANI`;
       <td><input class="num" inputmode="numeric" aria-label="${esc(r.name)} – ${t('Sub')}" data-c="${esc(r.code)}" data-k="subcontractor" value="${val(src.manpower, r.code, 'subcontractor')}"></td>
       <td><span class="tot" data-t="${esc(r.code)}"></span></td></tr>`).join('');
     const rowsE = eq.map(r => `<tr><td>${esc(r.extra ? r.name : t(r.name))}${r.extra ? ` <span class="badge">${t('Not in list')}</span>` : ''}</td><td><input class="num" inputmode="numeric" aria-label="${esc(r.name)} – ${t('Qty')}" data-c="${esc(r.code)}" data-k="qty" value="${val(src.equipment, r.code, 'qty')}"></td></tr>`).join('');
-    const note = isFri ? t('Friday – non-working day on the site calendar') : prev ? t('Pre-filled from {d} – check and save', { d: fmt(prev.day) }) : (cur.manpower.length ? `<span class="badge ok">${t('Saved')}</span>` : '');
+    const note = isFri ? t(offDow === 5 ? 'Friday – non-working day on the site calendar' : 'Non-working day on the site calendar') : prev ? t('Pre-filled from {d} – check and save', { d: fmt(prev.day) }) : (cur.manpower.length ? `<span class="badge ok">${t('Saved')}</span>` : '');
     shell('Daily manpower & equipment', `
       <div class="two" style="margin-bottom:12px"><input class="input" type="date" id="day" aria-label="${t('Date')}" value="${D.day}" max="${today()}"><div class="small muted" style="align-self:center">${note}</div></div>
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:-4px 2px 10px"><div class="small muted" id="wx"></div>${!ro && !prev && !isFri ? `<button class="linkbtn" id="cpy" style="flex:none">${t('Copy previous day')}</button>` : ''}</div>
@@ -4674,7 +4758,7 @@ Document Controller – MABANI`;
       <div class="card">
         <div class="field"><label>${t('Purpose')}</label><div class="chips">${PURPOSES.map(([k, l]) => `<button class="chip ${U.purpose === k ? 'on' : ''}" data-pu="${k}">${t(l)}</button>`).join('')}</div></div>
         ${U.purpose === 'closeout' ? `<div class="field"><label>${t('Closeout item')}</label><select class="input" id="item">${items.map(i => `<option ${U.item === i ? 'selected' : ''}>${esc(i)}</option>`).join('')}</select></div>` : ''}
-        ${U.purpose === 'qaqc' ? `<div class="field"><label>${t('Inspection ref. (WIR no.)')}</label><input class="input" id="item" dir="ltr" placeholder="P241-WIR-STR-012" value="${esc(U.ref || '')}"></div>` : ''}
+        ${U.purpose === 'qaqc' ? `<div class="field"><label>${t('Inspection ref. (WIR no.)')}</label><input class="input" id="item" dir="ltr" placeholder="${esc(S.project.code)}-WIR-STR-012" value="${esc(U.ref || '')}"></div>` : ''}
         <div class="field"><label>${t('Area')}</label><select class="input" id="area">${areas.map(([k, v]) => `<option value="${esc(k)}" ${U.area === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>
         <div class="field"><label>${t('Caption')}</label><input class="input" id="cap" placeholder="${t(capHint)}" value="${esc(U.cap || '')}"></div>
         <label class="drop" for="pf">${I.cam}<div><b>${t(U.pending?.length ? 'Add more photos' : 'Take or choose photos')}</b></div><div class="small muted">${t('Check them below, then tap Upload')}</div></label>
@@ -4717,7 +4801,7 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
         for (const [i, f] of P.entries()) {
           $('#pst').textContent = t('Uploading {a} of {b}…', { a: i + 1, b: P.length });
           // site photo: 2560 px high quality (kept in the archive) + a small preview for the lists
-          try { const blob = await shrink(f.file, 2560, 0.9), thumb = await shrink(f.file, 480, 0.75); await api.uploadPhoto(S.project.id, blob, { area, caption: caption || null, taken_on: today(), purpose: U.purpose, item }, thumb); n++; f.done = true; } catch (err) { toast(err.message, true); }
+          try { const blob = await shrink(f.file, 2560, 0.9), thumb = await shrink(f.file, 480, 0.75); await api.uploadPhoto(S.project.id, blob, { area, caption: caption || null, taken_on: workDay(), purpose: U.purpose, item }, thumb); n++; f.done = true; } catch (err) { toast(err.message, true); }
         }
         const left = P.filter(f => !f.done); P.filter(f => f.done).forEach(f => URL.revokeObjectURL(f.url)); U.pending = left;
         if (n) { toast(t('{n} photo(s) uploaded', { n })); U.cap = ''; }
@@ -4748,6 +4832,7 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
         <div class="${u.email_sig ? 'two' : ''}"><label class="btn ghost block" style="margin:0">${u.email_sig ? t('Replace') : t('Upload signature image')}<input type="file" id="esig" accept="image/*" hidden></label>${u.email_sig ? `<button class="btn ghost block" id="esigx">${t('Remove')}</button>` : ''}</div></div>
       <div class="section-h"><h2>${t('My projects')}</h2></div>
       <div class="list" style="margin-bottom:14px">${projRows}</div>
+      ${isAdmin() ? `<button class="btn ghost block mb" id="addproj">+ ${t('Add project')}</button>` : ''}
       <button class="btn ghost block mb" id="lang">${isAr() ? 'English' : 'العربية'}</button>
       <button class="btn ghost block mb" id="cpw">${t('Change password')}</button>
       <button class="btn ghost block mb" onclick="location.hash='#/settings'">${t('Settings')}</button>
@@ -4756,7 +4841,8 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
       ${!standalone ? `<div class="card flat"><h3>${t('Install on this device')}</h3><p class="small muted" style="margin:6px 0 0">${/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? `${t('iPhone: open in Safari → Share → Add to Home Screen.')}<br>${t('Android: open in Chrome → ⋮ menu → Install app.')}` : t('Laptop / PC: in Chrome or Edge, click the install icon at the right of the address bar → Install. Then right-click the PMCS icon on the taskbar → Pin to taskbar.')}</p></div>` : ''}
       <button class="btn dark block" id="so">${t('Sign out')}</button>
       <p class="small muted" style="text-align:center;margin-top:14px">${t('Last sign-in')}: ${u.last_sign_in_at ? new Date(u.last_sign_in_at).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '–'} · ${t('Version')} ${CFG.version}</p>`);
-    $$('.item[data-p]').forEach(r => r.onclick = () => { selectProject(S.projects.find(p => p.id === r.dataset.p)); renderAccount(); });
+    $$('.item[data-p]').forEach(r => r.onclick = () => { if (r.dataset.p !== S.project?.id) openProject(S.projects.find(p => p.id === r.dataset.p)); });
+    if ($('#addproj')) $('#addproj').onclick = () => projectSheet(null);
     bindLang(renderAccount);
     $('#esig').onchange = async e => { const f = e.target.files[0]; if (!f) return;
       try { const img = await createImageBitmap(f), w = Math.min(650, img.width), c = document.createElement('canvas'); c.width = w; c.height = Math.round(img.height * w / img.width);
@@ -4942,7 +5028,7 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
       <div class="card"><h2 style="margin-top:0">${t('Dashboard workbook for the next report')}</h2><p class="small muted" style="margin-top:0">${t('The app fills the last issued dashboard with the latest P6 export (same as macro "0. Import P6"), the data date and this week’s manpower from Daily. All formulas and macros stay as they are. Open it in Excel, then: photos, issues, "Save to log", "Export PDF", and upload it below.')}</p>
       <div id="dwst" class="small muted">${t('Loading…')}</div><button class="btn block" id="dwgo" style="margin-top:10px" disabled>${t('Prepare the dashboard workbook')}</button></div>
       <div class="card"><h2 style="margin-top:0">${t('Overview – issued reports')}</h2><p class="small muted" style="margin-top:0">${t('Upload the Progress Dashboard workbook after "Save to log". Every row of its Log sheet becomes an issued report in the app (existing dates are updated).')}</p>
-      <label class="drop" for="df">${I.upload}<div><b>${t('Choose Progress Dashboard (.xlsm)')}</b></div><div class="small muted">P241 - Al Sader Mosque - Progress Dashboard.xlsm</div></label>
+      <label class="drop" for="df">${I.upload}<div><b>${t('Choose Progress Dashboard (.xlsm)')}</b></div><div class="small muted">${esc(S.project.code)} - ${esc((S.project.name || '').split(' with ')[0])} - Progress Dashboard.xlsm</div></label>
       <input type="file" id="df" accept=".xlsm,.xlsx" class="hidden">
       <label class="drop" for="dpf" style="margin-top:8px;padding:10px">${I.upload}<div class="small"><b id="dpfn">${t('Issued PDF of the latest report (optional)')}</b></div></label><input type="file" id="dpf" accept=".pdf" class="hidden">
       <div id="dr"></div></div></div><div id="planbox"></div>`, { back: true });
@@ -4990,7 +5076,7 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
     $('#pst').innerHTML = st.activities ? t('Loaded: {n} activities · data date {d}', { n: st.activities, d: fmt(st.dataDate) }) : `<b class="err">${t('No programme loaded yet – load the baseline first.')}</b>`;
     const setMode = m => { mode = m; $$('[data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === m));
       $('#mdesc').textContent = m === 'baseline' ? t('Baseline: activity list, baseline dates, calendars, trades and equipment, logic. Use once per project, or for a new approved baseline revision.') : t('P6 update: actual start/finish, remaining duration and status from the latest updated P6 programme. Baseline dates are never changed.');
-      $('#xhint').textContent = m === 'baseline' ? t('e.g. {f}', { f: 'P241 - Al Sader Mosque - Baseline Programme Rev.01.xer' }) : t('The latest P6 update XER, e.g. {f}', { f: 'Al Sader Mosque - Updated Programme - <cut-off date>.xer' }); $('#xr').innerHTML = ''; $('#xf').value = ''; $('#dashbox').classList.toggle('hidden', m === 'baseline'); };
+      $('#xhint').textContent = m === 'baseline' ? t('e.g. {f}', { f: `${esc(S.project.code)} - Baseline Programme Rev.01.xer` }) : t('The latest P6 update XER, e.g. {f}', { f: `${esc(S.project.code)} - Updated Programme - <cut-off date>.xer` }); $('#xr').innerHTML = ''; $('#xf').value = ''; $('#dashbox').classList.toggle('hidden', m === 'baseline'); };
     $$('[data-m]').forEach(b => b.onclick = () => setMode(b.dataset.m)); setMode(mode);
     $('#xf').onchange = async e => {
       const file = e.target.files[0]; if (!file) return;
@@ -4998,6 +5084,7 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
       const byKind = {}; prog.activities.forEach(a => byKind[a.kind] = (byKind[a.kind] || 0) + 1);
       const withActual = prog.activities.filter(a => a.act_start).length;
       let warn = prog.projectCode && !prog.projectCode.startsWith(S.project.code) ? `<p class="err">P6 project code "${esc(prog.projectCode)}" does not start with ${esc(S.project.code)} – check you chose the right file.</p>` : '';
+      if (warn) { $('#xr').innerHTML = `<div class="card"><h2 dir="ltr">${esc(file.name)}</h2>${warn}<p class="small muted">${t('This file belongs to another project. It was not loaded.')}</p></div>`; return; }   // 2.44.0
       let upd = null;
       if (mode === 'baseline') {
         if (withActual > prog.activities.length * 0.05) warn += `<p class="err">${t('{n} activities have actual dates – this looks like a P6 update, not a baseline.', { n: withActual })}</p>`;
@@ -5032,14 +5119,89 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
         <button class="btn block" id="load" style="margin-top:16px">${t('Load into {p}', { p: esc(S.project.code) })}</button><p class="small muted" id="step"></p></div>`;
       $('#load').onclick = async () => {
         $('#load').disabled = true;
-        try { if (st.activities && !confirm(t('Replace the baseline dates of all activities?'))) { $('#load').disabled = false; return; } await api.importProgramme(S.project.id, prog, s => $('#step').textContent = s + '…', 'baseline'); await api.saveP6Export(S.project.id, file, prog.dataDate); if (api.p6ForecastPut) await api.p6ForecastPut(S.project.id, { dataDate: prog.dataDate, act: prog.forecast }).catch(e => console.warn('forecast', e)); RV.pid = null; RV.xer = null; $('#step').textContent = 'Done.'; S.acts = null; S.res = null; toast(t('Programme loaded')); }
+        try { if (st.activities && !confirm(t('Replace the baseline dates of all activities?'))) { $('#load').disabled = false; return; } await api.importProgramme(S.project.id, prog, s => $('#step').textContent = s + '…', 'baseline'); await api.saveP6Export(S.project.id, file, prog.dataDate); if (api.p6ForecastPut) await api.p6ForecastPut(S.project.id, { dataDate: prog.dataDate, act: prog.forecast }).catch(e => console.warn('forecast', e)); RV.pid = null; RV.xer = null; S.hasProg = null; S.cal6 = null; $('#step').textContent = 'Done.'; S.acts = null; S.res = null; toast(t('Programme loaded')); }
         catch (err) { toast(err.message, true); $('#load').disabled = false; }
       };
     };
   }
 
+  // ------------------------------------------------------------ 2.44.0: project without a baseline yet
+  // Site records, documents, procurement, BOQ and payments work from the first day; planned %, delays and reports wait for the approved baseline.
+  const NEEDS_BASE = { '#/overview': 'Overview', '#/progress': 'Construction progress', '#/review': 'Review & approve', '#/issue': 'Issue the report', '#/compare': 'Compare reports' };
+  const noBaseCard = () => `<div class="card" id="nobase"><b>${t('Baseline not approved yet')}</b><p class="small muted" style="margin:6px 0 0">${t('Planned %, delays, S-curve, milestones and the weekly report start after the approved baseline is loaded. Daily reports, HSE, photos, submittals, procurement, BOQ and payments can be used now.')}</p>${isAdmin() ? `<button class="btn ghost sm" style="margin-top:10px" onclick="location.hash='#/admin/import'">${t('Load the approved baseline')}</button>` : ''}</div>`;
+  function renderNoBase(h) { shell(NEEDS_BASE[h], noBaseCard(), { back: h !== '#/overview' }); }
+
+  // ------------------------------------------------------------ ADMIN: ADD PROJECT / PROJECT DETAILS (2.44.0)
+  const WD = [[6, 'Sat'], [7, 'Sun'], [1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri']];
+  function projectSheet(p, terms) {
+    const isNew = !p, inf = p?.info || {}, con = (inf.contacts || []).find(c => /consult/i.test(c.company || '')) || (inf.contacts || [])[0] || {}, wd = inf.workdays || [6, 7, 1, 2, 3, 4], from = S.project;
+    const pc = v => v === null || v === undefined ? '' : +(v * 100).toFixed(4);
+    const f = (n, l, v, a = '') => `<div class="field"><label>${t(l)}</label><input class="input" name="${n}" value="${esc(v ?? '')}" ${a}></div>`;
+    const num = 'inputmode="decimal" dir="ltr"';
+    sheet(`<h2>${t(isNew ? 'Add project' : 'Edit project details')}</h2><p class="small muted" style="margin:4px 0 0">${t('Leave a field empty when it is not known yet. It can be added later.')}</p>
+      <form id="pf" style="margin-top:12px">
+        <div class="two">${f('code', 'Project code', p?.code, `dir="ltr" required placeholder="P000" ${isNew ? '' : 'disabled'}`)}${f('name', 'Short name', p?.name, 'dir="ltr" required')}</div>
+        ${f('title', 'Full project title', inf.title, 'dir="ltr"')}${f('location', 'Location', inf.location, 'dir="ltr"')}
+        <div class="section-h"><h2>${t('Contract')}</h2></div>
+        <div class="two">${f('commencement', 'Commencement', p?.commencement, 'type="date"')}${f('completion', 'Completion', p?.completion, 'type="date"')}</div>
+        <div class="two">${f('contract_no', 'Contract No.', inf.contract_no, 'dir="ltr"')}${f('form_of_contract', 'Form of contract', inf.form_of_contract, 'dir="ltr"')}</div>
+        ${f('contract_sum', 'Contract sum (AED, excl. VAT)', terms?.contract_sum, num)}
+        <div class="two">${f('advance_pct', 'Advance payment %', pc(terms?.advance_pct), num)}${f('advance_recovery_pct', 'Advance recovery %', pc(terms?.advance_recovery_pct), num)}</div>
+        ${f('retention_pct', 'Retention %', pc(terms?.retention_pct), num)}
+        ${f('employer', 'Employer', inf.employer, 'dir="ltr"')}${f('consultant', 'Consultant (Engineer)', inf.consultant, 'dir="ltr"')}
+        <div class="two">${f('c_name', 'Consultant contact', con.name, 'dir="ltr"')}${f('c_title', 'Job title', con.title, 'dir="ltr"')}</div>
+        <div class="two">${f('c_email', 'Email', con.email, 'dir="ltr" type="email"')}${f('c_phone', 'Mobile', con.phone, 'dir="ltr" inputmode="tel"')}</div>
+        <div class="section-h"><h2>${t('Site and reports')}</h2></div>
+        <div class="field"><label>${t('Buildings and areas')}</label><textarea class="input" name="areas" rows="4" dir="ltr" placeholder="BLD = Main Building&#10;EXT = External Works">${esc(areasOf(p).map(x => `${x.c} = ${x.n}`).join('\n'))}</textarea><div class="hint">${t('One per line: area code = name. Use the same codes as the WBS and activity IDs in P6.')}</div></div>
+        <div class="field"><label>${t('Working days')}</label><div class="chips">${WD.map(([k, l]) => `<label class="chip" style="cursor:pointer"><input type="checkbox" name="wd" value="${k}" ${wd.includes(k) ? 'checked' : ''} style="margin-inline-end:5px">${t(l)}</label>`).join('')}</div><div class="hint">${t('Used until the baseline is loaded. After that the P6 site calendar is used.')}</div></div>
+        <div class="two">${f('dsr_start', 'First day of daily reports', inf.dsr_start, 'type="date"')}${f('review_days', 'Consultant review (working days)', inf.review_days ?? 7, num)}</div>
+        <div class="two">${f('shift_start', 'Working hours: start', inf.shift_start, 'type="time"')}${f('shift_end', 'Working hours: finish', inf.shift_end || inf.dsr_day_end, 'type="time"')}</div>
+        <p class="small muted" style="margin:-4px 0 10px">${t('The daily report opens when the working hours finish. A finish after midnight counts for the day the shift started.')}</p>
+        ${f('day_hours', 'Man-hours per man-day', inf.day_hours ?? 8, num)}
+        <div class="two">${f('lat', 'Site latitude (weather)', inf.lat, num)}${f('lon', 'Site longitude (weather)', inf.lon, num)}</div>
+        ${f('weather_place', 'Weather location name', inf.weather_place, 'dir="ltr"')}
+        ${isNew && from ? `<label class="perm" style="margin:6px 0 4px"><input type="checkbox" name="copy" checked><span>${t('Copy the trade and equipment lists and public holidays from {p}', { p: esc(from.code) })}</span></label>` : ''}
+        <p class="small muted">${t('The weekly cut-off is Sunday for all projects.')}</p>
+        <div class="err" id="pe"></div><button class="btn block">${t(isNew ? 'Create project' : 'Save changes')}</button></form>`, (el, close) => { el.guard = true;
+      $('#pf', el).onsubmit = async ev => { ev.preventDefault();
+        const fd = new FormData(ev.target), v = k => String(fd.get(k) || '').trim() || null, err = m => { $('#pe', el).textContent = m; $('#pe', el).scrollIntoView({ block: 'center' }); }, bt = $('button.btn.block', ev.target);
+        const n = k => { const x = v(k); if (x === null) return null; const y = +x.replace(/[,\s]/g, ''); return Number.isFinite(y) ? y : NaN; };
+        const code = isNew ? (v('code') || '').toUpperCase() : p.code;
+        if (isNew && !/^P\d{3}[A-Z0-9-]*$/.test(code)) return err(t('The project code is P and three digits, e.g. P123.'));
+        if (isNew && S.projects.some(x => x.code === code)) return err(t('Project {p} already exists.', { p: code }));
+        if (v('commencement') && v('completion') && v('completion') <= v('commencement')) return err(t('Completion must be after commencement.'));
+        const nums = {}; for (const k of ['contract_sum', 'advance_pct', 'advance_recovery_pct', 'retention_pct', 'lat', 'lon', 'review_days', 'day_hours']) { nums[k] = n(k); if (Number.isNaN(nums[k])) return err(t('Check the numbers entered.')); }
+        for (const k of ['advance_pct', 'advance_recovery_pct', 'retention_pct']) { if (nums[k] !== null && (nums[k] < 0 || nums[k] > 100)) return err(t('Percentages are between 0 and 100.')); if (nums[k] !== null) nums[k] = +(nums[k] / 100).toFixed(4); }
+        if (v('shift_start') && !v('shift_end')) return err(t('Enter the finish time too.'));
+        if (nums.review_days !== null && nums.review_days < 1 || nums.day_hours !== null && (nums.day_hours <= 0 || nums.day_hours > 24)) return err(t('Check the numbers entered.'));
+        const areas = [], bad = []; (v('areas') || '').split('\n').map(x => x.trim()).filter(Boolean).forEach(x => { const m = /^([A-Za-z0-9]{2,5})\s*[=:–-]\s*(.+)$/.exec(x); if (m && !areas.some(a => a.c === m[1].toUpperCase())) areas.push({ c: m[1].toUpperCase(), n: m[2].trim() }); else bad.push(x); });
+        if (bad.length) return err(t('Check this area line: {x}', { x: bad[0] }));
+        const wds = fd.getAll('wd').map(Number); if (!wds.length) return err(t('Select the working days.'));
+        const info = { title: v('title'), location: v('location'), contract_no: v('contract_no'), form_of_contract: v('form_of_contract'), employer: v('employer'), consultant: v('consultant'), dsr_start: v('dsr_start'), shift_start: v('shift_start'), shift_end: v('shift_end'), review_days: nums.review_days, day_hours: nums.day_hours, lat: nums.lat, lon: nums.lon, weather_place: v('weather_place'), workdays: wds };
+        Object.keys(info).forEach(k => { if (info[k] === null && (isNew || inf[k] === undefined || inf[k] === null)) delete info[k]; });   // nothing empty is written for a field that was empty before
+        if (areas.length || inf.areas) info.areas = areas;
+        const c0 = { name: v('c_name'), title: v('c_title') || '', email: v('c_email') || '', phone: v('c_phone') || '' };
+        if (c0.name) { const list = (inf.contacts || []).slice(), i = list.indexOf(con), row = { ...con, ...c0, company: con.company || `${v('consultant') || ''} (Consultant)`.trim() }; if (i >= 0) list[i] = row; else list.push(row); info.contacts = list; }
+        const tm = { contract_sum: nums.contract_sum, advance_pct: nums.advance_pct, advance_recovery_pct: nums.advance_recovery_pct, retention_pct: nums.retention_pct };
+        const row = { name: v('name'), commencement: v('commencement'), completion: v('completion') }; if (isNew) row.code = code;
+        bt.disabled = true;
+        try {
+          const copy = isNew && fd.get('copy') && from ? from.id : null;
+          if (copy) { const cs = await api.calendars(copy).catch(() => []), c = cs.find(x => /6 day site/i.test(x.name)) || cs[0]; if (c?.holidays?.length) info.holidays = c.holidays; }
+          const r = await api.saveProject(p?.id || null, row, info, Object.values(tm).some(x => x !== null) || terms ? tm : null, copy);
+          S.projects = await api.projects(); const np = S.projects.find(x => x.id === r.id) || r; close();
+          if (!isNew) { S.project = np; setAreas(np); toast(t('Saved')); return renderProject(); }
+          const all = (await api.users().catch(() => [])).filter(u => !u.is_admin && u.status !== 'inactive' && (u.access || []).some(a => a.project_id === null));
+          sheet(`<h2>${t('Project {p} is created', { p: esc(np.code) })}</h2><p class="small muted">${all.length ? t('These people have access to all projects, so they see it now:') : t('Only the administrator sees it now.')}</p>${all.length ? `<div class="list" style="margin-bottom:12px">${all.map(u => `<div class="item"><div class="main"><div class="nm">${esc(displayName(u))}</div><div class="meta">${esc(t(u.access.find(a => a.project_id === null).preset || 'Custom'))}</div></div></div>`).join('')}</div>` : ''}
+            <p class="small muted">${t('Give the project team access under Users & permissions.')}</p><button class="btn block" id="pgo">${t('Open {p}', { p: esc(np.code) })}</button><button class="btn ghost block" id="pus" style="margin-top:10px">${t('Users & permissions')}</button>`,
+            (e2, c2) => { $('#pgo', e2).onclick = () => { c2(); openProject(np); }; $('#pus', e2).onclick = () => { c2(); location.hash = '#/admin/users'; }; });
+        } catch (e) { bt.disabled = false; err(e.message); }
+      };
+    });
+  }
+
   // ------------------------------------------------------------ ROUTER / BOOT
-  const routes = { '#/model': renderModel, '#/boq': renderBoq, '#/dsr': renderDsr, '#/weather': renderWeather, '#/hselog': renderHseLog, '#/home': renderHome, '#/progress': renderProgress, '#/daily': renderDaily, '#/photos': renderPhotos, '#/account': renderAccount,
+  const routes = { '#/pours': renderPours, '#/model': renderModel, '#/boq': renderBoq, '#/dsr': renderDsr, '#/weather': renderWeather, '#/hselog': renderHseLog, '#/home': renderHome, '#/progress': renderProgress, '#/daily': renderDaily, '#/photos': renderPhotos, '#/account': renderAccount,
     '#/settings': renderSettings, '#/overview': renderOverview, '#/reports': renderReports, '#/compare': renderCompare, '#/engineering': renderEngineering, '#/qaqc': renderQAQC, '#/procurement': renderProcurement, '#/delivery': renderDelivery, '#/project': renderProject, '#/payments': renderPayments, '#/gallery': renderGallery, '#/reportphotos': renderReportPhotos, '#/safety': renderSafety, '#/makereports': renderMakeReports, '#/review': renderReview, '#/activity': renderActivity, '#/issues': renderIssues, '#/issue': renderIssue, '#/registers': renderIssues, '#/authorities': renderAuthorities, '#/admin/import': renderImport, '#/admin/users': renderUsers };
   async function route() {
     $$('.sheet-bg').forEach(x => x.remove());
@@ -5050,7 +5212,8 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
     if (h !== '#/model' && S.m3v) { try { S.m3v.dispose(); } catch (e) {} S.m3v = null; if (S.m3play) { clearInterval(S.m3play); S.m3play = null; } }
     if (/[?&]n=1/.test(location.search)) { S.goNew = true; history.replaceState(null, '', location.pathname + location.hash); }   // opened from a phone notification
     await loadNew().catch(() => {});
-    try { await (routes[h] || renderHome)();
+    if (S.project && S.hasProg == null) S.hasProg = await api.programmeStatus(S.project.id).then(x => x.activities > 0).catch(() => true);
+    try { await (NEEDS_BASE[h] && S.hasProg === false ? () => renderNoBase(h) : routes[h] || renderHome)();
       if (S.goNew && (location.hash.split('?')[0] || '#/overview') === h) { S.goNew = false; setTimeout(goToNew, 300); }
       if (AUTO.includes(h)) setTimeout(() => { if ((location.hash.split('?')[0]) === h) markSeen(NEWK[h].map(k => [k, '*'])); }, 1500);
     } catch (err) { if ((location.hash.split('?')[0] || '#/overview') !== h) return; console.error(err); toast(err.message, true); }
