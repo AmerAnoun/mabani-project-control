@@ -931,7 +931,7 @@
         ${up && F ? `<p class="small" style="margin:12px 0 0"><b>${t('Tap an item below to enter its dates and status. No Excel needed.')}</b></p>` : ''}${up ? `<details class="xls" ${F ? '' : 'open'}><summary>${t('Use Excel instead')}</summary><p class="small muted" style="margin:12px 0 6px">${t('Update the dates and status in the Excel matrix, then upload it here. It replaces the previous version and everyone can download it.')}</p>
           <label class="drop" for="af">${I.upload}<div><b>${t('Upload the updated matrix (.xlsx)')}</b></div><div class="small muted">${esc(S.project.code)} - Authority Matrix Rev.01.xlsx</div></label><input type="file" id="af" accept=".xlsx" class="hidden"><div id="ar"></div></details>` : ''}</div>
       ${feed ? `<div class="card"><div class="ov-h">${t('For the next P6 update')}</div>
-        ${feed.rows.length ? `<p class="small muted" style="margin:0 0 8px">${t('Actual dates in the matrix that the P6 update of {d} does not show yet.', { d: fmt(feed.dd) })}</p>
+        ${feed.rows.length ? `<p class="small muted" style="margin:0 0 8px">${t('Actual dates in the matrix that the P6 update of {d} does not show yet.', { d: fmt(feed.dd) })} ${t('Linked dates go into the next Review & approve and the P6 file by themselves.')}</p>
           <div class="list">${feed.rows.map(r => `<div class="item"><div class="main"><div class="nm" dir="ltr">${r.act ? esc(r.act) : `<span style="color:var(--late)">${t('No P6 activity linked')}</span>`} · ${t(r.field)} ${fmt(r.date)}</div>
             <div class="meta">${esc(r.item)}${r.p6 ? ' · ' + t('P6 shows {d}', { d: fmt(r.p6) }) : ''}</div></div></div>`).join('')}</div>
           <button class="btn ghost block" id="acp" style="margin-top:8px">${t('Copy the list')}</button>` : `<p class="small muted" style="margin:0">${t('P6 already shows every actual date of the matrix.')}</p>`}</div>` : ''}
@@ -1543,8 +1543,8 @@
     const pid = S.project.id;
     if (RV.pid !== pid || rerun) {
       shell('Review & approve', `<div class="empty">${t('Loading…')}</div>`, { back: true });
-      const [acts, cals, links, subs, procs, up, dns, entries, periods, reps, files, checks] = await Promise.all([api.activities(pid), api.calendars(pid), api.links(pid), api.subItems(pid).catch(() => []), api.procItems(pid).catch(() => []),
-        api.subLatest(pid).catch(() => null), api.dns(pid).catch(() => []), api.progressEntries(pid), api.periods(pid).catch(() => []), api.reports(pid).catch(() => []), api.p6Files(pid).catch(() => []), api.entryChecks(pid).catch(() => null)]);
+      const [acts, cals, links, subs, procs, up, dns, entries, periods, reps, files, checks, regs, fin] = await Promise.all([api.activities(pid), api.calendars(pid), api.links(pid), api.subItems(pid).catch(() => []), api.procItems(pid).catch(() => []),
+        api.subLatest(pid).catch(() => null), api.dns(pid).catch(() => []), api.progressEntries(pid), api.periods(pid).catch(() => []), api.reports(pid).catch(() => []), api.p6Files(pid).catch(() => []), api.entryChecks(pid).catch(() => null), api.registers(pid).catch(() => ({})), api.financeLatest(pid).catch(() => null)]);
       const dd = S.project.data_date;
       const lastNo = Math.max(0, ...periods.filter(p => p.kind === 'weekly').map(p => p.number), ...reps.filter(r => r.report_type === 'Weekly' && r.data_date <= (dd || '9999')).map(r => +r.report_no || 0));
       if (!RV.xer || RV.pid !== pid) { RV.xer = null; try { const x = await api.latestP6Export(pid); if (x) RV.xer = checkXer(x.bytes, t('From Programme (P6) import'), true); } catch (err) { console.warn(err); } }
@@ -1552,7 +1552,7 @@
       const lastAp = periods.filter(p => p.status === 'approved' && p.kind === 'weekly').sort((x, y) => y.number - x.number)[0];
       let prevApproved = null; if (lastAp) { try { prevApproved = {}; (await api.periodUpdates(lastAp.id)).forEach(u => { if (u.final_status === 'In Progress') prevApproved[u.activity_id] = u.final_rem; }); } catch (err) { prevApproved = null; } }
       RV.prevApproved = prevApproved; RV.prevCutoff = lastAp ? String(lastAp.cutoff).slice(0, 10) : null;
-      Object.assign(RV, { pid, acts, cals, links, subs, procs, up, dns, entries, periods, files, checks, dec: rerun ? RV.dec : {}, cutoff: RV.pid === pid && RV.cutoff ? RV.cutoff : (dd ? addDays(dd, 7) : today()), number: RV.pid === pid && RV.number ? RV.number : lastNo + 1 });
+      Object.assign(RV, { pid, acts, cals, links, subs, procs, up, dns, entries, periods, files, checks, authority: regs.authority?.data?.items || [], finance: fin?.register || [], dec: rerun ? RV.dec : {}, cutoff: RV.pid === pid && RV.cutoff ? RV.cutoff : (dd ? addDays(dd, 7) : today()), number: RV.pid === pid && RV.number ? RV.number : lastNo + 1 });
     }
     // procurement items with their row in the uploaded log (by P6 IDs, else by S/N)
     const pk = r => [r.po_activity_id, r.fab_activity_id, r.del_activity_id].map(x => x || '').join('|');
@@ -1560,10 +1560,10 @@
     const procItems = RV.procs.map(i => ({ ...i, log: logById[pk(i)] || logBySn[i.sn] || null }));
     const newest = {}; RV.entries.forEach(e => { if (!newest[e.activity_id] || e.entered_at > newest[e.activity_id].entered_at) newest[e.activity_id] = e; });      // an older entry never comes back once a newer one is approved or returned
     const pending = Object.values(newest).filter(e => (e.review || 'pending') === 'pending'), ckOf = e => e && RV.checks ? RV.checks.find(c => String(c.entry_id) === String(e.id)) : null;
-    const res = Rules.run({ prevApproved: RV.prevApproved, prevCutoff: RV.prevCutoff, cutoff: RV.cutoff, projectStart: S.project.commencement || null, activities: RV.acts, calendars: RV.cals, links: RV.links, subItems: RV.subs.map(i => ({ ...i, kind: i.extra?.kind })), procItems, dns: RV.dns, entries: pending });
+    const res = Rules.run({ authority: RV.authority, finance: RV.finance, prevApproved: RV.prevApproved, prevCutoff: RV.prevCutoff, cutoff: RV.cutoff, projectStart: S.project.commencement || null, activities: RV.acts, calendars: RV.cals, links: RV.links, subItems: RV.subs.map(i => ({ ...i, kind: i.extra?.kind })), procItems, dns: RV.dns, entries: pending });
     RV.res = res;
-    const shown = res.proposals.filter(p => p.changed || p.group === 'construction');
-    const G = { construction: shown.filter(p => p.group === 'construction'), documents: shown.filter(p => p.group === 'documents'), procurement: shown.filter(p => p.group === 'procurement') };
+    const shown = res.proposals.filter(p => p.changed || p.group === 'construction' || p.open);
+    const G = { construction: shown.filter(p => p.group === 'construction'), documents: shown.filter(p => p.group === 'documents'), procurement: shown.filter(p => p.group === 'procurement'), authority: shown.filter(p => p.group === 'authority').sort((x, y) => !!y.open - !!x.open) };
     const dec = id => RV.dec[id] || (RV.dec[id] = {});
     const final = p => { const d = dec(p.activity_id); return d.edit ? { ...p.to, ...d.edit } : p.to; };
     const returned = shown.filter(p => dec(p.activity_id).review === 'returned').length, skipped = shown.filter(p => dec(p.activity_id).skip).length, edited = shown.filter(p => dec(p.activity_id).edit).length;
@@ -1572,10 +1572,10 @@
     const row = p => { const ck = ckOf(p.entry), d = dec(p.activity_id), f = final(p), off = d.skip || d.review === 'returned';
       return `<div class="item rv ${off ? 'off' : ''}" data-a="${esc(p.activity_id)}" style="cursor:pointer"><div class="main">
         <div class="nm" dir="ltr">${esc(p.name)}</div><div class="id" dir="ltr">${esc(p.activity_id)} · ${esc(p.source || '')}</div>
-        <div class="rvchg"><span class="rvf">${stTxt(p.from)}</span><span class="arr">${isAr() ? '←' : '→'}</span><span class="rvt">${stTxt(f)}</span></div>
+        <div class="rvchg"><span class="rvf">${stTxt(p.from)}</span><span class="arr">${isAr() ? '←' : '→'}</span>${p.open && !d.edit ? `<span class="rvt" style="background:none;color:var(--late)">${t('Tap to enter the dates')}</span>` : `<span class="rvt">${stTxt(f)}</span>`}</div>
         <div class="meta">${esc(p.rule)}${d.edit ? ` · <b>${t('corrected')}</b>` : ''}${d.review === 'returned' ? ` · <b class="err">${t('returned')}: ${esc(d.comment || '')}</b>` : ''}${d.skip ? ` · <b>${t(p.entry ? 'excluded – stays waiting for the next update' : 'excluded')}</b>` : ''}</div>
         ${p.notes.length ? `<div class="small muted">${p.notes.map(esc).join('<br>')}</div>` : ''}${ck ? `<div class="small" style="color:var(--ok);font-weight:600;margin-top:4px">${ckTxt(ck)}</div>` : ''}</div>${p.entry && RV.checks ? `<button type="button" class="rvck ${ck ? 'on' : ''}" data-ck="${p.entry.id}" aria-pressed="${!!ck}" aria-label="${t(ck ? 'Reviewed – tap to remove' : 'Mark as reviewed')}">${I.check}<span>${t('Reviewed')}</span></button>` : '<span class="chev">›</span>'}</div>`; };
-    const tabs = [['construction', 'Site entries', G.construction.length], ['documents', 'Documents', G.documents.length], ['procurement', 'Procurement', G.procurement.length], ['late', 'Not reported', res.late.length]];
+    const tabs = [['construction', 'Site entries', G.construction.length], ['documents', 'Documents', G.documents.length], ['procurement', 'Procurement', G.procurement.length], ['authority', 'Authorities & other', G.authority.length], ['late', 'Not reported', res.late.length]];
     const list = RV.tab === 'late' ? (res.late.length ? `<p class="small muted">${t('Construction activities whose planned start has passed with no site entry. They stay Not started and are flagged late – no automatic progress.')}</p><div class="list">${res.late.map(a => `<div class="item"><div class="main"><div class="nm" dir="ltr">${esc(a.name)}</div><div class="id" dir="ltr">${esc(a.activity_id)} · ${t('Plan start')} ${fmt(a.bl_start)}</div></div></div>`).join('')}</div>` : `<div class="empty">${t('None.')}</div>`)
       : (G[RV.tab].length ? `<div class="list">${G[RV.tab].map(row).join('')}</div>` : `<div class="empty">${t(RV.tab === 'construction' ? 'No site entries waiting for review.' : 'No changes for this cut-off.')}</div>`);
     shell('Review & approve', `
@@ -1592,7 +1592,7 @@
       <div class="seg seg4" style="margin:12px 0">${tabs.map(([k, l, n]) => `<button class="${RV.tab === k ? 'on' : ''}" data-tab="${k}">${t(l)} <span class="segn">${n}</span></button>`).join('')}</div>
       ${list}
       <div class="card" style="margin-top:14px"><div class="ov-h">${t('Approve and create the P6 file')}</div>
-        <div class="kvrow"><span>${t('Changes to P6')}</span><b>${shown.filter(p => p.changed && !dec(p.activity_id).skip && dec(p.activity_id).review !== 'returned').length}</b></div>
+        <div class="kvrow"><span>${t('Changes to P6')}</span><b>${shown.filter(p => (p.changed || dec(p.activity_id).edit) && !dec(p.activity_id).skip && dec(p.activity_id).review !== 'returned').length}</b></div>
         <div class="kvrow"><span>${t('Corrected / excluded / returned')}</span><b>${edited} / ${skipped} / ${returned}</b></div>
         <p class="small muted">${t('The app writes the approved status into the P6 programme last loaded in Programme (P6); nothing else in the file changes.')}</p>
         ${RV.xer ? `<div class="kvrow"><span>${t('P6 programme')}</span><b dir="ltr">${esc(RV.xer.info)}</b></div><div class="small muted">${esc(RV.xer.name)}</div>` : `<div class="warnline">${t('No P6 programme kept yet – load the latest P6 export once in Programme (P6) › P6 update, or choose it below.')}</div>`}
@@ -1632,8 +1632,9 @@
       renderReview();
     };
     $('#rvgo').onclick = async () => {
-      const btn = $('#rvgo'), open = RV.checks ? siteE.filter(p => !ckOf(p.entry) && !dec(p.activity_id).skip && dec(p.activity_id).review !== 'returned') : [];
-      if (open.length && !await askCheck([t('{n} site entry(ies) not ticked as reviewed:', { n: open.length }) + open.map(p => `<br>${esc(p.name)}`).join('')], ['Go back and review', 'Approve anyway'])) return;
+      const btn = $('#rvgo'), noDate = G.authority.filter(p => p.open && !dec(p.activity_id).edit && !dec(p.activity_id).skip), open = RV.checks ? siteE.filter(p => !ckOf(p.entry) && !dec(p.activity_id).skip && dec(p.activity_id).review !== 'returned') : [];
+      const warn = [open.length && t('{n} site entry(ies) not ticked as reviewed:', { n: open.length }) + open.map(p => `<br>${esc(p.name)}`).join(''), noDate.length && t('{n} activity(ies) past the plan date with no date in the app. They stay as they are in P6:', { n: noDate.length }) + noDate.slice(0, 8).map(p => `<br>${esc(p.name)}`).join('') + (noDate.length > 8 ? '<br>…' : '')].filter(Boolean);
+      if (warn.length && !await askCheck(warn, ['Go back and review', 'Approve anyway'])) return;
       btn.disabled = true;
       try {
         const use = shown.filter(p => !dec(p.activity_id).skip && dec(p.activity_id).review !== 'returned');

@@ -162,6 +162,22 @@
       R(a.activity_id, to, pct >= 100 ? 'Site entry: 100%, actual finish' : `Site entry: ${pct}% → remaining = ${orig} × (1 − ${pct}%)`, 'Site entry', 'construction', { notes, entry: e });
     }
 
+    // ---------------------------------------------------------------- authorities (Dunia's matrix) and advance payment (Finance) – Amer 27-Dec-2026 21:27
+    // every matrix item that uses the activity must be done before the activity closes (e.g. three road items share one inspection)
+    const AU = {}; const au = (id, role, s) => { if (id && A[id] && !out[id]) (AU[id] = AU[id] || { role, L: [] }).L.push(s); };
+    for (const it of I.authority || []) for (const k of ['drawings', 'stage', 'final']) { const s = it[k], l = (it.links && it.links[k]) || {}; if (!s) continue; const x = { ref: it.ref, sub: s.sub_act && s.sub_act <= cutoff ? s.sub_act : null, app: s.app_act && s.app_act <= cutoff ? s.app_act : null };
+      if (l.sub && l.sub === l.app) au(l.sub, 'single', x); else { au(l.sub, 'sub', x); au(l.app, 'app', x); } }
+    for (const [id, { role, L }] of Object.entries(AU)) { const a = A[id], cal = calOf(a), s = 'Authority Matrix ' + [...new Set(L.map(x => x.ref.replace(/^P\d+-/, '')))].join(', '), end = role === 'sub' ? 'sub' : 'app', all = L.every(x => x[end]), fin = all ? max(L.map(x => x[end])) : null, first = min(L.map(x => x.sub)), bs = a.bl_start || null;
+      if (role === 'sub') { if (all) R(id, { status: 'Complete', start: clamp(bs && bs < fin ? bs : fin), finish: clamp(fin) }, bs && bs < fin ? 'Submitted after baseline start: AS = baseline start, AF = submission' : 'Submitted on/before baseline start: AS = AF = submission', s, 'authority'); continue; }
+      let start = role === 'single' ? first || fin : first ? cal.next(first) : fin; if (fin && start > fin) start = fin;
+      if (all) R(id, { status: 'Complete', start: clamp(start), finish: clamp(fin) }, role === 'single' ? 'Inspection approved: dates of the matrix' : 'Approved by the authority', s, 'authority');
+      else if (start && start <= cutoff && first) R(id, { status: 'In Progress', start: clamp(start), finish: null, rem_by_elapsed: true }, 'With the authority: by elapsed, held at 1 day', s, 'authority'); }
+    const paid = ((I.finance || []).find(r => r['Payment Type'] === 'Adv. Payment') || {})['Paid On'];
+    if (paid && paid <= cutoff) I.activities.filter(a => /advance payment/i.test(a.name) && /receipt|received/i.test(a.name)).forEach(a => R(a.activity_id, { status: 'Complete', start: clamp(a.bl_start && a.bl_start < paid ? a.bl_start : paid), finish: clamp(paid) }, 'Advance payment received', 'Finance update', 'authority'));
+    // nothing in the app reports these: planned to be finished (or started) by the cut-off, still open, and no source. Shown so they are never missed again; the planner enters the dates
+    I.activities.filter(a => !out[a.activity_id] && a.kind !== 'Construction' && a.status !== 'Complete' && ((a.bl_finish && a.bl_finish <= cutoff) || (a.status === 'Not Started' && a.bl_start && a.bl_start <= cutoff))).forEach(a => { const f = { status: a.status, start: a.act_start, finish: a.act_finish, rem: a.rem_dur };
+      out[a.activity_id] = { activity_id: a.activity_id, name: a.name, kind: a.kind, group: 'authority', open: true, rule: 'No date in the app for this activity', source: 'Planner', from: f, to: { ...f }, changed: false, notes: [], entry: null }; });
+
     // late construction not reported (flag only – no automatic progress)
     const late = I.activities.filter(a => a.kind === 'Construction' && a.status === 'Not Started' && a.bl_start && a.bl_start <= cutoff && !latest[a.activity_id])
       .map(a => ({ activity_id: a.activity_id, name: a.name, bl_start: a.bl_start }));
