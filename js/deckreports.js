@@ -137,6 +137,18 @@
     return { highlights: hl, eng, con: conL, pay };
   }
 
+  // the narrative lines of an issued deck (Detailed weekly or Monthly): what was in the last report
+  async function readNarrative(deck) {
+    const D = DF(), out = { highlights: [], eng: [], con: [], pay: [] };
+    for (let n = 1; n <= deck.count; n++) for (const s of D.shapes(await deck.get(n)).filter(q => q.kind === 'sp')) {
+      const L = D.paras(s.xml).map(p => D.textOf(p).trim()), at = re => L.findIndex(x => re.test(x));
+      const h = at(/Reporting Period Highlights/i); if (h >= 0 && !out.highlights.length) out.highlights = L.slice(h + 1).filter(Boolean);
+      const e = at(/^a\)\. Engineering/), m = at(/^b\)\. Material/), c = at(/^d\)\. Construction/); if (e >= 0 && m > e) { out.eng = L.slice(e + 1, m).filter(Boolean); if (c >= 0) out.con = L.slice(c + 1).filter(Boolean); }
+      if (/^Contract Value/.test(L[0] || '')) out.pay = L.filter(Boolean);
+    }
+    return out;
+  }
+
   // ---------------------------------------------------------------- histogram picture (the dashboard's manpower chart, with a legend)
   // rows: [{ label, planned, actual, future }]; returns an SVG string 1600 × 640
   function histSvg(DashPage, rows, title, unit) {
@@ -401,6 +413,6 @@
     await photos(deck, ps, ph);
   }
 
-  const api = { model, draft, fillDetailed, fillHM, readChart, histSvg, d4, d2 };
+  const api = { readNarrative, model, draft, fillDetailed, fillHM, readChart, histSvg, d4, d2 };
   if (typeof module !== 'undefined') module.exports = api; else root.DeckReports = api;
 })(this);

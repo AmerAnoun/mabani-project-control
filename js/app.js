@@ -13,6 +13,7 @@
   const isAr = () => window.I18N.lang === 'ar';
 
   const I = {
+    more: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>',
     home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
     sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
     cube: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M12 22V12M21 7l-9 5-9-5"/></svg>',
@@ -136,16 +137,66 @@
 
   // Bottom tabs per role (agreed 13-Dec-2026): Overview always in the middle; Home also opens by tapping the logo.
   function tabList() {
-    const ov = ['#/overview', 'Overview', I.donut], pj = ['#/project', 'Project', I.info];
-    const seeProg = can('site_progress') || can('view_progress');
-    let L, R;
-    if (seeProg) {                                        // site team, administrator and management: Home · 3D model · Overview · Project · Account (Progress opens from Home)
-      L = [['#/home', 'Home', I.home], ['#/model', '3D model', I.cube]]; R = [pj, ['#/account', 'Account', I.user]];
-    } else {                                              // document control, procurement, finance: Home · Overview · Project
-      L = [['#/home', 'Home', I.home]]; R = [pj];
-    }
-    return [...L, ov, ...R];
+    return [['#/home', 'Home', I.home], ['#/overview', 'Overview', I.donut], ['#/model', '3D model', I.cube], ['#/project', 'Project', I.info]];
   }
+  // 2.45.0: the weekly update as one guided page (steps 1-4) and the bar that shows the step on its pages
+  const WSTEPS = [['#/weekly', 'Check inputs'], ['#/review', 'Approve'], ['#/admin/import', 'Load P6'], ['#/issue', 'Issue report']];
+  const stepBar = cur => !isAdmin() || !WSTEPS.some(x => x[0] === cur) ? '' : `<div class="wsteps">${WSTEPS.map(([h, l], n) => `<button class="${h === cur ? 'on' : ''} ${S.wk && S.wk.done[n] ? 'ok' : ''}" onclick="location.hash='${h}'"><b>${S.wk && S.wk.done[n] ? '✓' : n + 1}</b><span>${t(l)}</span></button>`).join('')}</div>`;
+  const repTabs = cur => ['#/reports', '#/compare'].includes(cur) ? `<div class="seg" style="margin-bottom:12px"><button class="${cur === '#/reports' ? 'on' : ''}" onclick="location.hash='#/reports'">${t('Issued')}</button><button class="${cur === '#/compare' ? 'on' : ''}" onclick="location.hash='#/compare'">${t('Compare')}</button></div>` : '';
+  async function weekState() {
+    const pid = S.project.id, td = today(), mon = addDays(td, 1 - (new Date(td + 'T00:00:00Z').getUTCDay() || 7)), prev = addDays(mon, -1);
+    const [reps, periods] = await Promise.all([api.reports(pid).catch(() => []), api.periods ? api.periods(pid).catch(() => []) : []]);
+    const wk = reps.filter(x => x.report_type === 'Weekly').sort((a, b) => b.data_date.localeCompare(a.data_date)), last = wk[0];
+    const cut = last ? addDays(last.data_date, 7) : prev, dd = S.project.data_date;
+    const iss = wk.some(x => x.data_date === cut), p6 = dd && dd >= cut, ap = p6 || periods.some(p => p.kind === 'weekly' && p.status === 'approved' && String(p.cutoff).slice(0, 10) === cut);
+    return S.wk = { cut, no: (last ? +last.report_no : 0) + (iss ? 0 : 1), done: [!!ap, !!ap, !!p6, !!iss] };
+  }
+  async function renderWeekly() {
+    if (!can('review')) return renderHome();
+    shell('Weekly update', `<div class="empty">${t('Loading…')}</div>`, { back: true });
+    const pid = S.project.id, w = await weekState(), from = addDays(w.cut, -6), inW = d => d && String(d).slice(0, 10) >= from && String(d).slice(0, 10) <= w.cut;
+    const [days, dsr, up, ph, iss, fin] = await Promise.all([api.dailyDays(pid).catch(() => []), api.dailyReports ? api.dailyReports(pid).catch(() => []) : [], api.subLatest(pid).catch(() => null), api.photosAll ? api.photosAll(pid).catch(() => []) : [], api.issues(pid).catch(() => []), api.financeLatest(pid).catch(() => null)]);
+    const ent = (S.entries || []).filter(e => S.project.data_date && String(e.entered_at).slice(0, 10) > S.project.data_date).length;
+    const nD = days.filter(inW).length, nR = dsr.filter(x => inW(x.day || x.content?.report_date)).length, nP = ph.filter(p => inW(p.taken_at || p.photo_date || p.uploaded_at)).length, wait = iss.filter(x => x.status === 'proposed').length;
+    const L = [['#/progress', 'Construction progress', ent ? t('{n} site updates', { n: ent }) : t('No update yet'), ent > 0], ['#/daily', 'Daily manpower', t('{n} days entered', { n: nD }), nD >= 6], ['#/dsr', 'Daily site report', t('{n} issued', { n: nR }), nR >= 6],
+      ['#/photos', 'Site photos', t('{n} this week', { n: nP }), nP >= 6], ['#/engineering', 'Submittal log', up ? t('Dated {d}', { d: fmt(up.log_date) }) : t('Not uploaded'), up && inW(up.log_date)],
+      ['#/payments', 'Finance update', fin ? t('As of {d}', { d: fmt(fin.as_of) }) : t('Not uploaded'), !!fin], ['#/issues', 'Key issues', wait ? t('{n} waiting for your approval', { n: wait }) : t('Nothing waiting'), !wait]];
+    const nOk = L.filter(x => x[3]).length;
+    shell('Weekly update', `<div class="card"><div class="kvrow"><span>${t('Weekly report no.')}</span><b>${w.no}</b></div><div class="kvrow"><span>${t('Cut-off')}</span><b>${fmt(w.cut)}, 16:00</b></div><div class="kvrow"><span>${t('Inputs ready')}</span><b>${t('{a} of {n}', { a: nOk, n: L.length })}</b></div></div>
+      <div class="hrows" style="margin-top:12px">${L.map(([h, l, s, ok]) => `<button class="trow" onclick="location.hash='${h}'"><span class="wk ${ok ? 'ok' : ''}">${ok ? '✓' : '!'}</span><span class="t">${t(l)}</span><span class="s ${ok ? 'done' : 'due'}">${s}</span></button>`).join('')}</div>
+      <button class="btn block" style="margin-top:14px" onclick="location.hash='#/review'">${t('Next: review and approve')}</button>`, { back: true });
+  }
+  // 2.45.0 (Amer 27-Dec 15:00): one page to choose which report goes to the consultant; each line opens the existing ready email
+  async function renderEmail() {
+    if (!can('view_reports') && !can('review')) return renderHome();
+    shell('Email to the consultant', `<div class="empty">${t('Loading…')}</div>`, { back: true });
+    const pid = S.project.id, [ds, hs, reps] = await Promise.all([api.dailyReports(pid).catch(() => []), api.hseReports(pid).catch(() => []), loadReports()]);
+    const wait = ds.filter(x => x.status !== 'signed' && x.file_path), h = hs[0], w = reps.filter(x => x.report_type === 'Weekly').sort((a, b) => b.data_date.localeCompare(a.data_date))[0], wk = can('view_commercial') || can('payments') || can('review'), n2 = w ? String(w.report_no ?? '').padStart(2, '0') : '';
+    const L = [[I.crew, 'Daily site reports', wait.length ? t('{n} awaiting signature', { n: wait.length }) : t('None waiting for signature'), wait.length && ['#/dsr', '#dsmail']],
+      [I.check, 'Weekly HSE report', h ? `${esc(h.report_no)} · ${fmt(h.cutoff)}` : t('Not issued yet'), h && ['#/makereports', `[data-hsem="${h.id}"]`]],
+      ...(wk ? [[I.rep, 'Weekly report – High Management', w ? `${t('Report {n}', { n: n2 })} · ${fmt(w.data_date)}` : t('Not issued yet'), w && w.pptx_hm_path && ['#/overview?id=' + w.id, '[data-em="hm"]']],
+        [I.chart, 'Weekly report – Detailed + dashboard', w ? `${t('Report {n}', { n: n2 })} · ${fmt(w.data_date)}` : t('Not issued yet'), w && (w.pptx_det_path || w.pdf_path) && ['#/overview?id=' + w.id, '[data-em="det"]']]] : [])];
+    shell('Email to the consultant', `<p class="small muted" style="margin:0 2px 10px">${t('Choose the report. The app prepares the email with the file attached; you check it and send it from Outlook.')}</p>
+      <div class="emls">${L.map(([ic, l, s, go], n) => `<button data-e="${n}" ${go ? '' : 'disabled'}><span class="ic">${ic}</span><span class="t">${t(l)}<em>${s}</em></span><span class="chev">›</span></button>`).join('')}</div>
+      <p class="small muted" style="margin:12px 2px">${t('For an older report, open it from Issued reports, Daily site report or HSE reports and tap Email.')}</p>`, { back: true });
+    $$('[data-e]').forEach(b => b.onclick = () => { const go = L[+b.dataset.e][3]; if (go) goClick(...go); });
+  }
+  const goClick = (h, sel) => { location.hash = h; let n = 0; const iv = setInterval(() => { const x = $('main ' + sel) || $(sel); if (x || ++n > 80) { clearInterval(iv); if (x) x.click(); } }, 100); };
+  // 2.45.0: one "+ Add" button; only what the person may enter
+  function addMenu() {
+    const A = [];  const a = (ok, h, ic, l, sel) => { if (ok) A.push([h, ic, l, sel]); };
+    a(can('daily') || isAdmin(), '#/daily', I.crew, 'Daily manpower'); a(can('site_progress') || isAdmin(), '#/progress', I.prog, 'Progress of an activity'); a(can('photos') || isAdmin(), '#/photos', I.cam, 'Site photos');
+    a(can('daily') || isAdmin(), '#/pours', I.check, 'Concrete pour', '#padd'); a(can('po_dates') || canPlan(), '#/procurement', I.truck, 'Supplier', '#addsup'); a(can('po_dates') || canPlan(), '#/procurement', I.users, 'Subcontractor', '#addsub'); a(can('po_dates') || isAdmin(), '#/procurement', I.cart, 'LPO', '#addlpo'); a(can('delivery_notes') || isAdmin(), '#/procurement', I.doc, 'Delivery note', '#adddn');
+    a(can('site_progress') || isAdmin(), '#/issues', I.info, 'Key issue', '#ni'); a(can('daily') || isAdmin(), '#/hselog', I.check, 'HSE record'); a(can('submittal_upload'), '#/engineering', I.doc, 'Submittal log'); a(can('payments') && !isAdmin(), '#/payments', I.money, 'Finance update');
+    sheet(`<h2 style="margin:0 0 10px">${t('What do you want to add?')}</h2><div class="addgrid">${A.map(([h, ic, l], n) => `<button data-am="${n}"><span class="ic">${ic}</span>${t(l)}</button>`).join('')}</div>`, el => $$('[data-am]', el).forEach(b => b.onclick = () => { const [h, , , sel] = A[+b.dataset.am]; $$('.sheet-bg').forEach(x => x.remove());
+      location.hash = h; if (sel) { let n = 0; const iv = setInterval(() => { const x = $('main ' + sel) || $(sel); if (x || ++n > 60) { clearInterval(iv); if (x) x.tagName === 'TEXTAREA' ? x.focus() : x.click(); } }, 100); } }));
+  }
+  // 2.45.0: a row of option buttons shown as one drop-down; the buttons stay behind it, so the page logic does not change
+  function selRow(host, defs) { if (!host) return;
+    defs.forEach(([row, label]) => { if (!row) return; const bs = () => [...row.querySelectorAll('.chip')].filter(b => !b.id), l = document.createElement('label'); l.className = 'dd'; l.innerHTML = `<span>${t(label)}</span><select></select>`; const se = l.lastElementChild;
+      const sync = () => { const B = bs(); const cur = B.findIndex(b => b.classList.contains('on')); se.innerHTML = (cur < 0 ? `<option value="-1">${t('Choose')}</option>` : '') + B.map((b, i) => `<option value="${i}">${esc(b.textContent.trim())}</option>`).join(''); se.value = String(cur); };
+      se.onchange = () => { const b = bs()[+se.value]; if (b) b.click(); setTimeout(sync, 60); }; sync(); new MutationObserver(sync).observe(row, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] }); row.classList.add('ddsrc'); host.appendChild(l); }); }
+
   const logo = () => `<img class="logo" src="img/logo-dark.svg" alt="MABANI">`;
 
   // filters re-draw the page from the data already loaded (no "Loading…", no new download) and keep the scroll position
@@ -163,10 +214,10 @@
         ${api.mode === 'demo' ? '<span class="demo-flag">DEMO</span>' : ''}
         ${S.project ? `<button class="bell-btn ${cur === '#/activity' ? 'on' : ''}" onclick="location.hash='#/activity'" aria-label="${t('Activity')}" title="${t('Activity')}">${I.bell}<span class="bell-n" ${S.unread ? '' : 'hidden'}>${S.unread > 99 ? '99+' : S.unread || ''}</span></button>` : ''}
         <button class="me-btn" onclick="location.hash='#/account'" aria-label="${t('Account')}" title="${t('Account')}">${I.user}</button>
-        ${S.project ? `<button class="proj ${multi ? 'multi' : ''}" ${multi ? 'id="projsw"' : 'disabled'}><b>${esc(S.project.code)}</b><span>${esc((S.project.name || '').split(' with ')[0])}</span>${multi ? I.swap : ''}</button>` : ''}
+        ${S.project ? `<button class="proj ${multi ? 'multi' : ''}" ${multi ? 'id="projsw"' : `onclick="location.hash='#/project'"`}><b>${esc(S.project.code)}</b><span>${esc((S.project.name || '').split(' with ')[0])}</span>${multi ? I.swap : ''}</button>` : ''}
       </header>
       ${title ? `<div class="subbar"><div class="row">${opts.back ? `<button class="back" onclick="history.back()" aria-label="${t('Back')}">${I.chev}</button>` : ''}<h1>${t(title)}</h1>${opts.right || ''}</div></div>` : ''}
-      <main>${body}</main>
+      <main>${stepBar(cur)}${repTabs(cur)}${body}</main>
       <nav class="tabs">${tabs.map(([h, l, ic]) => `<button class="${cur.startsWith(h) ? 'on' : ''}" onclick="location.hash='${h}'">${ic}<span>${t(l)}</span></button>`).join('')}</nav>`;
     if (multi) $('#projsw').onclick = projectSwitcher;
     if (cur !== '#/activity') refreshBell();
@@ -269,10 +320,10 @@
     if (!(await currentSub().catch(() => null))) $('main').insertAdjacentHTML('afterbegin', `<div class="card" style="display:flex;gap:10px;align-items:center;margin-bottom:12px"><div style="flex:1" class="small">${t('Get these updates as alerts on this phone, even when the app is closed.')}</div><button class="btn" style="flex:none" onclick="location.hash='#/settings'">${t('Turn on')}</button></div>`);
   }
   function projectSwitcher() {
-    sheet(`<h2>${t('My projects')}</h2><div class="list" style="margin-top:12px">${S.projects.map(p => `
+    sheet(`<button class="btn block" id="pinfo" style="margin:6px 0 14px">${t('Project information')}: ${esc(S.project.code)}</button><h2>${t('My projects')}</h2><div class="list" style="margin-top:12px">${S.projects.map(p => `
       <div class="item" data-p="${p.id}"><div class="main"><div class="nm">${esc(p.code)} – ${esc(p.name)}</div>
       <div class="meta">${esc(t(accessFor(p.id)?.preset || (isAdmin() ? 'Administrator' : '')))}</div></div>${p.id === S.project.id ? `<span class="badge ok">${t('Current')}</span>` : ''}</div>`).join('')}</div>`,
-      (el, close) => $$('[data-p]', el).forEach(r => r.onclick = () => { close(); if (r.dataset.p !== S.project.id) openProject(S.projects.find(p => p.id === r.dataset.p)); }));
+      (el, close) => { $('#pinfo', el).onclick = () => { close(); location.hash = '#/project'; }; $$('[data-p]', el).forEach(r => r.onclick = () => { close(); if (r.dataset.p !== S.project.id) openProject(S.projects.find(p => p.id === r.dataset.p)); }); });
   }
 
   async function loadActs(force) {
@@ -376,7 +427,7 @@
     const cnt = (n, txt, cls = 'due') => n ? `<span class="s ${cls}">${t(txt, { n })}</span>` : null;
     if (can('daily') || seeProg) T('site', '#/daily', I.crew, 'Daily manpower', days.includes(workDay()) ? `<span class="s done">${t('✓ Entered today')}</span>` : mine('daily') ? `<span class="s due">${t('Due today')}</span>` : ns('Not entered yet today'), mine('daily'));
     if (seeProg) { const late = acts.filter(a => a.late).length, inprog = acts.filter(a => a.started && !a.done).length;
-      T('site', '#/progress', I.prog, 'Construction progress', `<span class="s">${t('{n} in progress', { n: inprog })}${late ? ` · <b style="color:var(--late)">${t('{n} late', { n: late })}</b>` : ''}</span>`, mine('site_progress')); }
+      T('prog', '#/progress', I.prog, 'Construction progress', `<span class="s">${t('{n} in progress', { n: inprog })}${late ? ` · <b style="color:var(--late)">${t('{n} late', { n: late })}</b>` : ''}</span>`, mine('site_progress')); }
     T('prog', '#/model', I.cube, '3D model', ns('Model coloured by P6 progress'));
     if (can('daily') || can('view_progress') || can('view_reports')) T('site', '#/pours', I.check, 'Concrete casting register', cnt(live.cubes, '{n} cube results due') || ns('Pours, quantities and cube tests'));
     if (can('photos')) T('site', '#/photos', I.cam, 'Site photos', ns('Upload today’s photos'), mine('photos'));
@@ -384,40 +435,50 @@
     if (can('daily') || isAdmin()) T('site', '#/dsr', I.rep, 'Daily site report', live.dsrToday ? `<span class="s done">${t('✓ Issued today')}</span>` : mine('daily') ? `<span class="s due">${t('Issue today’s report')}</span>` : ns('Signed by contractor and consultant'), mine('daily'));
     else if (can('view_progress') || can('view_reports')) T('site', '#/dsr', I.rep, 'Daily site reports', ns('Signed daily reports'));
     if (can('daily') || isAdmin() || can('view_progress') || can('view_reports')) T('site', '#/weather', I.sun, 'Weather register', ns('Daily site weather'));
-    if (can('daily') || isAdmin() || can('view_reports')) T('hse', '#/hselog', I.check, 'HSE log', ns('Incidents, observations, toolbox talks'), mine('daily'));
-    if (can('daily') || isAdmin()) T('hse', '#/makereports', I.rep, 'HSE reports', ns('Weekly HSE report'), mine('daily'));
-    else if (can('view_reports')) T('hse', '#/makereports', I.rep, 'HSE reports', ns('Issued weekly HSE reports'));
+    if (can('daily') || isAdmin() || can('view_reports')) T('site', '#/hselog', I.check, 'HSE log', ns('Incidents, observations, toolbox talks'), mine('daily'));
+    if (can('daily') || isAdmin()) T('site', '#/makereports', I.rep, 'HSE reports', ns('Weekly HSE report'), mine('daily'));
+    else if (can('view_reports')) T('site', '#/makereports', I.rep, 'HSE reports', ns('Issued weekly HSE reports'));
     if (can('submittal_upload') || can('view_status')) T('doc', '#/engineering', I.doc, 'Engineering', cnt(live.engOverdue, '{n} not submitted by the baseline date') || ns(mine('submittal_upload') ? 'Upload the updated log' : 'Submittals and approvals'), mine('submittal_upload'));
     T('com', '#/boq', I.doc, 'BOQ', ns('Bills, quantities, rates – linked to procurement'));
     if (can('submittal_upload') || can('view_status')) T('doc', '#/qaqc', I.check, 'QA/QC', cnt(live.qaOpen, '{n} NCR / SOR open') || ns('WIR, MIR, NCR and SOR'));
-    if (can('po_dates') || can('delivery_notes') || can('view_status')) T('doc', '#/procurement', I.cart, 'Procurement', ns(mine('po_dates') || mine('delivery_notes') ? 'LPOs and delivery notes' : 'LPOs and deliveries'), mine('po_dates') || mine('delivery_notes'));
+    if (can('po_dates') || can('delivery_notes') || can('view_status')) T('com', '#/procurement', I.cart, 'Procurement', ns(mine('po_dates') || mine('delivery_notes') ? 'LPOs and delivery notes' : 'LPOs and deliveries'), mine('po_dates') || mine('delivery_notes'));
     if (can('payments') || isAdmin() || can('view_commercial')) T('com', '#/payments', I.money, 'Payments', ns(mine('payments') ? 'Upload finance file' : 'Finance updates'), mine('payments'));
     T('prog', '#/overview', I.donut, 'Project overview', ns('Latest issued update'));
-    if (can('view_reports')) { T('rep', '#/reports', I.rep, 'Issued reports', ns('Weekly and monthly')); T('rep', '#/compare', I.chart, 'Compare reports', ns('Two periods side by side')); }
+    if (can('view_reports')) { T('rep', '#/reports', I.rep, 'Issued reports', ns('Weekly, monthly and compare')); }
     if (can('review')) { const since = (S.entries || []).filter(e => S.project.data_date && String(e.entered_at).slice(0, 10) > S.project.data_date).length;
       T('prog', '#/review', I.check, 'Review & approve', cnt(since, '{n} site updates since the last P6 update', 'info') || ns('Weekly P6 update')); }
     if (can('review')) T('rep', '#/issue', I.rep, 'Issue the report', ns('PDF, Excel backup and Overview'));
     if (can('authority') || can('review')) T('doc', '#/authorities', I.doc, 'Authorities', cnt(live.nocOverdue, '{n} NOC / permit stages overdue') || ns('Upload the Authority Matrix'), mine('authority'));
     else T('doc', '#/authorities', I.doc, 'Authorities', cnt(live.nocOverdue, '{n} NOC / permit stages overdue') || ns('NOC / permits – download the matrix'));
-    if (can('site_progress') || can('review') || can('view_progress')) T('site', '#/issues', I.info, 'Key issues', cnt(rv0 ? live.issuesWaiting : 0, '{n} waiting for your approval') || cnt(live.issuesOpen, '{n} open', 'info') || ns(mine('site_progress') ? 'Raise issues for the report' : can('review') ? 'Issues and risks' : 'Raised by the site'), mine('site_progress'));
+    if (can('site_progress') || can('review') || can('view_progress')) T('prog', '#/issues', I.info, 'Key issues', cnt(rv0 ? live.issuesWaiting : 0, '{n} waiting for your approval') || cnt(live.issuesOpen, '{n} open', 'info') || ns(mine('site_progress') ? 'Raise issues for the report' : can('review') ? 'Issues and risks' : 'Raised by the site'), mine('site_progress'));
     if (isAdmin()) T('prog', '#/admin/import', I.upload, 'Programme (P6)', ns('Import XER'));
+    if (can('view_reports') || can('review')) T('rep', '#/email', I.mail, 'Email to the consultant', ns('Daily, HSE or weekly report'), can('submittal_upload') && !isAdmin());
     if (S.hasProg === false) tiles.forEach(x => { if (NEEDS_BASE[x.h]) { x.sub = ns('Waits for the baseline'); x.mine = false; } });      // 2.44.0
-    const GROUPS = [['prog', 'Progress'], ['site', 'Site'], ['hse', 'HSE'], ['com', 'Commercial', 'الشؤون المالية'], ['doc', 'Documents'], ['rep', 'Reports']];   // 3rd item: Arabic for the hub name where the dictionary word means something else
+    const GROUPS = [['prog', 'Progress'], ['site', 'Site and HSE'], ['doc', 'Documents'], ['com', 'Commercial', 'الشؤون المالية'], ['rep', 'Reports']];   // 3rd item: Arabic for the hub name where the dictionary word means something else
     const tileHtml = x => { const n = NEWK[x.h] ? newCount(NEWK[x.h]) : 0;
       return `<button class="tile" onclick="location.hash='${x.h}'">${n ? `<b class="tdot" title="${t('{n} new', { n })}">${n > 99 ? '99+' : n}</b>` : ''}<div class="ic">${x.ic}</div><div class="t">${t(x.tt)}</div>${x.sub}</button>`; };
     // Today: due first, then counts waiting, then the person's own entries not done yet, then the ones done
     const rank = x => /class="s due"/.test(x.sub) ? 0 : /class="s info"/.test(x.sub) ? 1 : /class="s done"/.test(x.sub) ? 3 : 2;
-    const todayList = tiles.filter(x => x.mine || rank(x) < 2).sort((a, b) => rank(a) - rank(b));
-    const todayHtml = S.perms.length ? `<div class="today"><h2>${t('Your tasks')}</h2>${todayList.length ? `<div class="trows">${todayList.map(x => `<button class="trow" onclick="location.hash='${x.h}'"><span class="ic">${x.ic}</span><span class="t">${t(x.tt)}</span>${x.sub}</button>`).join('')}</div>` : `<div class="small muted">${t('Nothing is waiting for you today.')}</div>`}</div>` : '';
-    const groupsHtml = GROUPS.map(([g, l, ar]) => { const list = tiles.filter(x => x.g === g); return list.length ? `<div class="hgroup"><h2>${isAr() && ar ? ar : t(l)}</h2><div class="tiles">${list.map(tileHtml).join('')}</div></div>` : ''; }).join('');
+    const todayList = tiles.filter(x => (x.mine || (isAdmin() && rank(x) < 2)) && !(isAdmin() && ['#/review', '#/issue', '#/admin/import'].includes(x.h))).sort((a, b) => rank(a) - rank(b));
+    const todayHtml = S.perms.length ? `<div class="today"><div class="thd"><h2>${t(isAdmin() ? 'Needs your attention' : 'Your tasks')}</h2>${['daily', 'photos', 'site_progress', 'delivery_notes', 'po_dates', 'submittal_upload', 'payments'].some(can) || isAdmin() ? `<button class="btn sm" id="hadd">+ ${t('Add')}</button>` : ''}</div>${todayList.length ? `<div class="trows">${todayList.map(x => `<button class="trow" onclick="location.hash='${x.h}'"><span class="ic">${x.ic}</span><span class="t">${t(x.tt)}</span>${x.sub}</button>`).join('')}</div>` : `<div class="small muted">${t('Nothing is waiting for you today.')}</div>`}</div>` : '';
+    const WEEK = ['#/review', '#/issue', '#/admin/import'];
+    const hk = 'pc-hg-' + S.me.id; let open = null; try { open = JSON.parse(localStorage.getItem(hk)); } catch (e) {}
+    if (!Array.isArray(open)) open = isAdmin() || can('daily') || can('site_progress') ? [] : can('submittal_upload') ? ['doc'] : can('po_dates') || can('delivery_notes') || can('payments') ? ['com'] : ['prog'];
+    const rowHtml = x => { const n = NEWK[x.h] ? newCount(NEWK[x.h]) : 0; return `<button class="trow" data-s="${esc((t(x.tt) + ' ' + x.tt).toLowerCase())}" onclick="location.hash='${x.h}'"><span class="ic">${x.ic}</span><span class="t">${t(x.tt)}</span>${n ? `<b class="nb">${n > 99 ? '99+' : n}</b>` : ''}${/class="s (due|info|done)"|var\(--late\)/.test(x.sub) ? x.sub : ''}<span class="chev">›</span></button>`; };
+    const NM = isAdmin() ? tiles.filter(x => !WEEK.includes(x.h)) : tiles;
+    const groupsHtml = GROUPS.map(([g, l, ar]) => { const list = NM.filter(x => x.g === g); if (!list.length) return ''; const due = list.filter(x => /class="s due"/.test(x.sub)).length, nw = list.reduce((a, x) => a + (NEWK[x.h] ? newCount(NEWK[x.h]) : 0), 0);
+      return `<details class="hacc" data-g="${g}" ${open.includes(g) ? 'open' : ''}><summary><span class="t">${isAr() && ar ? ar : t(l)}</span>${due ? `<span class="s due">${due === 1 ? t('1 needs attention') : t('{n} need attention', { n: due })}</span>` : ''}${nw ? `<b class="nb">${nw > 99 ? '99+' : nw}</b>` : ''}<span class="cnt">${list.length}</span><i class="car"></i></summary><div class="hrows">${list.map(rowHtml).join('')}</div></details>`; }).join('');
+    const wk = isAdmin() && S.hasProg !== false ? await weekState().catch(() => null) : null, step = wk ? wk.done.indexOf(false) : -1;
+    const weekHtml = wk ? `<div class="card wkc"><div class="kvrow"><b>${t('Weekly report {n}', { n: wk.no })}</b><span class="small muted">${t('Cut-off')} ${fmt(wk.cut)}</span></div><div class="wsteps in">${WSTEPS.map(([h, l], n) => `<button class="${n === step ? 'on' : ''} ${wk.done[n] ? 'ok' : ''}" onclick="location.hash='${h}'"><b>${wk.done[n] ? '✓' : n + 1}</b><span>${t(l)}</span></button>`).join('')}</div>${step >= 0 ? `<button class="btn block" onclick="location.hash='${WSTEPS[step][0]}'">${t('Continue: {s}', { s: t(WSTEPS[step][1]) })}</button>` : `<div class="s done">${t('✓ Report issued')}</div>`}</div>` : '';
     shell(null, `
       <div class="hello"><div class="date">${dateTxt}</div><h1>${t(greet)}، ${esc(displayName(S.me))}</h1>
       <div class="muted small">${esc(tp('job', S.me.designation || ''))}${S.access?.preset && S.access.preset !== S.me.designation ? ' · ' + t(S.access.preset) : ''}</div></div>
       ${!S.perms.length ? `<div class="card">${t('Your account is ready. The administrator will give you access to a project.')}</div>` : ''}
-      ${isAdmin() && window.Backup ? `<div class="card ${window.Backup.due() ? 'warn-card' : 'flat'}" id="bkc" style="margin-bottom:12px"><div class="kvrow"><span><b>${t('Backup to this computer')}</b><div class="small muted">${window.Backup.supported()
+      ${S.hasProg === false ? noBaseCard() : ''}${weekHtml}${todayHtml}${groupsHtml}${isAdmin() && window.Backup ? `<div class="card ${window.Backup.due() ? 'warn-card' : 'flat'}" id="bkc" style="margin-bottom:12px"><div class="kvrow"><span><b>${t('Backup to this computer')}</b><div class="small muted">${window.Backup.supported()
         ? (window.Backup.last() ? t('Last backup {d}', { d: fmt(window.Backup.last().slice(0, 10)) }) + (window.Backup.due() ? ' · ' + t('weekly backup due') : '') : t('No backup yet – choose a folder on this computer once.'))
-        : t('Open the app in Chrome or Edge on your laptop to back up.')}</div><div class="small" id="bkst"></div></span>${window.Backup.supported() ? `<button class="btn ${window.Backup.due() ? '' : 'ghost'}" id="bkgo" style="flex:none">${t('Back up now')}</button>` : ''}</div></div>` : ''}
-      ${S.hasProg === false ? noBaseCard() : ''}${todayHtml}${groupsHtml}`);
+        : t('Open the app in Chrome or Edge on your laptop to back up.')}</div><div class="small" id="bkst"></div></span>${window.Backup.supported() ? `<button class="btn ${window.Backup.due() ? '' : 'ghost'}" id="bkgo" style="flex:none">${t('Back up now')}</button>` : ''}</div></div>` : ''}`);
+    $$('main .hacc').forEach(d => d.ontoggle = () => { try { localStorage.setItem(hk, JSON.stringify($$('main .hacc').filter(x => x.open).map(x => x.dataset.g))); } catch (e) {} });
+    if ($('#hadd')) $('#hadd').onclick = addMenu;
     if ($('#bkgo')) $('#bkgo').onclick = async () => { const b = $('#bkgo'), st = $('#bkst'); b.disabled = true;
       try { const r = await window.Backup.run(api.sb, x => { st.textContent = x; });
         st.textContent = t('Done: {a} tables, {b} new files ({c} MB) in "{f}"', { a: r.tables, b: r.files, c: (r.bytes / 1048576).toFixed(1), f: r.folder }) + (r.skipped.length ? ' · ' + t('skipped: {s}', { s: r.skipped.join(', ') }) : '');
@@ -653,7 +714,7 @@
         <button class="nav" ${prevR ? `data-go="${prevR.id}"` : 'disabled'} aria-label="${t('Previous report')}">${I.chev}</button>
         <button class="mid" id="dpick"><span class="l">${esc(label)}${!nextR ? ` <span class="badge ok">${t('Latest')}</span>` : ''}</span><span class="d">${t('Data date')} ${fmt(pick.data_date)} ▾</span></button>
         <button class="nav nx" ${nextR ? `data-go="${nextR.id}"` : 'disabled'} aria-label="${t('Next report')}">${I.chev}</button></div>
-      ${(seeCom || can('review')) && (pick.pdf_path || pick.xlsm_path || can('review')) ? `<div class="ovfiles">
+      ${(seeCom || can('review')) && (pick.pdf_path || pick.xlsm_path || can('review')) ? `<div class="ovmenu"><button class="btn ghost" id="ovf">${I.doc} ${t('Report files')} <i class="car"></i></button>${pick.pptx_hm_path || (pick.report_type !== 'Monthly' && (pick.pptx_det_path || pick.pdf_path)) ? `<button class="btn ghost" id="ove">${I.mail} ${t('Email report')} <i class="car"></i></button>` : ''}</div><div class="ovfiles" hidden style="display:none">
         ${pick.pdf_path ? `<button class="btn ghost" data-iss="pdf">${I.doc} PDF</button>` : ''}${pick.xlsm_path ? `<button class="btn ghost" data-iss="xlsm">${I.doc} ${t('Excel (dashboard)')}</button>` : ''}${[['hm', 'High Management (PowerPoint)'], ['det', 'Detailed (PowerPoint)'], ['mon', 'Monthly (PowerPoint)']].filter(([k]) => pick['pptx_' + k + '_path']).map(([k, l]) => `<button class="btn ghost" data-dk="${k}">${I.doc} ${t(l)}</button>`).join('')}
         ${pick.pptx_hm_path ? `<button class="btn ghost" data-em="hm">${I.mail} ${t('Email – High Management')}</button>` : ''}${pick.report_type !== 'Monthly' && (pick.pptx_det_path || pick.pdf_path) ? `<button class="btn ghost" data-em="det">${I.mail} ${t('Email – Detailed + dashboard')}</button>` : ''}
         ${can('review') ? `<label class="linkbtn" for="isspdf">${t(pick.pdf_path ? 'Replace PDF' : 'Attach the issued PDF')}</label><input type="file" id="isspdf" accept=".pdf" class="hidden">` : ''}</div>` : ''}
@@ -699,6 +760,12 @@
     if (can('review') && !S.engFilled) { S.engFilled = true; (async () => { for (const r of reps.filter(r => !r.data?.eng && r.id !== pick.id)) { try { await engFor(r); } catch (e) {} } })(); }
     engQaCards(pick).then(h => { const box = $('#ovEng'); if (box) box.outerHTML = h; $$('tr[data-href]').forEach(r => r.onclick = () => { location.hash = r.dataset.href; }); }).catch(() => {});
     $$('[data-go]').forEach(b => b.onclick = () => { location.hash = '#/overview?id=' + b.dataset.go; });
+    { const menu = (title, L, foot = '') => sheet(`<h2 style="margin:0 0 2px">${t(title)}</h2><div class="small muted" style="margin-bottom:12px">${esc(label)} · ${t('Data date')} ${fmt(pick.data_date)}</div><div class="emls">${L.map(([el, ic, l, s], i) => `<button data-mi="${i}"><span class="ic">${ic}</span><span class="t">${t(l)}<em>${t(s)}</em></span><span class="chev">›</span></button>`).join('') || `<p class="small muted">${t('No files with this report yet.')}</p>`}</div>${foot}`,
+        el => { $$('[data-mi]', el).forEach(b => b.onclick = () => { $$('.sheet-bg').forEach(x => x.remove()); L[+b.dataset.mi][0].click(); }); if ($('#ovrp', el)) $('#ovrp', el).onclick = () => { $('#isspdf').click(); $$('.sheet-bg').forEach(x => x.remove()); }; });
+      const q = s => $('main ' + s);
+      if ($('#ovf')) $('#ovf').onclick = () => menu('Report files', [[q('[data-iss="pdf"]'), I.doc, 'Dashboard', 'PDF, one A3 page'], [q('[data-iss="xlsm"]'), I.chart, 'Dashboard', 'Excel backup'], [q('[data-dk="hm"]'), I.rep, 'High Management report', 'PowerPoint'], [q('[data-dk="det"]'), I.rep, 'Detailed report', 'PowerPoint'], [q('[data-dk="mon"]'), I.rep, 'Monthly report', 'PowerPoint']].filter(x => x[0]),
+        $('#isspdf') ? `<button type="button" class="linkbtn" id="ovrp" style="margin-top:14px">${t(pick.pdf_path ? 'Replace the dashboard PDF' : 'Attach the issued PDF')}</button>` : '');
+      if ($('#ove')) $('#ove').onclick = () => menu('Email report', [[q('[data-em="hm"]'), I.mail, 'High Management report', 'PowerPoint attached'], [q('[data-em="det"]'), I.mail, 'Detailed report', 'PowerPoint and dashboard PDF attached']].filter(x => x[0])); }
     $$('[data-iss]').forEach(b => b.onclick = () => { const k = b.dataset.iss; openFile('reports', k === 'pdf' ? pick.pdf_path : pick.xlsm_path, issuedName(pick, k)); });
     // 2.27.0 (Amer 20-Dec): the issued PowerPoints can be downloaded from the report, and two ready emails for the document controller:
     // (1) High Management report – she adds the logs PDF in Outlook; (2) Detailed report + the dashboard PDF.
@@ -916,6 +983,39 @@
     plib: ['https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js', 'sha384-weMABwrltA6jWR8DDe9Jp5blk+tZQh7ugpCsF3JwSA53WZM9/14PjS5LAJNHNjAI'],
   };
   const AREA = window.PC_AREAS;
+  // 2.45.0 (Amer 27-Dec 15:29): one rule for issues, risks, look-ahead and narrative: in the last report = ticked, new or proposed = un-ticked.
+  // A line with figures (progress, certified, submissions due) keeps its tick and takes the new figures. A dated event of the last report (approved on, completed, submitted) is not repeated.
+  const lkKey = x => { const s0 = String(x || '').trim(); const m = /^(Overall progress|Contract Value|Certified to date|Engineering: |Procurement: )/i.exec(s0); if (m) return m[1].trim().toLowerCase();
+    if (/^(Advance|IPC|IPA|Interim|Retention|Final|Variation|Down)[^:]*/i.test(s0) && /AED/.test(s0)) return 'pay ' + s0.split(':')[0].replace(/ – .*$/, '').toLowerCase(); return s0.toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g, ' ').trim(); };
+  const isEvent = x => /^Submitted (on|in) /i.test(x) || /\bon \d{2}-[A-Z][a-z]{2}-\d{4}\.?$/.test(x) || /(approved|returned)[^.]* on \d{2}-[A-Z][a-z]{2}-\d{4}/i.test(x) || /\b(completed|started|in progress)\.$/i.test(x) || /^(Continue|Complete|Start) /.test(x);
+  function carryLines(draft, last) {     // draft [{ text, why }], last [text] -> [{ o, text, why, on, src }]
+    const L = (last || []).map(x => String(x || '').trim()).filter(Boolean), ks = new Set(L.map(lkKey)), seen = new Set(), out = [];
+    draft.forEach(x => { const k = lkKey(x.text); if (seen.has(k)) return; seen.add(k); const c = ks.has(k) && !/^Submitted /i.test(x.text); out.push({ o: x.text, text: x.text, why: x.why || '', on: c, src: c ? 'last' : 'new' }); });
+    L.forEach(x => { const k = lkKey(x); if (seen.has(k)) return; seen.add(k); const ev = isEvent(x); out.push({ o: x, text: x, why: '', on: !ev, src: ev ? 'old' : 'last' }); });
+    return out;
+  }
+  // the ticks and wording survive closing the app: kept on this device until the report is issued
+  const issDraft = { k: () => `pc-iss-${S.project.id}-${IS.type}-${IS.dd}`, get() { try { return JSON.parse(localStorage.getItem(this.k())) || {}; } catch (e) { return {}; } }, set(p) { try { localStorage.setItem(this.k(), JSON.stringify({ ...this.get(), ...p })); } catch (e) {} }, clear() { try { localStorage.removeItem(this.k()); } catch (e) {} } };
+  const packLines = L => L.map(x => ({ o: x.o, text: x.text, on: x.on, src: x.src, mit: x.mit }));
+  const applyLines = (L, sv) => { (sv || []).forEach(v => { if (v.src === 'me') { L.push({ ...v, why: '' }); return; } const x = L.find(y => y.o === v.o); if (x) { x.on = v.on; if (v.text) x.text = v.text; if (v.mit != null) x.mit = v.mit; } }); return L; };
+  const narOn = nar => Object.fromEntries(['highlights', 'eng', 'con', 'pay'].map(k => [k, (nar[k] || []).filter(x => x.on && x.text.trim()).map(x => x.text.trim())]));
+  // list of lines with ticks: ticked lines can be edited, the others stay short
+  function tickBox(el, L, o = {}) {
+    if (!el) return; const row = (x, i) => `<div class="tkr ${x.on ? 'on' : ''}"><input type="checkbox" data-k="${i}" ${x.on ? 'checked' : ''} aria-label="${esc(x.text.slice(0, 80))}"><div class="tkb">${x.on ? `<textarea class="input" rows="${Math.min(6, Math.max(1, Math.ceil(x.text.length / (innerWidth < 700 ? 34 : 90))))}" data-x="${i}" ${o.max ? `maxlength="${o.max}"` : ''} placeholder="${t('Write the line')}">${esc(x.text)}</textarea>${o.mit ? `<input class="input sm" data-m="${i}" value="${esc(x.mit || '')}" placeholder="${t('Mitigation')}" style="margin-top:6px">` : ''}` : `<label data-l="${i}">${esc(x.text)}</label>`}${x.why ? `<div class="small muted">${esc(x.why)}${x.key && !x.on ? ` · <button type="button" class="linkbtn" data-dc="${i}">${t('Do not propose again')}</button>` : ''}</div>` : ''}</div></div>`;
+    const grp = (src, h) => { const A = L.map((x, i) => [x, i]).filter(([x]) => src.includes(x.src)); if (!A.length) return ''; return `<div class="tkh"><span>${t(h)}</span>${A.length > 1 ? `<button type="button" class="linkbtn" data-all="${src.join()}">${t(A.every(([x]) => x.on) ? 'Untick all' : 'Tick all')}</button>` : ''}</div>${A.map(([x, i]) => row(x, i)).join('')}`; };
+    const old = L.filter(x => x.src === 'old').length, n = L.filter(x => x.on).length;
+    el.innerHTML = `${grp(['last', 'me'], 'In the last report or added by you')}${grp(['new'], 'New – tick to include')}${!L.length ? `<p class="small muted" style="margin:4px 0">${t('Nothing proposed.')}</p>` : ''}
+      ${old ? `<details class="tko" ${el.dataset.o ? 'open' : ''}><summary>${t('Last report only, not repeated ({n})', { n: old })}</summary>${L.map((x, i) => x.src === 'old' ? row(x, i) : '').join('')}</details>` : ''}
+      <div class="tkf"><button type="button" class="linkbtn" data-add>${t('+ Write a line')}</button><span class="small muted">${o.lim ? t('{n} of {m} ticked', { n, m: o.lim }) : t('{n} ticked', { n })}</span></div>`;
+    const re = () => { tickBox(el, L, o); o.change && o.change(); }, full = () => o.lim && L.filter(x => x.on).length >= o.lim && (toast(t('Up to {n} lines fit. Untick one first.', { n: o.lim }), true), true);
+    const d0 = $('details.tko', el); if (d0) d0.ontoggle = () => { el.dataset.o = d0.open ? '1' : ''; };
+    $$('[data-k]', el).forEach(c => c.onchange = () => { const x = L[+c.dataset.k]; if (c.checked && full()) { c.checked = false; return; } x.on = c.checked; if (x.src === 'me' && !x.on && !x.text.trim()) L.splice(L.indexOf(x), 1); re(); });
+    $$('[data-l]', el).forEach(c => c.onclick = () => { if (full()) return; L[+c.dataset.l].on = true; re(); });
+    $$('[data-x]', el).forEach(c => c.oninput = () => { L[+c.dataset.x].text = c.value; o.change && o.change(); }); $$('[data-m]', el).forEach(c => c.oninput = () => { L[+c.dataset.m].mit = c.value; o.change && o.change(); });
+    $$('[data-all]', el).forEach(b => b.onclick = () => { const G = L.filter(x => b.dataset.all.split(',').includes(x.src)), on = !G.every(x => x.on); G.forEach(x => { if (!on) x.on = false; else if (!o.lim || L.filter(y => y.on).length < o.lim) x.on = true; }); re(); });
+    $$('[data-dc]', el).forEach(b => b.onclick = () => { const x = L[+b.dataset.dc]; L.splice(+b.dataset.dc, 1); o.decline && o.decline(x); re(); });
+    $('[data-add]', el).onclick = () => { if (full()) return; L.push({ o: null, text: '', why: '', on: true, src: 'me' }); re(); const T = $$('textarea', el).filter(q => !q.value).pop(); if (T) T.focus(); };
+  }
   // look-ahead from the P6 export: construction by area, then engineering and procurement counts
   function autoLookahead(prog, dd, weekly) {
     const end = weekly ? addDays(dd, 7) : (() => { const x = new Date(dd + 'T00:00:00Z'); return new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + 2, 0)).toISOString().slice(0, 10); })();
@@ -934,7 +1034,7 @@
     if (subs || apps) lines.push(`Engineering: ${subs ? `${subs} submissions` : ''}${subs && apps ? ' and ' : ''}${apps ? `${apps} approvals` : ''} due by ${fmt(end).replace(/[⁦⁩]/g, '')}.`);
     const pos = due(/^PRO-.*-PO-/, a => a.finish <= end), dls = due(/^PRO-.*-DEL-/, a => a.finish <= end);
     if (pos || dls) lines.push(`Procurement: ${pos ? `${pos} POs` : ''}${pos && dls ? ' and ' : ''}${dls ? `${dls} deliveries` : ''} due.`);
-    return lines.slice(0, 5);
+    return lines.slice(0, 12);
   }
   async function renderIssue(rerun) {
     if (!can('review')) return renderHome();
@@ -951,7 +1051,7 @@
         for (const r of reps.slice().sort((a, b) => String(b.data_date).localeCompare(String(a.data_date))).slice(0, 6)) { if (terms0.advance_pct != null && terms0.retention_pct != null) break;
           const pc = await api.commercial(r.id).catch(() => null); if (pc) { terms0.advance_pct = terms0.advance_pct ?? pc.advance_pct ?? null; terms0.retention_pct = terms0.retention_pct ?? pc.retention_pct ?? null; } }
         IS.terms0 = terms0;
-        Object.assign(IS, { pid, setup: setupRow.data, exp, text, prog, reps, fin, issues, photos: photos.filter(p => purposeOf(p) === 'progress'), dd: prog.dataDate, type: 'Weekly', pick: null, extra: null, look: null, sel: null, seen: null, issT: Date.now(), stale: false, caps: null, built: null, add: null, risks: null });
+        Object.assign(IS, { pid, setup: setupRow.data, exp, text, prog, reps, fin, issues, photos: photos.filter(p => purposeOf(p) === 'progress'), dd: prog.dataDate, type: 'Weekly', pick: null, extra: null, lk: null, sel: null, seen: null, issT: Date.now(), stale: false, caps: null, built: null, add: null, risks: null });
       } catch (err) { shell('Issue the report', `<div class="card">${esc(err.message)}</div>`, { back: true }); IS.pid = null; return; }
     }
     const weekly = IS.type === 'Weekly', dd = IS.dd;
@@ -967,20 +1067,24 @@
     // issues: approved ones ticked; proposed ones unticked until the planner ticks them (= approves)
     // 2.26.3: the page keeps its state between visits, but the key issues are re-read after a visit to the Key issues page (and every minute):
     // issues added there after this page was first opened were missing from the issued dashboard (week 10, 20-Dec).
-    if (IS.stale || Date.now() - (IS.issT || 0) > 60000) { try { IS.issues = await api.issues(pid); } catch (e) { console.warn(e); } IS.stale = false; IS.issT = Date.now(); }
+    if (IS.stale || Date.now() - (IS.issT || 0) > 60000) { try { IS.issues = await api.issues(pid); } catch (e) { console.warn(e); } if (IS.stale && IS.ppt) { IS.ppt.risk = null; IS.ppt.inp = null; } IS.stale = false; IS.issT = Date.now(); }
     const open = IS.issues.filter(x => x.status !== 'closed');
     if (!IS.sel) { IS.sel = {}; IS.seen = {}; }
     if (!IS.seen) IS.seen = {};
-    open.forEach(x => { if (!(x.id in IS.sel) || (IS.seen[x.id] !== undefined && IS.seen[x.id] !== x.status && x.status === 'active')) IS.sel[x.id] = x.status === 'active'; IS.seen[x.id] = x.status; });
     // 2.32.0: one list to choose from: the open key issues (site and planner), the issues of the last issued report that are not open any more, and the open risks
     if (!IS.risks || IS.riskT !== IS.issT) { try { IS.risks = ((await api.registers(pid)).risks?.data?.rows || []).filter(r => r.status !== 'Closed'); } catch (e) { console.warn(e); IS.risks = IS.risks || []; } IS.riskT = IS.issT; }
     IS.add = IS.add || {};       // ticked lines that are not open key issues yet: { key: { text, on } }
     const nk = x => String(x || '').toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g, ' ').trim(), openK = new Set(open.map(x => nk(x.text))), openIds = new Set(open.map(x => 'iss:' + x.id));
-    const lastRep = same[0] || null, lastIss = (lastRep?.data?.issues || []).filter(Boolean), lastK = new Set(lastIss.map(nk));
+    const lastRep = exists || same[0] || null, DR0 = issDraft.get(), lastIss = (lastRep?.data?.issues || []).filter(Boolean), lastK = new Set(lastIss.map(nk));
+    // default ticks: in the last report, or added / approved by the planner after it was issued; the others wait un-ticked
+    const inLast = x => lastK.has(nk(x.text)) || (lastRep?.data?.issue_ids || []).includes(x.id), since = lastRep?.updated_at || null, mineNew = x => x.status === 'active' && !!since && !!x.reviewed_at && x.reviewed_at > since;
+    let nOn = open.filter(x => IS.sel[x.id]).length;
+    open.slice().sort((a, b) => inLast(b) - inLast(a)).forEach(x => { if (!(x.id in IS.sel) || (IS.seen[x.id] !== undefined && IS.seen[x.id] !== x.status && x.status === 'active')) { const d = DR0.sel && x.id in DR0.sel ? DR0.sel[x.id] : x.status === 'active' && (inLast(x) || mineNew(x) || IS.seen[x.id] === 'proposed'); IS.sel[x.id] = !!d && nOn < 5; nOn += IS.sel[x.id] ? 1 : 0; } IS.seen[x.id] = x.status; });
     const fromLast = lastIss.filter(x => !openK.has(nk(x))).map(x => { const c = IS.issues.find(i => i.status === 'closed' && nk(i.text) === nk(x)); return { key: 'rep:' + nk(x), text: x, closed: c || null }; });
     const fromRisk = IS.risks.filter(r => r.description && !openIds.has(r.key) && !openK.has(nk(r.description)) && !lastK.has(nk(r.description))).sort((a, b) => b.prob * b.impact - a.prob * a.impact).map(r => ({ key: 'risk:' + (r.id ?? nk(r.description)), text: r.description, r }));
-    const extraIss = [...fromLast, ...fromRisk], pickedN = () => open.filter(x => IS.sel[x.id]).length + extraIss.filter(x => IS.add[x.key]?.on).length;
-    if (!IS.look) IS.look = autoLookahead(IS.prog, dd, weekly).join('\n');
+    const extraIss = [...fromLast, ...fromRisk]; extraIss.forEach(x => { if (IS.add[x.key]) return; const d = DR0.add && DR0.add[x.key] ? DR0.add[x.key] : { text: x.text.slice(0, 160), on: x.key.startsWith('rep:') && !x.closed }; IS.add[x.key] = { text: d.text, on: !!d.on && nOn < 5 }; nOn += IS.add[x.key].on ? 1 : 0; });
+    const pickedN = () => open.filter(x => IS.sel[x.id]).length + extraIss.filter(x => IS.add[x.key]?.on).length;
+    if (!IS.lk) IS.lk = applyLines(carryLines(autoLookahead(IS.prog, dd, weekly).map(x => ({ text: x, why: t('P6 programme') })), lastRep?.data?.lookahead), DR0.lk);
     // photos: one per frame from this period's PROGRESS photos only (not safety / QA-QC / closeout) (area match first, then the latest not used)
     const frames = (S.project.info?.photo_frames || []).slice(0, 6);
     while (frames.length < 6) frames.push({ area: t('Photo') + ' ' + (frames.length + 1), caption: '' });
@@ -1002,16 +1106,15 @@
           <span>${t('Commercial')}</span><b>${IS.fin ? t('Finance update as of {d}', { d: fmt(IS.fin.as_of) }) : t('No finance update yet')}</b></div>
         ${calc.actual_period === null ? `<div class="warnline">${t('No issued report on {d} – "actual this period" cannot be worked out.', { d: fmt(prevDate) })}</div>` : ''}</div>
       <div class="section-h"><h2>${t('Key issues')}</h2><a class="linkbtn" href="#/issues">${t('Manage')}</a></div>
-      <div class="card isk"><div class="kvrow"><span class="small muted">${t('Tick the points for this report.')}</span><b class="small" id="isn5"></b></div>
-        <div class="cardsec">${t('Open key issues')}</div>
-        ${open.length ? open.map(x => `<label class="switch-row" style="align-items:flex-start"><div><div>${esc(x.text)}</div><div class="small muted">${x.status === 'proposed' ? t('Raised by the site – tick to approve') : t('Approved')}${lastK.has(nk(x.text)) ? ' · ' + t('in the last report') : ''}</div></div><input type="checkbox" data-is="${x.id}" ${IS.sel[x.id] ? 'checked' : ''}></label>`).join('') : `<p class="small muted" style="margin:0">${t('No open key issues.')}</p>`}
-        ${[[fromLast, lastRep ? t('From the last report ({n})', { n: (weekly ? 'WR-' : 'MR-') + String(lastRep.report_no).padStart(2, '0') }) : '', x => x.closed ? t('Closed since – tick to bring it back') : t('Not in the open list – tick to keep it')],
+      <div class="card isk"><div class="kvrow"><span class="small muted">${t('Points of the last report are ticked. New ones wait for your tick.')}</span><b class="small" id="isn5"></b></div>
+        ${[[open.filter(inLast), t('In the last report')], [open.filter(x => !inLast(x)), t('Not in the last report – tick to include')]].map(([OL, h]) => OL.length ? `<div class="cardsec">${h}</div>` + OL.map(x => `<label class="switch-row" style="align-items:flex-start"><div><div>${esc(x.text)}</div><div class="small muted">${x.status === 'proposed' ? t('Raised by the site – tick to approve') : mineNew(x) && !inLast(x) ? t('Added or approved by you since the last report') : t('Approved')}</div></div><input type="checkbox" data-is="${x.id}" ${IS.sel[x.id] ? 'checked' : ''}></label>`).join('') : '').join('') || `<p class="small muted" style="margin:0">${t('No open key issues.')}</p>`}
+        ${[[fromLast, lastRep ? t('In the last report ({n}), not in the open list', { n: (weekly ? 'WR-' : 'MR-') + String(lastRep.report_no).padStart(2, '0') }) : '', x => x.closed ? t('Closed since – tick to bring it back') : t('Carried over – untick to remove')],
           [fromRisk, t('From the open risks'), x => `${t('Risk')} · P${x.r.prob} × I${x.r.impact} = ${x.r.prob * x.r.impact}`]].map(([L, h, sub]) => L.length ? `<div class="cardsec">${h}</div>${L.map(x => { const A = IS.add[x.key];
             return `<label class="switch-row" style="align-items:flex-start"><div style="flex:1;min-width:0"><div>${esc(x.text)}</div><div class="small muted">${sub(x)}</div></div><input type="checkbox" data-ix="${esc(x.key)}" ${A?.on ? 'checked' : ''}></label><input class="input ${A?.on ? '' : 'hidden'}" data-ixt="${esc(x.key)}" maxlength="160" aria-label="${t('Wording on the report')}" value="${esc(A?.text ?? x.text.slice(0, 160))}" style="margin:0 0 8px">`; }).join('')}` : '').join('')}
         <div class="row2" style="margin-top:8px"><input class="input" id="isn" maxlength="160" placeholder="${t('Add a key issue')}"><button class="btn ghost" id="isa" style="flex:none">${t('Add')}</button></div>
         <p class="small muted" style="margin:6px 0 0">${t('The report shows up to 5; the Excel backup keeps the first 3.')} ${t('A ticked risk or old issue joins the open key issues when the report is issued.')}</p></div>
       <div class="section-h"><h2>${t('Look-ahead')}</h2><button class="linkbtn" id="lre">${t('Rebuild from the programme')}</button></div>
-      <div class="card"><textarea class="input" id="lk" rows="5">${esc(IS.look)}</textarea><p class="small muted" style="margin:6px 0 0">${t('One line per point, from the P6 programme for the next period. Edit as needed.')}</p></div>
+      <div class="card" id="lkbox"></div>
       <div class="section-h"><h2>${t('Photos')}</h2><span class="small muted">${t('{n} site photos this period', { n: week.length })}</span></div>
       <div class="isph">${frames.map((f, i) => { const p = ph(IS.pick[i]); return `<div class="card flat isf"><div class="small"><b>${esc((f.area || '').toUpperCase())}</b></div>
         <button class="isimg" data-pp="${i}">${p ? `<img src="${esc(p.url)}" alt="">` : `<span class="small muted">${t('Choose photo')}</span>`}</button>
@@ -1023,29 +1126,30 @@
       <button class="btn block" id="iss" style="margin-top:14px">${exists ? t('Issue again (replace)') : t('Issue {r}', { r: weekly ? 'WR-' + String(no).padStart(2, '0') : 'MR-' + String(no).padStart(2, '0') })}</button>
       <button class="btn ghost block" id="dry" style="margin-top:8px">${t('Download the PDF only (not issued)')}</button>
       <div class="small muted" id="isst" style="margin-top:8px"></div>`, { back: true });
-    $$('[data-ty]').forEach(b => b.onclick = () => { IS.type = b.dataset.ty; IS.look = null; IS.pick = null; IS.extra = null; renderIssue(); });
+    $$('[data-ty]').forEach(b => b.onclick = () => { IS.type = b.dataset.ty; IS.lk = null; IS.sel = null; IS.add = null; IS.pick = null; IS.extra = null; renderIssue(); });
     const cnt5 = () => { const n = pickedN(), el = $('#isn5'); if (el) { el.textContent = t('{n} of 5 selected', { n }); el.style.color = n > 5 ? 'var(--late)' : ''; } return n; }; cnt5();
     const tick5 = (b, set) => { set(b.checked); if (b.checked && cnt5() > 5) { b.checked = false; set(false); toast(t('The report shows 5 key issues at most. Untick one first.'), true); } cnt5(); };
     $$('[data-is]').forEach(b => b.onchange = () => tick5(b, on => { IS.sel[b.dataset.is] = on; }));
     $$('[data-ix]').forEach(b => { const k = b.dataset.ix, tx = $$('[data-ixt]').find(x => x.dataset.ixt === k); tx.oninput = () => { IS.add[k] = { ...IS.add[k], text: tx.value }; };
       b.onchange = () => tick5(b, on => { IS.add[k] = { text: tx.value, on }; tx.classList.toggle('hidden', !on); }); });
     $('#isa').onclick = async () => { const v = $('#isn').value.trim(); if (!v) return; try { const r = await api.addIssue(pid, v, 'active'); IS.issues.unshift(r); IS.sel[r.id] = pickedN() < 5; if (!IS.sel[r.id]) toast(t('The report shows 5 key issues at most. Untick one first.'), true); renderIssue(); } catch (e) { toast(e.message, true); } };
-    $('#lk').oninput = e => { IS.look = e.target.value; };
-    $('#lre').onclick = () => { IS.look = autoLookahead(IS.prog, dd, weekly).join('\n'); $('#lk').value = IS.look; };
+    const keepSel = () => issDraft.set({ sel: IS.sel, add: IS.add }), lkBox = () => tickBox($('#lkbox'), IS.lk, { lim: 5, change: () => issDraft.set({ lk: packLines(IS.lk) }) }); lkBox();
+    $('main').addEventListener('change', e => { if (e.target.closest('.isk')) setTimeout(keepSel, 0); });
+    $('#lre').onclick = () => { issDraft.set({ lk: null }); IS.lk = carryLines(autoLookahead(IS.prog, dd, weekly).map(x => ({ text: x, why: t('P6 programme') })), lastRep?.data?.lookahead); lkBox(); };
     $$('[data-cap]').forEach(x => x.oninput = () => { IS.caps[+x.dataset.cap] = x.value; });
     $$('[data-pp]').forEach(b => b.onclick = () => {
       const i = +b.dataset.pp, pool = week.length ? week : IS.photos.slice(0, 60);
-      sheet(`<h2>${esc(frames[i].area)}</h2><p class="small muted">${t('Tap a photo for this frame.')}</p><div class="gal">${pool.map(p => `<button data-ch="${p.id}" class="${IS.pick[i] === p.id ? 'sel' : ''}"><img src="${esc(p.url)}" alt=""><em>${esc(p.area || '')} · ${esc(fmt(p.taken_on).replace(/[\u2066\u2069]/g, ''))}</em></button>`).join('')}</div>`,
+      sheet(`<h2>${esc(frames[i].area)}</h2><p class="small muted">${t('Tap a photo for this frame.')}</p>${dayAcc(byDate(pool), d => `<div class="gal">${byDate(pool)[d].map(p => `<button data-ch="${p.id}" class="${IS.pick[i] === p.id ? 'sel' : ''}"><img src="${esc(p.url)}" alt="" loading="lazy"><em>${esc(p.area || '')}</em></button>`).join('')}</div>`)}`,
         (el, close) => $$('[data-ch]', el).forEach(x => x.onclick = () => { const id = +x.dataset.ch || x.dataset.ch; IS.pick[i] = id; const p = ph(id); if (p && p.caption) IS.caps[i] = p.caption; close(); renderIssue(); }));
     });
     // build the report (snapshot + page model) from what is on screen
     const build = async () => {
       const issues = IS.issues.filter(x => x.status !== 'closed' && IS.sel[x.id]).map(x => x.text).concat(extraIss.filter(x => IS.add[x.key]?.on).map(x => (IS.add[x.key].text || x.text).trim() || x.text)).slice(0, 5);
-      const look = String(IS.look || '').split('\n').map(x => x.trim()).filter(Boolean).slice(0, 5);
+      const look = IS.lk.filter(x => x.on && x.text.trim()).map(x => x.text.trim()).slice(0, 5);
       const photos = frames.map((f, i) => { const p = ph(IS.pick[i]); return { area: f.area, caption: IS.caps[i] || '', date: p ? p.taken_on : null, file: p ? (p.file_path || '').split('/').pop() : '', _p: p }; });
       const commercial = { contract_sum: c.contract_sum ?? IS.setup.contract_sum, ipc_no: c.ipc_no ?? 0, certified: c.certified ?? 0, paid: c.paid ?? 0, advance_pct: c.advance_pct ?? IS.terms0?.advance_pct ?? null, advance_recovered: c.advance_recovered ?? 0,
         retention_pct: c.retention_pct ?? IS.terms0?.retention_pct ?? null, retention_held: c.retention_held ?? 0, vo_approved_no: c.vo_approved_no ?? 0, vo_approved_value: c.vo_approved_value ?? 0, vo_pending_no: c.vo_pending_no ?? 0, vo_pending_value: c.vo_pending_value ?? 0 };
-      const data = { ...calc, issues, lookahead: look, photos: photos.map(({ _p, ...x }) => x), commencement: IS.setup.commencement, completion: IS.setup.completion };
+      const data = { ...calc, issues, issue_ids: IS.issues.filter(x => x.status !== 'closed' && IS.sel[x.id]).map(x => x.id), ...(IS.ppt && IS.ppt.key === IS.type + dd && IS.ppt.nar ? { narrative: narOn(IS.ppt.nar) } : lastRep && exists && exists.data.narrative ? { narrative: exists.data.narrative } : {}), lookahead: look, photos: photos.map(({ _p, ...x }) => x), commencement: IS.setup.commencement, completion: IS.setup.completion };
       delete data.checks; delete data.activities; delete data.matched; delete data.planned_value; delete data.data_date;
       return { snap: { data_date: dd, report_type: IS.type, report_no: no, data, commercial }, photos };
     };
@@ -1072,6 +1176,13 @@
     const tplFor = k => IS.reps.filter(r => r[`pptx_${k}_path`] && r.data_date <= dd).sort((x, y) => y.data_date.localeCompare(x.data_date))[0] || null;
     const P = IS.ppt = IS.ppt && IS.ppt.key === IS.type + dd ? IS.ppt : { key: IS.type + dd, nar: null, hse: {}, regs: null, model: null };
     const pfrom = weekly ? addDays(dd, -6) : addDays(prevDate, 1);
+    const NK = ['highlights', 'eng', 'con', 'pay'], narOut = () => narOn(P.nar);
+    // the wording of the last report: kept with the report from 2.45.0; for older reports it is read from the issued PowerPoint
+    async function lastNarrative() {
+      if (lastRep?.data?.narrative) return lastRep.data.narrative;
+      const k = weekly ? 'det' : 'mon', path = lastRep && lastRep[`pptx_${k}_path`]; if (!path) return {};
+      try { await loadScriptOnce(JSZIP[0], () => window.JSZip, JSZIP[1]); return await window.DeckReports.readNarrative(await window.DeckFill.open(window.JSZip, await (await api.fileBlob('reports', path)).arrayBuffer())); } catch (e) { console.warn('last narrative', e); P.nolast = true; return {}; }
+    }
     async function deckInputs() {
       if (P.inp) return P.inp;
       const T = window.XER.parseXER(IS.text);
@@ -1104,12 +1215,14 @@
       const box = $('#pptbox'); if (!box) return;
       const miss = DECKS.filter(([k]) => !tplFor(k));
       let inp; try { inp = await deckInputs(); } catch (e) { box.innerHTML = `<div class="card">${esc(e.message)}</div>`; return; }
-      if (!P.nar) { P.model = window.DeckReports.model(inp); const d = window.DeckReports.draft(P.model, inp); P.nar = { highlights: d.highlights.map(x => ({ ...x, on: true })), eng: d.eng.map(x => ({ ...x, on: true })), con: d.con.map(x => ({ ...x, on: true })), pay: (d.pay || []).map(x => ({ ...x, on: true })) }; }
-      const props = inp.registers.risks ? window.Registers.proposeRisks({ calc, prog: IS.prog, cutoff: dd, log: inp.log, entries: inp.entries, issues: IS.issues, finance: IS.fin, rows: inp.registers.risks.rows || [], declined: inp.registers.risks.declined || [] }) : [];
+      if (!P.nar) { P.model = window.DeckReports.model(inp); const d = window.DeckReports.draft(P.model, inp), last = await lastNarrative(), sv = issDraft.get().nar || {}; P.nar = Object.fromEntries(NK.map(k => [k, applyLines(carryLines(d[k] || [], last[k]), sv[k])])); if (!$('#pptbox')) return; }
+      // risks: open risks of the register were in the last report and come ticked (un-tick = not in this report, stays in the register); proposals come un-ticked
+      if (!P.risk) { P.reg0 = inp.registers.risks || { rows: [] }; P.reg0.rows = P.reg0.rows || []; P.dec = issDraft.get().dec || [];
+        const pr = window.Registers.proposeRisks({ calc, prog: IS.prog, cutoff: dd, log: inp.log, entries: inp.entries, issues: IS.issues, finance: IS.fin, rows: P.reg0.rows, declined: [...(P.reg0.declined || []), ...P.dec] });
+        P.risk = applyLines([...P.reg0.rows.map((q, i) => [q, i]).filter(([q]) => q.status !== 'Closed').map(([q, i]) => ({ o: 'r' + (q.id ?? i), row: i, text: q.description, mit: q.mitigation || '', why: `P${q.prob} × I${q.impact} = ${q.prob * q.impact}`, on: !q.off, src: 'last' })),
+          ...pr.map(q => ({ o: q.key, key: q.key, p: q, text: q.description, mit: q.mitigation || '', why: `${q.why} · P${q.prob} × I${q.impact} = ${q.prob * q.impact}`, on: false, src: 'new' }))], issDraft.get().risk); }
       const noc = inp.registers.authority ? window.Registers.nocRows(inp.registers.authority, pfrom, dd) : [];
-      const sec = (key, title) => `<div class="small" style="margin:10px 0 4px"><b>${t(title)}</b></div>${P.nar[key].map((x, i) => `<label class="switch-row" style="align-items:flex-start;gap:8px"><input type="checkbox" data-nk="${key}" data-ni="${i}" ${x.on ? 'checked' : ''} style="margin-top:10px">
-        <div style="flex:1"><textarea class="input" rows="2" data-nt="${key}" data-ni="${i}">${esc(x.text)}</textarea><div class="small muted">${esc(x.why || t('Added by you'))}</div></div></label>`).join('')}
-        <button class="linkbtn" data-nadd="${key}">${t('Add a line')}</button>`;
+      const sec = (key, title) => `<div class="card"><b>${t(title)}</b><div data-tb="${key}"></div></div>`;
       // monthly report: the 6 dashboard photos + 2 more progress photos of the period (proposed, can be changed)
       if (!weekly && !IS.extra) {
         const taken = new Set(IS.pick.filter(Boolean)), areas = new Set(IS.pick.map(id => (ph(id)?.area || '').toLowerCase()));
@@ -1126,16 +1239,14 @@
         ${miss.length ? `<div class="card"><b>${t('Template needed once')}</b><p class="small muted" style="margin:4px 0 8px">${t('Choose the last issued deck. After this, each issued deck becomes the template for the next one.')}</p>
           ${miss.map(([k, l]) => `<label class="drop" style="margin-top:6px"><div><b>${t(l)}</b> (.pptx)</div><input type="file" accept=".pptx" data-tpl="${k}" style="display:none"></label>`).join('')}</div>` :
           `<div class="card flat small">${DECKS.map(([k, l]) => `${t(l)}: ${t('template')} = ${t('report of')} ${fmt(tplFor(k).data_date)}`).join('<br>')}</div>`}
-        <div class="card"><b>${t('Narrative – approve or decline each line')}</b>${sec('highlights', 'Reporting period highlights')}${sec('eng', 'Key activities – Engineering')}${sec('con', 'Key activities – Construction')}${sec('pay', 'Payment status – note')}
-          <p class="small muted" style="margin:8px 0 0">${t('Material and shop drawing counts are filled from the log (rejected not counted).')}</p></div>
+        ${P.nolast ? `<div class="warnline">${t('The wording of the last report could not be read, so every line comes un-ticked.')}</div>` : ''}${sec('highlights', 'Reporting period highlights')}${sec('eng', 'Key activities – Engineering')}${sec('con', 'Key activities – Construction')}${sec('pay', 'Payment status – note')}
+        <p class="small muted" style="margin:0 2px 10px">${t('Material and shop drawing counts are filled from the log (rejected not counted).')}</p><div class="card"><b>${t('Risks on the report')}</b><div data-tb="risk"></div></div>
         ${xph}<div class="card"><b>${t('HSE this period')}</b><p class="small muted" style="margin:4px 0 8px">${t('Manhours = man-days × 8 from Daily: {h}. Enter incidents if any.', { h: Math.round(P.model.manpower.hours).toLocaleString('en-US') })}</p>
           <div class="two">${H.map(([k, l]) => `<div class="field" style="margin:0 0 6px"><label class="small">${t(l)}</label><input class="input num" inputmode="numeric" data-hse="${k}" value="${P.hse[k] || 0}"></div>`).join('')}</div></div>
-        <div class="card flat small">${t('Risks')}: ${props.length ? `<b>${t('{n} proposals waiting', { n: props.length })}</b> · ` : ''}<a href="#/issues">${t('Review in Key issues')}</a><br>
-          ${t('NOC / permits on the report')}: ${noc.length} (${noc.filter(r => r.overdue).length} ${t('overdue')}) · <a href="#/authorities">${t('Authority Matrix')}</a></div>
+        <div class="card flat small">${t('NOC / permits on the report')}: ${noc.length} (${noc.filter(r => r.overdue).length} ${t('overdue')}) · <a href="#/authorities">${t('Authority Matrix')}</a></div>
         <button class="btn ghost block" id="pptdry" ${miss.length ? 'disabled' : ''}>${t('Download PowerPoint only (not issued)')}</button>`;
-      $$('[data-nk]', box).forEach(c => c.onchange = () => { P.nar[c.dataset.nk][+c.dataset.ni].on = c.checked; });
-      $$('[data-nt]', box).forEach(c => c.oninput = () => { P.nar[c.dataset.nt][+c.dataset.ni].text = c.value; });
-      $$('[data-nadd]', box).forEach(b => b.onclick = () => { P.nar[b.dataset.nadd].push({ text: '', why: '', on: true }); renderPPT(); });
+      NK.forEach(k => tickBox($(`[data-tb="${k}"]`, box), P.nar[k], { change: () => issDraft.set({ nar: Object.fromEntries(NK.map(q => [q, packLines(P.nar[q])])) }) }));
+      tickBox($('[data-tb="risk"]', box), P.risk, { mit: true, change: () => issDraft.set({ risk: packLines(P.risk) }), decline: x => { P.dec.push(x.key); issDraft.set({ dec: P.dec }); } });
       $$('[data-xc]', box).forEach(c => c.oninput = () => { IS.extra[+c.dataset.xc].cap = c.value; });
       $$('[data-xp]', box).forEach(b => b.onclick = () => { const i = +b.dataset.xp, pool = (week.length ? week : IS.photos.slice(0, 60)).filter(p => !IS.pick.includes(p.id));
         sheet(`<h2>${t('Photo')} ${String(7 + i).padStart(2, '0')}</h2><p class="small muted">${t('Tap a photo.')}</p><div class="gal">${pool.map(p => `<button data-xch="${p.id}" class="${IS.extra[i].id === p.id ? 'sel' : ''}"><img src="${esc(p.url)}" alt=""><em>${esc(p.area || '')} · ${esc(fmt(p.taken_on).replace(/[⁦⁩]/g, ''))}</em></button>`).join('')}</div>`,
@@ -1150,11 +1261,14 @@
       if ($('#pptdry')) $('#pptdry').onclick = async () => { const st = $('#isst'); $('#pptdry').disabled = true; st.textContent = t('Making the PowerPoint reports…');
         try { for (const d of await makeDecks(await build())) save(d.blob, d.name); st.textContent = ''; } catch (e) { console.error(e); toast(e.message, true); st.textContent = e.message; } $('#pptdry').disabled = false; };
     }
+    // the register as it goes on the report and as it is kept after issue
+    const riskRows = () => { let id = Math.max(0, ...P.reg0.rows.map(q => q.id || 0)); const rows = P.reg0.rows.map((q, i) => { const x = P.risk.find(y => y.row === i); if (!x) return q; const { off, ...z } = q; return { ...z, description: x.text.trim() || q.description, mitigation: x.mit, ...(x.on ? {} : { off: true }) }; });
+      P.risk.filter(x => x.row === undefined && x.on && x.text.trim()).forEach(x => rows.push({ id: ++id, ...(x.key ? { key: x.key } : {}), description: x.text.trim(), prob: x.p?.prob || 2, impact: x.p?.impact || 3, mitigation: x.mit || '', status: 'Open', source: x.p?.why || '', updated: today() })); return rows; };
     async function makeDecks(b) {
       await loadScriptOnce(JSZIP[0], () => window.JSZip, JSZIP[1]);
-      const inp = await deckInputs(); inp.hse = P.hse; inp.hist = await histograms(inp);
+      const inp = await deckInputs(); inp.hse = P.hse; inp.hist = await histograms(inp); if (P.risk) inp.registers.risks = { ...P.reg0, rows: riskRows().filter(q => !q.off) };
       const M = window.DeckReports.model(inp);
-      const nar = { highlights: P.nar.highlights.filter(x => x.on && x.text.trim()).map(x => x.text.trim()), eng: P.nar.eng.filter(x => x.on && x.text.trim()).map(x => x.text.trim()), con: P.nar.con.filter(x => x.on && x.text.trim()).map(x => x.text.trim()), pay: (P.nar.pay || []).filter(x => x.on && x.text.trim()).map(x => x.text.trim()) };
+      const nar = narOut();
       const ph = [];
       for (const x of b.photos) { if (!x._p) continue; const blob = await api.photoBlob(x._p.file_path); const bm = await createImageBitmap(blob); ph.push({ bytes: new Uint8Array(await blob.arrayBuffer()), w: bm.width, h: bm.height, caption: x.caption || x.area, date: x.date }); }
       if (!weekly) for (const x of IS.extra || []) { const p = IS.photos.find(q => q.id === x.id); if (!p) continue; const blob = await api.photoBlob(p.file_path); const bm = await createImageBitmap(blob); ph.push({ bytes: new Uint8Array(await blob.arrayBuffer()), w: bm.width, h: bm.height, caption: x.cap || p.area || '', date: p.taken_on }); }
@@ -1167,12 +1281,15 @@
       }
       return out;
     }
-    renderPPT();
+    const pptReady = renderPPT().catch(e => console.warn(e));
     const plain = v => String(v).replace(/[\u2066-\u2069\u200e\u200f]/g, '');
     const save = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
     $('#dry').onclick = async () => { const st = $('#isst'); $('#dry').disabled = true; st.textContent = t('Making the PDF…'); try { save(await makePdf(await build()), fileName('pdf')); st.textContent = ''; } catch (e) { toast(e.message, true); st.textContent = e.message; } $('#dry').disabled = false; };
     $('#iss').onclick = async () => {
+      $('#iss').disabled = true; await pptReady; $('#iss').disabled = false;
       if (!confirm(exists ? t('Issue again and replace {r}?', { r: fmt(dd).replace(/[⁦⁩]/g, '') }) : t('Issue the report now? It becomes the latest report for everyone.'))) return;
+      const none = P.nar ? [['highlights', 'Reporting period highlights'], ['eng', 'Key activities – Engineering'], ['con', 'Key activities – Construction']].filter(([k]) => !narOut()[k].length).map(x => t(x[1])) : [], noL = !IS.lk.some(x => x.on && x.text.trim());
+      if ((none.length || noL) && !confirm(t('Nothing is ticked in: {s}. Issue anyway?', { s: [...none, ...(noL ? [t('Look-ahead')] : [])].join(', ') }))) return;
       const st = $('#isst'), btn = $('#iss'); btn.disabled = true;
       try {
         const b = await build();
@@ -1210,7 +1327,8 @@
           decks = await makeDecks(b);
           for (const d of decks) await api.saveDeck(pid, [snapRow.id], d.kind, d.blob, d.name);
         }
-        S.reports = null; S.curve = null; IS.pid = null;
+        if (P.risk) { const nw = { ...P.reg0, rows: riskRows(), declined: [...new Set([...(P.reg0.declined || []), ...P.dec])] }; if (JSON.stringify(nw) !== JSON.stringify(P.reg0)) await api.saveRegister(pid, 'risks', nw); }
+        issDraft.clear(); IS.ppt = null; S.reports = null; S.curve = null; IS.pid = null;
         st.textContent = '';
         sheet(`<h2>${t('Report issued')}</h2><p>${t('It is now the latest report in Overview. The PDF and the Excel backup are kept with it.')}</p>
           ${decks.map((d, i) => `<button class="btn ghost block" data-dk="${i}" style="margin-bottom:8px">${t('Download')} ${esc(d.name)}</button>`).join('')}
@@ -2625,6 +2743,7 @@ Kindly sign and return the signed copies at your earliest convenience.
   const DOCT = { lpo: 'LPO', subcontract: 'Subcontract', supplier: 'Supplier' };   // "Supplier" (2.8.5) = supply agreement covering several items, works like a subcontract
   const dtOf = x => typeof x === 'string' ? x : x?.doc_type;
   const isSC = x => ['subcontract', 'supplier'].includes(dtOf(x)), isSup = x => dtOf(x) === 'supplier';
+  const noAg = l => !!(l && l.planned && l.details && l.details.active);   // 2.45.0: active supplier, no agreement
   const cardOf = r => r.sc || r.psc, canPlan = () => isAdmin() || can('plan_cards');   // 2.14.0 planned cards: Amer and Gerly
   const pst = r => r.state === 'sub' && isSup(r.sc) ? ['rev', 'Supply agreement – order pending'] : PST[r.state];
   const PST = { sub: ['rev', 'Subcontracted – order pending'], appr: ['ns', 'Approved – LPO later'], delivered: ['ok', 'Delivered'], po: ['rev', 'Ordered'], dlate: ['bad', 'Delivery late'], polate: ['bad', 'LPO overdue'], podue: ['warn', 'Due for LPO'], await: ['ns', 'Awaiting approval'] };
@@ -2651,7 +2770,7 @@ Kindly sign and return the signed copies at your earliest convenience.
           ${r.sub_note ? `<span>${t('Note')}</span><b>${esc(r.sub_note)}</b>` : ''}</div>` : ''}
         ${can('po_dates') ? `<button class="btn block" id="scu" style="margin-top:8px">${t(isSup(r.sc) ? 'Update status from the supplier' : 'Update status from the subcontractor')}</button><button class="btn ghost block" id="scl" style="margin-top:8px">${t(isSup(r.sc) ? 'Add the supplier’s LPO / order for this item' : 'Add the subcontractor’s LPO for this item')}</button>` : ''}</div>` : ''}
       ${r.lpos.map((l, k) => `<button class="btn ghost block" style="margin-top:${k ? 8 : 10}px" data-view="lpos|${esc(l.file_path)}|LPO ${esc(l.po_number)}">${t('View LPO')} <span dir="ltr">${esc(l.po_number)}</span> · ${fmt(l.po_date)}${lpoQ(l, r.id) ? ' · ' + fq(lpoQ(l, r.id).q, lpoQ(l, r.id).u) : ''}${k === 0 && r.lpos.length > 1 ? ' · ' + t('first LPO – used in reports') : ''}</button>${lpoNote(l, lpoQ(l, r.id)) ? `<div class="small muted" style="margin:4px 4px 0">${lpoNote(l, lpoQ(l, r.id))}</div>` : ''}`).join('')}
-      ${r.psc ? `<div class="card flat" style="margin-top:10px"><div class="small muted">${t(isSup(r.psc) ? 'Planned supplier' : 'Planned subcontractor')}</div><b>${esc(r.psc.supplier || '')}</b><p class="small muted" style="margin:6px 0 0">${t('Agreement not signed yet – the item keeps its normal status until the signed agreement is uploaded on the card.')}</p></div>` : ''}
+      ${r.psc ? `<div class="card flat" style="margin-top:10px"><div class="small muted">${t(noAg(r.psc) ? 'Active supplier' : isSup(r.psc) ? 'Planned supplier' : 'Planned subcontractor')}</div><b>${esc(r.psc.supplier || '')}</b><p class="small muted" style="margin:6px 0 0">${t('Agreement not signed yet – the item keeps its normal status until the signed agreement is uploaded on the card.')}</p></div>` : ''}
       ${can('po_dates') && D.lpos.some(x => isSC(x)) && (!r.psc || canPlan()) ? `<div class="field" style="margin-top:12px"><label>${t('Under subcontract / supplier')}</label><select class="input" id="scmv"><option value="">${t('Not under a subcontract')}</option>${D.lpos.filter(x => isSC(x) && (!x.planned || canPlan())).map(x => `<option value="${x.id}" ${cardOf(r)?.id === x.id ? 'selected' : ''}>${esc(x.supplier || '')} · ${x.planned ? t('Planned') : esc(x.po_number)}</option>`).join('')}</select></div>` : ''}
       ${r.added_by ? `<p class="small muted" style="margin-top:10px">${t('Added from the LPO form (not in the baseline list).')}</p>${mine(r.added_by) && !r.lpos.length ? `<button class="btn ghost block" id="pdel" style="color:var(--late)">${t('Delete this item')}</button>` : ''}` : ''}
       ${dn.length ? `<div class="small muted" style="margin:12px 2px 4px">${t('Delivery notes')}</div><div class="list">${dn.slice().sort((a, b) => a.received_date < b.received_date ? -1 : 1).map((d, k) => dnRow(d, D.rows, k === 0 && dn.length > 1)).join('')}</div>` : ''}
@@ -2671,10 +2790,10 @@ Kindly sign and return the signed copies at your earliest convenience.
   const supKey = x => String(x || '').toLowerCase().replace(/\b(l\.?l\.?c|sole|co|est|fze|fzc|trading)\b/g, '').replace(/[^a-z0-9\u0600-\u06ff]/g, '');
   const itemRow = (r, inGroup) => { const gk = typeof inGroup === 'string' ? inGroup : null, gl = gk && S.memo?.proc ? (r.lpos || []).filter(l => grpKey(l, S.memo.proc) === gk) : [], po = gl[0]?.po_date || r.po;
     return `<div class="item" data-r="${r.id}" style="cursor:pointer"><div class="main"><div class="nm">${ndot(procNew(r, S.memo?.proc))}${esc(r.material)}</div>
-      <div class="meta">${inGroup ? '' : esc(t(r.disc || r.discipline || '')) + (r.longLead ? ' · <b>' + t('Long lead') + '</b>' : '') + ' · '}${po ? `<span class="ac">${t('LPO {d}', { d: fmt(po) })}</span>` : r.L.po_latest ? `<span class="pl">${t('LPO due by {d}', { d: fmt(r.L.po_latest) })}</span>` : ''}${r.del ? ' · <span class="ac">' + t('delivered {d}', { d: fmt(r.del) }) + '</span>' : r.po && (r.sub_expected || r.L.delivery_latest) ? ' · <span class="pl">' + t('delivery by {d}', { d: fmt(r.sub_expected || r.L.delivery_latest) }) + '</span>' : ''}${!inGroup && r.sc ? ' · ' + t('Subcontract') + ': ' + esc(r.sc.supplier || '') : ''}${!inGroup && r.psc ? ' · ' + t('Planned: {n}', { n: esc(r.psc.supplier || '') }) : ''}</div>
+      <div class="meta">${inGroup ? '' : esc(t(r.disc || r.discipline || '')) + (r.longLead ? ' · <b>' + t('Long lead') + '</b>' : '') + ' · '}${po ? `<span class="ac">${t('LPO {d}', { d: fmt(po) })}</span>` : r.L.po_latest ? `<span class="pl">${t('LPO due by {d}', { d: fmt(r.L.po_latest) })}</span>` : ''}${r.del ? ' · <span class="ac">' + t('delivered {d}', { d: fmt(r.del) }) + '</span>' : r.po && (r.sub_expected || r.L.delivery_latest) ? ' · <span class="pl">' + t('delivery by {d}', { d: fmt(r.sub_expected || r.L.delivery_latest) }) + '</span>' : ''}${!inGroup && r.sc ? ' · ' + t('Subcontract') + ': ' + esc(r.sc.supplier || '') : ''}${!inGroup && r.psc ? ' · ' + t(noAg(r.psc) ? 'Supplier: {n}' : 'Planned: {n}', { n: esc(r.psc.supplier || '') }) : ''}</div>
       ${r.stale ? `<div class="small" style="color:var(--warn);font-weight:700">${t('No update from the subcontractor for {n} days', { n: r.stale })}</div>` : ''}${S.memo?.proc ? qtyLine(r, S.memo.proc, gk) : ''}</div>
       <div style="text-align:end"><span class="sb ${pst(r)[0]}">${t(pst(r)[1])}</span>${r.mism.length ? `<div class="small" style="color:var(--warn);font-weight:700">${t('Differs from log')}</div>` : ''}</div></div>`; };
-  const grpKey = (l, D) => { const sc = isSC(l) ? l : D.lpos.find(x => x.id === l.parent_id && isSC(x)); return sc ? 'sc' + sc.id : 's' + supKey(l.supplier); };
+  const grpKey = (l, D) => { const sc = isSC(l) ? l : D.lpos.find(x => x.id === l.parent_id && isSC(x)) || (l.supplier && D.lpos.find(x => noAg(x) && supKey(x.supplier) === supKey(l.supplier))); return sc ? 'sc' + sc.id : 's' + supKey(l.supplier); };
   // delivery notes go to the card of the supplier / subcontractor of their item, else to the card with the same supplier name, else to a card of their own
   function dnAttach(groups, D) {
     const extra = new Map();
@@ -2723,17 +2842,17 @@ Kindly sign and return the signed copies at your earliest convenience.
     D.lpos.forEach(l => { const k = grpKey(l, D); if (!G.has(k)) G.set(k, { k, rows: [] }); G.get(k).rows.push(l); });
     let groups = [...G.values()].map(g => { g.sc = g.rows.find(l => isSC(l)); g.lp = g.rows.filter(l => !isSC(l)).sort((a, b) => a.po_date < b.po_date ? -1 : 1);
       g.name = (g.sc || g.lp[0]).supplier || t('No supplier'); g.last = g.rows.reduce((m, l) => l.po_date > m ? l.po_date : m, '');
-      g.items = g.sc ? R.filter(r => cardOf(r)?.id === g.sc.id) : R.filter(r => g.lp.some(l => (l.item_ids || []).includes(r.id))); g.dn = []; return g; });
+      g.items = g.sc ? R.filter(r => cardOf(r)?.id === g.sc.id || (noAg(g.sc) && g.lp.some(l => (l.item_ids || []).includes(r.id)))) : R.filter(r => g.lp.some(l => (l.item_ids || []).includes(r.id))); g.dn = []; return g; });
     groups = dnAttach(groups, D); groups.forEach(g => { g.items = g.items.map(r => partyRow(r, D, g.k)).sort(byUrgency); }); D.groups = groups;
     const gs = P.gs || 'att';
     groups.sort(gs === 'az' ? (a, b) => a.name.localeCompare(b.name) : gs === 'last' ? (a, b) => (a.last < b.last ? 1 : a.last > b.last ? -1 : 0) : (a, b) => (grpScore(b) - grpScore(a)) || !!b.sc - !!a.sc || (a.last < b.last ? 1 : -1));
     const sortRow = `<div class="chips" style="margin:0 0 10px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Sort:')}</span>${[['att', 'Needs attention first'], ['last', 'Latest activity'], ['az', 'A–Z']].map(([k, l]) => `<button class="chip ${gs === k ? 'on' : ''}" data-gs="${k}">${t(l)}</button>`).join('')}</div>`;
-    const docRow = (l, first) => `<div class="item" data-lpo="${l.id}" style="cursor:pointer"><div class="main"><div class="nm">${ndot(isNew('lpo', l.id))}${l.planned ? `<span class="badge warn">${t('Planned')}</span> ${t('Agreement not uploaded yet')}` : `<span dir="ltr">${esc(l.po_number)}</span>`} <span class="badge">${t(DOCT[l.doc_type || 'lpo'])}</span>${first ? ` <span class="badge">${t('first')}</span>` : ''}</div>
+    const docRow = (l, first) => `<div class="item" data-lpo="${l.id}" style="cursor:pointer"><div class="main"><div class="nm">${ndot(isNew('lpo', l.id))}${noAg(l) ? `<span class="badge ok">${t('Active')}</span> ${t('No agreement')}` : l.planned ? `<span class="badge warn">${t('Planned')}</span> ${t('Agreement not uploaded yet')}` : `<span dir="ltr">${esc(l.po_number)}</span>`} <span class="badge">${t(DOCT[l.doc_type || 'lpo'])}</span>${first ? ` <span class="badge">${t('first')}</span>` : ''}</div>
       <div class="meta">${fmt(l.po_date)}${isSC(l) ? '' : ' · ' + ((l.item_ids || []).map(id => R.find(r => r.id === id)?.material).filter(Boolean).map(esc).join(', ') || '–')}</div></div><span class="chev">›</span></div>`;
     return sortRow + groups.map(g => { const open = P.open?.[g.k] ?? false, pend = g.items.filter(r => !r.po && !r.del).length, stale = g.items.filter(r => r.stale).length;
       return `<details class="card" data-g="${g.k}" ${open ? 'open' : ''} style="padding:0;margin-bottom:10px;overflow:hidden">
-        <summary style="padding:12px 14px;cursor:pointer;list-style:none;display:flex;gap:10px;align-items:center"><div style="flex:1;min-width:0"><div style="font-weight:700">${ndot(g.rows.some(l => isNew('lpo', l.id)) || g.dn.some(d => isNew('dn', d.id)) || g.items.some(r => procNew(r, D)) || isNew('sup', supKey(g.name)))}${esc(g.name)}${g.sc ? ` <span class="badge">${t(DOCT[g.sc.doc_type])}</span>${g.sc.planned ? ` <span class="badge warn">${t('Planned')}</span>` : ''}` : ''}</div>
-          <div class="small muted">${t('{n} LPO(s)', { n: g.lp.length })} · ${t('{n} DN(s)', { n: g.dn.length })} · ${t('{n} item(s)', { n: g.items.length })}${g.lp[0] ? ' · ' + t('first LPO {d}', { d: fmt(g.lp[0].po_date) }) : g.sc ? ' · ' + (g.sc.planned ? t('agreement not signed yet') : t(isSup(g.sc) ? 'agreement {d}' : 'awarded {d}', { d: fmt(g.sc.po_date) })) : ''}${pend && g.sc ? ' · <b>' + t('{n} not ordered yet', { n: pend }) + '</b>' : ''}${stale ? ' · <b style="color:var(--warn)">' + t('{n} without update 14+ days', { n: stale }) + '</b>' : ''}</div></div><span class="chev" style="transition:transform .2s">⌄</span></summary>
+        <summary style="padding:12px 14px;cursor:pointer;list-style:none;display:flex;gap:10px;align-items:center"><div style="flex:1;min-width:0"><div style="font-weight:700">${ndot(g.rows.some(l => isNew('lpo', l.id)) || g.dn.some(d => isNew('dn', d.id)) || g.items.some(r => procNew(r, D)) || isNew('sup', supKey(g.name)))}${esc(g.name)}${g.sc ? ` <span class="badge">${t(DOCT[g.sc.doc_type])}</span>${noAg(g.sc) ? ` <span class="badge ok">${t('Active')}</span>` : g.sc.planned ? ` <span class="badge warn">${t('Planned')}</span>` : ''}` : ''}</div>
+          <div class="small muted">${t('{n} LPO(s)', { n: g.lp.length })} · ${t('{n} DN(s)', { n: g.dn.length })} · ${t('{n} item(s)', { n: g.items.length })}${g.lp[0] ? ' · ' + t('first LPO {d}', { d: fmt(g.lp[0].po_date) }) : g.sc ? ' · ' + (noAg(g.sc) ? t('active, no agreement') : g.sc.planned ? t('agreement not signed yet') : t(isSup(g.sc) ? 'agreement {d}' : 'awarded {d}', { d: fmt(g.sc.po_date) })) : ''}${pend && g.sc ? ' · <b>' + t('{n} not ordered yet', { n: pend }) + '</b>' : ''}${stale ? ' · <b style="color:var(--warn)">' + t('{n} without update 14+ days', { n: stale }) + '</b>' : ''}</div></div><span class="chev" style="transition:transform .2s">⌄</span></summary>
         <div style="padding:0 6px 8px">
           ${g.sc ? `<div class="small muted" style="margin:4px 8px">${t(isSup(g.sc) ? 'Supply agreement' : 'Subcontract')}</div><div class="list">${docRow(g.sc)}</div>` : ''}
           ${g.sc && g.items.length ? `<div class="small muted" style="margin:10px 8px 4px">${t('Items')}</div><div class="list">${g.items.map(r => itemRow(r, g.k)).join('')}</div>` : ''}
@@ -3006,15 +3125,15 @@ Kindly sign and return the signed copies at your earliest convenience.
       close(); procSheet(D.rows.find(r => String(r.id) === x.dataset.r), D, { name, go: () => reopen(here) }); });
   }
   function scCard(l, D, st) {
-    const pl = !!l.planned, d = l.details || {}, items = D.rows.filter(r => cardOf(r)?.id === l.id).map(r => partyRow(r, D, 'sc' + l.id)).sort(byUrgency), lp = D.lpos.filter(x => x.parent_id === l.id).sort((a, b) => a.po_date < b.po_date ? -1 : 1), ed = pl ? canPlan() : can('po_dates'), sp = isSup(l);
+    const pl = !!l.planned, d = l.details || {}, own = noAg(l) ? D.lpos.filter(x => !isSC(x) && grpKey(x, D) === 'sc' + l.id) : [], items = D.rows.filter(r => cardOf(r)?.id === l.id || own.some(x => (x.item_ids || []).includes(r.id))).map(r => partyRow(r, D, 'sc' + l.id)).sort(byUrgency), lp = D.lpos.filter(x => x.parent_id === l.id || own.includes(x)).sort((a, b) => a.po_date < b.po_date ? -1 : 1), ed = pl ? canPlan() : can('po_dates'), sp = isSup(l);
     const dns = D.dns.filter(x => items.some(r => r.id === x.procurement_item_id) || (!x.procurement_item_id && x.supplier && supKey(x.supplier) === supKey(l.supplier)));
     const seenAll = [['lpo', l.id], ...items.map(r => ['item', r.id]), ...lp.map(x => ['lpo', x.id]), ...dns.map(x => ['dn', x.id])]; cardNewN = [...new Set(seenAll.filter(([k, r]) => isNew(k, r)).map(([k, r]) => k + r))].filter(x => !x.startsWith('item')).length; setTimeout(() => markSeen(seenAll), 0);
     const amt = d.value != null ? `AED ${Number(d.value).toLocaleString('en-US')}${d.pricing ? ' · ' + t(d.pricing) : ''}${d.breakdown ? '<br><span class="small muted">' + esc(d.breakdown) + '</span>' : ''}` : d.breakdown ? esc(d.breakdown) + (d.pricing ? ' · ' + t(d.pricing) : '') : d.pricing ? t(d.pricing) : '';
-    sheet(`<h2 style="margin:0 0 4px">${esc(l.supplier || t(DOCT[l.doc_type]))}</h2><div class="small muted">${t(sp ? 'Supplier – supply agreement' : 'Subcontractor')}</div>${cardNewN ? `<div class="newbar" style="margin-top:8px"><span>${ndot(true)} ${t('{n} new in this card – marked “New” below', { n: cardNewN })}</span></div>` : ''}
+    sheet(`<h2 style="margin:0 0 4px">${esc(l.supplier || t(DOCT[l.doc_type]))}</h2><div class="small muted">${t(noAg(l) ? 'Supplier' : sp ? 'Supplier – supply agreement' : 'Subcontractor')}</div>${cardNewN ? `<div class="newbar" style="margin-top:8px"><span>${ndot(true)} ${t('{n} new in this card – marked “New” below', { n: cardNewN })}</span></div>` : ''}
       ${partyStats(items, D)}
-      ${pl ? `<div class="warnline" style="margin-top:8px">${t('Planned card – the agreement is not signed yet. Its items keep their normal status until the signed agreement is uploaded.')}</div>` : ''}
-      <div class="cardsec">${t('Contract')}</div>
-      <div class="kv">${kvi(sp ? 'Agreement / reference no.' : 'Contract reference no.', `<span dir="ltr">${esc(l.po_number)}</span>`)}${kvi(sp ? 'Agreement date' : 'Contract date', fmt(l.po_date))}
+      ${noAg(l) ? `<div class="small muted" style="margin-top:8px"><span class="badge ok">${t('Active')}</span> ${t('No agreement. Orders follow the LPOs.')}</div>` : pl ? `<div class="warnline" style="margin-top:8px">${t('Planned card – the agreement is not signed yet. Its items keep their normal status until the signed agreement is uploaded.')}</div>` : ''}
+      ${noAg(l) && !d.value && !d.scope && !d.pricing ? '' : `<div class="cardsec">${t(noAg(l) ? 'Scope' : 'Contract')}</div>`}
+      <div class="kv" ${noAg(l) && !d.value && !d.scope && !d.pricing ? 'hidden style="display:none"' : ''}>${noAg(l) ? '' : kvi(sp ? 'Agreement / reference no.' : 'Contract reference no.', `<span dir="ltr">${esc(l.po_number)}</span>`)}${noAg(l) ? '' : kvi(sp ? 'Agreement date' : 'Contract date', fmt(l.po_date))}
         ${kvi('Contract amount', amt)}${kvi('Duration', esc(d.duration || '') + (d.start || d.finish ? (d.duration ? '<br>' : '') + fmt(d.start) + ' – ' + fmt(d.finish) + (d.start && d.finish ? ' · ' + t('{n} days', { n: dayDiff(d.start, d.finish) + 1 }) : '') : ''))}
         ${kvi('Scope of work', esc(d.scope || ''), true)}${!d.value && !d.scope && !d.pricing ? `<span></span><b class="muted small">${t('Contract details not entered yet – Edit details.')}</b>` : ''}</div>
       ${['payment', 'advance', 'retention', 'security', 'penalty', 'dlp', 'warranty'].some(k => d[k]) ? `<div class="cardsec">${t('Commercial terms')}</div><div class="kv">${kvi('Payment terms', esc(d.payment || ''))}${kvi('Advance payment', esc(d.advance || ''))}${kvi('Retention', esc(d.retention || ''))}${kvi('Performance security', esc(d.security || ''))}${kvi('Delay penalty', esc(d.penalty || ''))}${kvi('Defects liability / maintenance', esc(d.dlp || ''))}${kvi('Warranty', esc(d.warranty || ''))}</div>` : ''}
@@ -3025,11 +3144,12 @@ Kindly sign and return the signed copies at your earliest convenience.
       ${docList(sp ? 'Supplier’s LPOs / orders' : 'Subcontractor’s LPOs', lp.map(x => lpoDocRow(x, D)))}
       ${docList('Delivery notes', dns.map(x => dnDocRow(x, D)))}
       <div style="display:grid;gap:8px;margin-top:14px">
-        ${pl ? (canPlan() ? `<button class="btn block" id="scact">${t('Upload the signed agreement')}</button>` : '') : `<button class="btn ghost block" id="sco">${t(sp ? 'View the supply agreement' : 'View the subcontract')}</button>`}
+        ${noAg(l) && can('po_dates') ? `<button class="btn block" id="sclpo">${t('Add LPO')}</button>` : ''}${pl ? (canPlan() ? `<button class="btn ${noAg(l) ? 'ghost' : ''} block" id="scact">${t(noAg(l) ? 'Upload an agreement (optional)' : 'Make active')}</button>` : '') : `<button class="btn ghost block" id="sco">${t(sp ? 'View the supply agreement' : 'View the subcontract')}</button>`}
         ${ed ? `<button class="btn ghost block" id="sced">${t('Edit details')}</button><button class="btn ghost block" id="scor">${t('Organise items and LPOs')}</button>` : ''}
         ${can('delivery_notes') ? `<button class="btn ghost block" id="scdn">${I.truck} ${t('Add delivery note')}</button>` : ''}
-        ${pl ? (canPlan() ? `<button class="btn ghost block" id="scdel" style="color:var(--bad)">${t('Delete this planned card')}</button>` : '') : canProcFiles() ? `<button class="btn ghost block" id="scfile">${t('Replace or delete the file')}</button>` : ''}</div>`, (el, close) => {
+        ${pl ? (canPlan() ? `<button class="btn ghost block" id="scdel" style="color:var(--bad)">${t(noAg(l) ? 'Delete this supplier card' : 'Delete this planned card')}</button>` : '') : canProcFiles() ? `<button class="btn ghost block" id="scfile">${t('Replace or delete the file')}</button>` : ''}</div>`, (el, close) => {
       bindCard(el, close, D, l.supplier || l.po_number, x => scCard(l, D, x), st);
+      if ($('#sclpo', el)) $('#sclpo', el).onclick = () => { close(); lpoForm(D, { type: 'lpo', supplier: l.supplier }); };
       if ($('#scact', el)) $('#scact', el).onclick = () => { close(); planActivate(l, D); };
       if ($('#scdel', el)) $('#scdel', el).onclick = async () => { if (!confirm(t('Delete the planned card of {n}? Its items go back to the main list.', { n: l.supplier || '' }))) return;
         try { await api.delPlanned(l); toast(t('Deleted')); close(); S.memo.proc = null; quiet(renderProcurement); } catch (err) { toast(err.message, true); } };
@@ -3080,24 +3200,35 @@ Kindly sign and return the signed copies at your earliest convenience.
     });
   }
   // 2.14.0: a card made before the agreement is signed – Amer and Gerly link its items now
-  function planForm(D) {
+  // 2.45.0 (Amer 27-Dec 15:06): supplier, subcontractor, LPO and delivery note are separate choices; supplier / subcontractor asks planned or active
+  function bindProcAdd(D) {
+    const kind = (ty, name) => sheet(`<h2 style="margin:0 0 4px">${t(name)}</h2><div class="small muted" style="margin-bottom:12px">${t(ty === 'supplier' ? 'Planned or active?' : 'Is the agreement signed?')}</div><div class="emls">
+      ${canPlan() ? `<button data-k="p"><span class="ic">${I.info}</span><span class="t">${t('Planned')}<em>${t(ty === 'supplier' ? 'Not confirmed yet. Enter the name, scope and items.' : 'Not signed yet. Enter the name, scope and items; upload the agreement later.')}</em></span><span class="chev">›</span></button>` : ''}
+      ${can('po_dates') ? `<button data-k="a"><span class="ic">${I.check}</span><span class="t">${t('Active')}<em>${t(ty === 'supplier' ? 'We buy from him now. Agreement is optional; you can work with LPOs only.' : 'Signed. Upload the agreement with its number and date.')}</em></span><span class="chev">›</span></button>` : ''}</div>`,
+      el => $$('[data-k]', el).forEach(b => b.onclick = () => { $$('.sheet-bg').forEach(x => x.remove()); b.dataset.k === 'p' ? planForm(D, ty) : ty === 'supplier' && canPlan() ? planForm(D, ty, true) : lpoForm(D, { type: ty }); }));
+    const M = [(can('po_dates') || canPlan()) && ['addsup', I.truck, 'Supplier', () => kind('supplier', 'Add supplier')], (can('po_dates') || canPlan()) && ['addsub', I.users, 'Subcontractor', () => kind('subcontract', 'Add subcontractor')],
+      can('po_dates') && ['addlpo', I.cart, 'LPO', () => lpoForm(D, { type: 'lpo' })], can('delivery_notes') && ['adddn', I.doc, 'Delivery note', () => dnForm(D)]].filter(Boolean);
+    M.forEach(([id, , , f]) => { const b = document.createElement('button'); b.id = id; b.hidden = true; b.onclick = f; $('main').appendChild(b); });
+    if ($('#padd1')) $('#padd1').onclick = () => sheet(`<h2 style="margin:0 0 10px">${t('What do you want to add?')}</h2><div class="addgrid">${M.map(([id, ic, l]) => `<button data-am="${id}"><span class="ic">${ic}</span>${t(l)}</button>`).join('')}</div>`, el => $$('[data-am]', el).forEach(b => b.onclick = () => { $$('.sheet-bg').forEach(x => x.remove()); $('#' + b.dataset.am).click(); }));
+  }
+  function planForm(D, ty0, act) {
     const pick = new Set(), names = [...new Set(D.lpos.map(l => l.supplier).filter(Boolean))].sort();
-    const lpi = r => `<label class="lpi" data-m="${esc((r.material + ' ' + (r.discipline || '')).toLowerCase())}"><input type="checkbox" value="${r.id}" ${r.sc ? 'disabled' : ''}><span>${esc(r.material)}<em>#${r.sn} · ${esc(r.discipline || '')} · ${t(pst(r)[1])}${r.sc ? ' · ' + t('under signed {n}', { n: esc(r.sc.supplier || '') }) : r.psc ? ' · ' + t('Planned: {n}', { n: esc(r.psc.supplier || '') }) : ''}</em></span></label>`;
-    sheet(`<h2 style="margin:0 0 4px">${t('New supplier / subcontractor card')}</h2><div class="small muted">${t('For an agreement that is not signed yet. Link its items now; upload the signed agreement on the card later.')}</div>
-      <div class="field" style="margin-top:12px"><label>${t('Type')}</label><div class="chips" id="plt"><button class="chip on" data-t="subcontract">${t('Subcontract')}</button><button class="chip" data-t="supplier">${t('Supplier')}</button></div></div>
+    const lpi = r => `<label class="lpi" data-m="${esc((r.material + ' ' + (r.discipline || '')).toLowerCase())}"><input type="checkbox" value="${r.id}" ${r.sc ? 'disabled' : ''}><span>${esc(r.material)}<em>#${r.sn} · ${esc(r.discipline || '')} · ${t(pst(r)[1])}${r.sc ? ' · ' + t('under signed {n}', { n: esc(r.sc.supplier || '') }) : r.psc ? ' · ' + t(noAg(r.psc) ? 'Supplier: {n}' : 'Planned: {n}', { n: esc(r.psc.supplier || '') }) : ''}</em></span></label>`;
+    sheet(`<h2 style="margin:0 0 4px">${t(act ? 'Active supplier' : ty0 === 'supplier' ? 'Planned supplier' : ty0 ? 'Planned subcontractor' : 'New supplier / subcontractor card')}</h2><div class="small muted">${t(act ? 'No agreement needed. Add his LPOs and delivery notes as usual.' : 'For an agreement that is not signed yet. Link its items now; upload the signed agreement on the card later.')}</div>${act ? `<button type="button" class="btn ghost block" id="plag" style="margin:12px 0">${t('I have a signed agreement')}</button>` : ''}
+      <div class="field" style="margin-top:12px" ${ty0 ? 'hidden' : ''}><label>${t('Type')}</label><div class="chips" id="plt"><button class="chip on" data-t="subcontract">${t('Subcontract')}</button><button class="chip" data-t="supplier">${t('Supplier')}</button></div></div>
       <div class="field"><label>${t('Name')}</label><input class="input" id="pln" list="plnl" placeholder="${t('Company name')}"><datalist id="plnl">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>
       <div class="field"><label>${t('Scope of work / supplies')}</label><textarea class="input" id="pls" rows="2"></textarea></div>
       <div class="two"><div class="field"><label>${t('Contact person')}</label><input class="input" id="plc"></div><div class="field"><label>${t('Mobile')}</label><input class="input" id="plm" dir="ltr" inputmode="tel"></div></div>
       <div class="field"><label>${t('Items')} <span class="muted small" id="plk"></span></label><input class="input sm" id="plq" data-nodraft placeholder="${t('Search material')}" style="margin-bottom:6px">
         <div class="lpo-items" id="pli">${D.rows.slice().sort((a, b) => (a.sn || 0) - (b.sn || 0)).map(lpi).join('')}</div></div>
-      <button class="btn block" id="plgo">${t('Create the card')}</button>`, (el, close) => { el.guard = true; let type = 'subcontract';
+      <button class="btn block" id="plgo">${t('Create the card')}</button>`, (el, close) => { el.guard = true; let type = ty0 || 'subcontract'; if ($('#plag', el)) $('#plag', el).onclick = () => { close(); lpoForm(D, { type: 'supplier' }); };
       const cnt = () => { $('#plk', el).textContent = t('{n} selected', { n: pick.size }); }; cnt();
       $$('#plt [data-t]', el).forEach(c => c.onclick = () => { type = c.dataset.t; $$('#plt [data-t]', el).forEach(x => x.classList.toggle('on', x === c)); });
       $$('#pli input', el).forEach(c => c.onchange = () => { c.checked ? pick.add(+c.value) : pick.delete(+c.value); cnt(); el.touch(); });
       $('#plq', el).oninput = e => { const q = e.target.value.toLowerCase(); $$('#pli .lpi', el).forEach(x => x.classList.toggle('hidden', !!q && !x.dataset.m.includes(q))); };
       $('#plgo', el).onclick = async () => { const nm = $('#pln', el).value.trim(); if (!nm) return toast(t('Enter the name.'), true);
-        const ex = D.lpos.find(x => x.planned && supKey(x.supplier) === supKey(nm)); if (ex && !confirm(t('{n} already has a planned card. Create another one?', { n: nm }))) return;
-        const det = { scope: $('#pls', el).value.trim() || undefined, contact: $('#plc', el).value.trim() || undefined, phone: $('#plm', el).value.trim() || undefined };
+        const ex = D.lpos.find(x => x.planned && supKey(x.supplier) === supKey(nm)); if (ex && !confirm(t('{n} already has a card without an agreement. Create another one?', { n: nm }))) return;
+        const det = { scope: $('#pls', el).value.trim() || undefined, contact: $('#plc', el).value.trim() || undefined, phone: $('#plm', el).value.trim() || undefined, active: act ? true : undefined };
         const b = $('#plgo', el); b.disabled = true;
         try { const l = await api.addPlannedCard(S.project.id, { doc_type: type, supplier: nm, details: JSON.parse(JSON.stringify(det)) }, [...pick]);
           toast(t('Card created')); close(); S.memo.proc = null; (S.pr = S.pr || { f: 'attention', lead: '', q: '' }).v = 'docs'; await renderProcurement(); const D2 = S.memo.proc, fresh = D2?.lpos.find(y => y.id === l.id); if (fresh) scCard(fresh, D2); }
@@ -3105,17 +3236,24 @@ Kindly sign and return the signed copies at your earliest convenience.
     });
   }
   // the agreement is signed: upload it and the planned card becomes a normal subcontract / supply agreement
+  // 2.45.0 (Amer 27-Dec 15:19): planned -> active; the name can be corrected here. Supplier: agreement optional; subcontractor: signed agreement needed
+  const keepLpos = async (l, D) => { for (const x of D.lpos.filter(x => !isSC(x) && x.parent_id !== l.id && grpKey(x, D) === 'sc' + l.id)) await api.updateLpo(x.id, { parent_id: l.id }); };   // his LPOs stay on the card when the name changes
   function planActivate(l, D) {
-    const sp = isSup(l);
-    sheet(`<h2 style="margin:0 0 4px">${t('Upload the signed agreement')}</h2><div class="small muted">${esc(l.supplier || '')}</div>
-      <div class="field" style="margin-top:12px"><label>${t('Agreement file (PDF or photos)')}</label><input class="input" type="file" id="paf" accept="application/pdf,image/*" multiple></div>
+    const sp = isSup(l), was = noAg(l);
+    sheet(`<h2 style="margin:0 0 4px">${t(was ? 'Upload an agreement' : sp ? 'Make the supplier active' : 'Make the subcontractor active')}</h2>
+      <div class="field" style="margin-top:12px"><label>${t(sp ? 'Supplier name' : 'Subcontractor name')}</label><input class="input" id="panm" value="${esc(l.supplier || '')}"></div>
+      <div class="field"><label>${t(sp && !was ? 'Agreement file (optional)' : 'Agreement file (PDF or photos)')}</label><input class="input" type="file" id="paf" accept="application/pdf,image/*" multiple></div>
       <div class="two"><div class="field"><label>${t(sp ? 'Agreement / reference no.' : 'Contract reference no.')}</label><input class="input" id="pano" dir="ltr"></div><div class="field"><label>${t(sp ? 'Agreement date' : 'Contract date')}</label><input class="input" type="date" id="padt" max="${today()}"></div></div>
-      <p class="small muted">${t('The linked items then show as under the {k}, waiting for its order. Contract terms: Edit details on the card.', { k: t(sp ? 'supply agreement' : 'subcontract') })}</p>
-      <button class="btn block" id="pago">${t('Save')}</button>`, (el, close) => { el.guard = true;
-      $('#pago', el).onclick = async () => { const files = [...$('#paf', el).files], no = $('#pano', el).value.trim(), dt = $('#padt', el).value;
-        if (!files.length) return toast(t('Choose the agreement file.'), true); if (!no || !dt) return toast(t('Enter the number and date.'), true);
+      <p class="small muted">${t(sp && !was ? 'Without an agreement, leave the file, number and date empty. You can upload it later.' : 'Contract terms: Edit details on the card.')}</p>
+      <button class="btn block" id="pago">${t(was ? 'Save' : 'Make active')}</button>`, (el, close) => { el.guard = true;
+      $('#pago', el).onclick = async () => { const files = [...$('#paf', el).files], no = $('#pano', el).value.trim(), dt = $('#padt', el).value, nm = $('#panm', el).value.trim();
+        if (!nm) return toast(t('Enter the name.'), true);
+        const none = sp && !was && !files.length && !no && !dt;
+        if (!none) { if (!files.length) return toast(t('Choose the agreement file.'), true); if (!no || !dt) return toast(t('Enter the number and date.'), true); }
         const b = $('#pago', el); b.disabled = true;
-        try { const blob = await docFromFiles(files); await api.activateCard(l, blob, 'pdf', { po_number: no, po_date: dt });
+        try { await keepLpos(l, D);
+          if (none) await api.updateLpo(l.id, { supplier: nm, details: { ...(l.details || {}), active: true } });
+          else await api.activateCard(l, await docFromFiles(files), 'pdf', { po_number: no, po_date: dt, supplier: nm });
           toast(t('Saved')); close(); S.memo.proc = null; await renderProcurement(); const D2 = S.memo.proc, fresh = D2?.lpos.find(y => y.id === l.id); if (fresh) scCard(fresh, D2); }
         catch (err) { toast(err.message, true); b.disabled = false; } };
     });
@@ -3123,14 +3261,14 @@ Kindly sign and return the signed copies at your earliest convenience.
   function scEdit(l, D) {
     sheet(`<h2 style="margin:0 0 10px">${t('Edit details')}</h2>
       ${l.planned ? '' : `<div class="two"><div class="field"><label>${t('Subcontract no.')}</label><input class="input" id="sno" dir="ltr" value="${esc(l.po_number)}"></div><div class="field"><label>${t('Award date')}</label><input class="input" type="date" id="sdt" max="${today()}" value="${esc(l.po_date)}"></div></div>`}
-      <div class="field"><label>${t('Subcontractor')}</label><input class="input" id="ssu" value="${esc(l.supplier || '')}"></div>
+      <div class="field"><label>${t(isSup(l) ? 'Supplier' : 'Subcontractor')}</label><input class="input" id="ssu" value="${esc(l.supplier || '')}"></div>
       ${scFields(l.details || {})}
       <div class="field"><label>${t('Remarks')}</label><input class="input" id="sre" value="${esc(l.remarks || '')}"></div>
       <button class="btn block" id="sgo2">${t('Save')}</button>`, (el, close) => { el.guard = true;
       $('#sgo2', el).onclick = async () => {
         const no = $('#sno', el)?.value.trim(), dt = $('#sdt', el)?.value; if (!l.planned && (!no || !dt)) return toast(t('Enter the number and date.'), true);
         const b = $('#sgo2', el); b.disabled = true;
-        try { const x = await api.updateLpo(l.id, { ...(l.planned ? {} : { po_number: no, po_date: dt }), supplier: $('#ssu', el).value.trim() || null, remarks: $('#sre', el).value.trim() || null, details: scRead(el, l.details || {}) });
+        try { if (noAg(l) && supKey($('#ssu', el).value) !== supKey(l.supplier)) await keepLpos(l, D); const x = await api.updateLpo(l.id, { ...(l.planned ? {} : { po_number: no, po_date: dt }), supplier: $('#ssu', el).value.trim() || null, remarks: $('#sre', el).value.trim() || null, details: scRead(el, l.details || {}) });
           toast(t('Saved')); close(); S.memo.proc = null; await renderProcurement(); const fresh = S.memo.proc?.lpos.find(y => y.id === l.id); if (fresh) scCard(fresh, S.memo.proc); }
         catch (err) { toast(err.message, true); b.disabled = false; }
       };
@@ -3167,7 +3305,7 @@ Kindly sign and return the signed copies at your earliest convenience.
     const items = D.rows.slice().sort((a, b) => (cardOf(b)?.id === l.id) - (cardOf(a)?.id === l.id) || (a.sn || 0) - (b.sn || 0));
     const lpos = D.lpos.filter(x => !isSC(x));
     const nm = id => D.lpos.find(x => x.id === id)?.supplier || '';
-    sheet(`<h2 style="margin:0 0 4px">${t(isSup(l) ? 'Organise supplier' : 'Organise subcontract')}</h2><div class="small muted">${esc(l.supplier || '')} · ${l.planned ? t('Planned') : `<span dir="ltr">${esc(l.po_number)}</span>`}</div>
+    sheet(`<h2 style="margin:0 0 4px">${t(isSup(l) ? 'Organise supplier' : 'Organise subcontract')}</h2><div class="small muted">${esc(l.supplier || '')} · ${noAg(l) ? t('Active') : l.planned ? t('Planned') : `<span dir="ltr">${esc(l.po_number)}</span>`}</div>
       <div class="field" style="margin-top:12px"><label>${t('Items under this subcontract')} <span class="muted small" id="oic"></span></label><input class="input sm" id="oq" placeholder="${t('Search material')}" style="margin-bottom:6px">
         <div class="lpo-items" id="oit">${items.map(r => `<label class="lpi" data-m="${esc(r.material.toLowerCase())}"><input type="checkbox" value="${r.id}" ${cardOf(r)?.id === l.id ? 'checked' : ''}><span>${esc(r.material)}<em>${esc(r.discipline || '')}${cardOf(r) && cardOf(r).id !== l.id ? ' · ' + t('now under {n}', { n: esc(cardOf(r).supplier || cardOf(r).po_number || '') }) + (cardOf(r).planned ? ' (' + t('Planned') + ')' : '') : ''}</em></span></label>`).join('')}</div></div>
       <div class="field"><label>${t('LPOs of this subcontractor')}</label>
@@ -3335,20 +3473,18 @@ Document Controller – MABANI`;
     const kpi = (k, label, v, cls = '') => `<button class="ek ${cls} ${isOn(P.f, k) ? 'on' : ''}" data-f="${k}"><b>${v}</b><span>${t(label)}</span></button>`;
     const V = P.v || 'items', nDocs = dnGroupsCount(D);
     shell('Procurement', `
-      ${can('po_dates') || can('delivery_notes') ? `<div class="two" style="margin-bottom:12px">${can('po_dates') ? `<button class="btn" id="addlpo">${t('Add LPO / Subcontract')}</button>` : ''}${can('delivery_notes') ? `<button class="btn ${can('po_dates') ? 'ghost' : ''}" id="adddn">${I.truck} ${t('Add delivery note')}</button>` : ''}</div>` : ''}
-      ${canPlan() ? `<button class="btn ghost block" id="addplan" style="margin:-4px 0 12px">+ ${t('New supplier / subcontractor card (planned)')}</button>` : ''}
       ${!D.up ? `<div class="warnline" style="margin-bottom:10px">${t('Planned LPO and delivery dates come from the submittal log – waiting for the first upload by document control.')}</div>` : ''}
       ${(() => { const n = R.length, ord = R.filter(r => r.po || r.del).length, dl = R.filter(r => r.del).length, scs = R.filter(r => r.sc), ll = R.filter(r => r.longLead), llo = ll.filter(r => r.po || r.del).length, pct = x => n ? Math.round(x / n * 100) + '%' : '–';
-        return `<div class="card" style="margin-bottom:10px"><div class="ov-h">${t('Totals to date')}</div>
+        return `<details class="hacc" style="margin-bottom:10px"><summary><span class="t">${t('Totals to date')}</span><span class="s">${t('Ordered')} ${pct(ord)} · ${t('Delivered')} ${pct(dl)}</span><i class="car"></i></summary><div style="padding:4px 14px 12px">
           <div class="kv kvr"><span>${t('Ordered')} ${tip('pr_ord')}</span><b class="ac">${t('{a} of {n}', { a: ord, n })} · ${pct(ord)}</b>
           <span>${t('Delivered')} ${tip('pr_del')}</span><b class="ac">${t('{a} of {n}', { a: dl, n })} · ${pct(dl)}</b>
           <span>${t('Not ordered yet')} ${tip('pr_not')}</span><b>${n - ord}</b>
           ${ll.length ? `<span>${t('Long lead ordered')} ${tip('pr_ll')}</span><b><span class="ac">${t('{a} of {n}', { a: llo, n: ll.length })}</span></b>` : ''}
           ${scs.length ? `<span>${t('Under subcontracts / suppliers')} ${tip('pr_sc', '', t('{a} item(s) · {b} awaiting the subcontractor’s order', { a: scs.length, b: scs.filter(r => r.state === 'sub').length }) + (scs.some(r => r.po || r.del) ? ' · ' + t('{n} ordered / delivered', { n: scs.filter(r => r.po || r.del).length }) : ''))}</span><b>${scs.length}</b>` : ''}
           <span>${t('LPOs uploaded')} ${tip('pr_lpo')}</span><b>${D.lpos.filter(l => !isSC(l)).length}</b>
-          <span>${t('Subcontracts / agreements')} ${tip('pr_scu')}</span><b>${D.lpos.filter(l => isSC(l) && !l.planned).length}${D.lpos.some(l => l.planned) ? ' · ' + t('{n} planned', { n: D.lpos.filter(l => l.planned).length }) : ''}</b>
+          <span>${t('Subcontracts / agreements')} ${tip('pr_scu')}</span><b>${D.lpos.filter(l => isSC(l) && !l.planned).length}${D.lpos.some(l => l.planned && !noAg(l)) ? ' · ' + t('{n} planned', { n: D.lpos.filter(l => l.planned && !noAg(l)).length }) : ''}</b>
           <span>${t('Delivery notes uploaded')} ${tip('pr_dn')}</span><b>${D.dns.length}</b></div>
-</div>`; })()}
+</div></details>`; })()}
       ${newBar(PK, 'pnew')}
       <div class="seg2" style="display:flex;gap:6px;margin:4px 0 12px"><button class="chip ${V === 'items' ? 'on' : ''}" data-v="items" style="flex:1">${ndot(R.some(r => procNew(r, D)))}${t('Items')} <span class="n">${R.length}</span></button><button class="chip ${V === 'docs' ? 'on' : ''}" data-v="docs" style="flex:1">${ndot(D.lpos.some(l => isNew('lpo', l.id)) || D.dns.some(d => isNew('dn', d.id)) || NW.ch.size && newCount(['sup']) > 0)}${t('Suppliers & subcontracts')} <span class="n">${nDocs}</span></button></div>
       ${V === 'items' ? `
@@ -3357,10 +3493,12 @@ Document Controller – MABANI`;
         </div><div class="chips" style="margin:0 0 8px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Lead time:')}</span><button class="chip ${isOn(P.lead, '') ? 'on' : ''}" data-lead="">${t('Any')}</button><button class="chip ${isOn(P.lead, 'long') ? 'on' : ''}" data-lead="long">${t('Long lead')}</button><button class="chip ${isOn(P.lead, 'short') ? 'on' : ''}" data-lead="short">${t('Short lead')}</button></div>
         ${discRow(P.dc, R.map(r => r.disc), 'pdc')}
         ${whenRow(P, [['appr', 'Material approved'], ['lpo', 'LPO issued'], ['del', 'Delivered']], 'p')}`, list.length)}</div>
-        <div class="chips" style="margin:0 0 8px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Sort:')}</span>${[['urg', 'Priority'], ['date', 'Date needed'], ['disc', 'Discipline'], ['az', 'A–Z']].map(([k, l]) => `<button class="chip ${(P.sort || 'urg') === k ? 'on' : ''}" data-sort="${k}">${t(l)}</button>`).join('')}</div>
+        <div id="psr" class="ddrow"></div><div class="chips" id="psort">${[['urg', 'Priority'], ['date', 'Date needed'], ['disc', 'Discipline'], ['az', 'A–Z']].map(([k, l]) => `<button class="chip ${(P.sort || 'urg') === k ? 'on' : ''}" data-sort="${k}">${t(l)}</button>`).join('')}</div>
       <input class="input" id="pq" placeholder="${t('Search material or supplier')}" value="${esc(P.q)}" style="margin-bottom:10px">
       <div class="list">${list.length ? sortedItems(list, P.sort || 'urg') : `<div class="empty">${t('Nothing in this filter.')}</div>`}</div>`
-      : (D.lpos.length || D.dns.length ? lpoGroups(D, R, P) : `<div class="empty">${t('No LPOs or delivery notes yet.')}</div>`)}`, { back: true });
+      : (D.lpos.length || D.dns.length ? lpoGroups(D, R, P) : `<div class="empty">${t('No LPOs or delivery notes yet.')}</div>`)}`, { back: true, right: can('po_dates') || can('delivery_notes') || canPlan() ? `<button class="btn sm" id="padd1" style="margin-inline-start:auto">+ ${t('Add')}</button>` : '' });
+    selRow($('#psr'), [[$('#psort'), 'Sort by']]); if ($('#pq') && $('#psr')) $('#psr').prepend($('#pq'));
+    bindProcAdd(D);
     $$('[data-v]').forEach(b => b.onclick = () => { P.v = b.dataset.v; soft(renderProcurement); });
     bindNewBar(PK, 'pnew', () => soft(renderProcurement));
     $$('details[data-g]').forEach(d => d.ontoggle = () => { P.open = P.open || {}; P.open[d.dataset.g] = d.open; });
@@ -3388,8 +3526,6 @@ Document Controller – MABANI`;
         extra: isSC(l) && can('po_dates') ? { label: t('Organise items and LPOs'), run: () => scOrganise(l, D) } : !isSC(l) && canEditLpo() ? { label: t('Edit items and quantities'), run: () => lpoEdit(l, D) } : null,
         replace: async files => api.replaceLpoFile(l, await docFromFiles(files)), remove: () => api.delLpo(l), after: () => quiet(renderProcurement) }); });
     $$('main [data-open]').forEach(b => b.onclick = () => { const [bk, p] = b.dataset.open.split('|'); openFile(bk, p); }); bindViews($('main'));
-    if ($('#addlpo')) $('#addlpo').onclick = () => lpoForm(D);
-    if ($('#addplan')) $('#addplan').onclick = () => planForm(D);
   }
   // 2.9.10: correct an uploaded LPO – number, date, supplier, the items it covers and each item's quantity (no new upload)
   const canEditLpo = () => can('po_dates') || isAdmin();
@@ -3430,8 +3566,8 @@ Document Controller – MABANI`;
     const pick = new Set(pre.item ? [pre.item] : []);
     const lpi = r => `<label class="lpi" data-m="${esc((r.material + ' ' + (r.discipline || '')).toLowerCase())}"><input type="checkbox" value="${r.id}"><span>${esc(r.material)}<em>${esc(r.discipline || '')} · ${t(pst(r)[1])}${r.po ? ' · ' + t('LPO {d}', { d: fmt(r.po) }) : ''}${r.added_by ? ' · ' + t('Added') : ''}${r.sc ? ' · ' + t('Subcontract') + ': ' + esc(r.sc.supplier || r.sc.po_number) : ''}</em></span></label>`;
     const order = D.rows.slice().sort((a, b) => ({ polate: 0, podue: 1, sub: 2, appr: 2, await: 3, po: 4, dlate: 4, delivered: 5 }[a.state] - { polate: 0, podue: 1, sub: 2, appr: 2, await: 3, po: 4, dlate: 4, delivered: 5 }[b.state]) || a.sn - b.sn);
-    sheet(`<h2 style="margin:0 0 10px">${t(pre.parent ? 'Subcontractor’s LPO' : 'Add LPO / Subcontract')}</h2>
-      ${pre.parent ? '' : `<div class="seg" id="ltype" style="display:flex;gap:6px;margin-bottom:10px">${Object.entries(DOCT).map(([k, l]) => `<button type="button" class="chip ${k === 'lpo' ? 'on' : ''}" data-t="${k}">${t(l)}</button>`).join('')}</div>`}
+    sheet(`<h2 style="margin:0 0 10px">${t(pre.parent ? 'Subcontractor’s LPO' : pre.type ? { lpo: 'Add LPO', supplier: 'Active supplier', subcontract: 'Active subcontractor' }[pre.type] : 'Add LPO / Subcontract')}</h2>
+      ${pre.parent ? '' : `<div class="seg" id="ltype" style="display:${pre.type ? 'none' : 'flex'};gap:6px;margin-bottom:10px">${Object.entries(DOCT).map(([k, l]) => `<button type="button" class="chip ${k === 'lpo' ? 'on' : ''}" data-t="${k}">${t(l)}</button>`).join('')}</div>`}
       <p class="small muted hidden" id="lscn" style="margin:0 0 8px">${t('Tick all the items of this subcontract. They move under the subcontract; each item shows as ordered when you record the subcontractor’s order date or upload his LPO.')}</p>
       <label class="drop" for="lf">${I.upload}<div><b id="lfn">${t('File – PDF or photos')}</b></div></label><input type="file" id="lf" accept="application/pdf,image/*" multiple class="hidden">
       ${pasteBox('lpc')}
@@ -3449,7 +3585,7 @@ Document Controller – MABANI`;
       <div class="field"><label>${t('Remarks')}</label><input class="input" id="lre"></div>
       <button class="btn block" id="lgo">${t('Save LPO')}</button>`, (el, close) => {
       let files = [], type = 'lpo';
-      el.guard = true; el.draft = { key: `lpo:${S.project.id}:${pre.parent || ''}`, getFiles: () => files, getExtra: () => ({ type }),
+      el.guard = true; el.draft = { key: `lpo:${S.project.id}:${pre.parent || ''}${pre.type ? ':' + pre.type : ''}`, getFiles: () => files, getExtra: () => ({ type }),
         setFiles: fs => { files = fs; $('#lfn', el).textContent = files.length === 1 ? files[0].name : t('{n} photos', { n: files.length }); },
         setExtra: o => { if (o.type && o.type !== type) $(`#ltype [data-t="${o.type}"]`, el)?.click(); } };
       if (pre.item) { const c = $(`#lit input[value="${pre.item}"]`, el); if (c) { c.checked = true; c.closest('.lpi').parentNode.prepend(c.closest('.lpi')); } $('#lcnt', el).textContent = t('{n} selected', { n: 1 }); }
@@ -3459,6 +3595,7 @@ Document Controller – MABANI`;
         $('#lnol', el).textContent = t(sp ? 'Agreement / reference no.' : sc ? 'Subcontract no.' : 'LPO number'); $('#ldtl', el).textContent = t(sp ? 'Agreement date' : sc ? 'Award date' : 'LPO date');
         $('#lsul', el).textContent = t(sc && !sp ? 'Subcontractor' : 'Supplier'); $('#litl', el).firstChild.textContent = t(sp ? 'Items supplied under this agreement' : sc ? 'Items under this subcontract' : 'Items covered by this LPO') + ' ';
         $('#lscn', el).classList.toggle('hidden', !sc); $('#lscd', el).classList.toggle('hidden', !sc); $('#lgo', el).textContent = t(sp ? 'Save supplier agreement' : sc ? 'Save subcontract' : 'Save LPO'); more(); qtyRows(); });
+      if (pre.type && pre.type !== 'lpo') setTimeout(() => $(`#ltype [data-t="${pre.type}"]`, el)?.onclick(), 0);
       $('#lpcgo', el).onclick = () => { const o = parseClaude($('#lpc', el).value); if (!o.kind || o.kind === 'DN') return toast(t('Paste the LPO or contract answer from Claude.'), true);
         const ty = o.kind === 'CONTRACT' ? (/supplier|supply/i.test(o.type || '') ? 'supplier' : 'subcontract') : 'lpo'; if (!pre.parent) $(`#ltype [data-t="${ty}"]`, el)?.click();
         setV(el, '#lno', cleanRef(o['lpo no'] || o['reference no'] || o['contract no'])); setV(el, '#ldt', o['lpo date'] || o['contract date'] || o.date); setV(el, '#lsu', o.supplier || o.party || o.subcontractor);
@@ -3801,7 +3938,7 @@ Document Controller – MABANI`;
         <div class="m3-walk" id="m3walk" hidden><button class="m3-b" data-wk="2.2" style="grid-area:1/2" aria-label="${t('Walk forward')}">▲</button><button class="m3-b" data-tn="30" style="grid-area:2/1" aria-label="${t('Turn left')}">◀</button><button class="m3-b" data-wk="-2.2" style="grid-area:2/2" aria-label="${t('Walk back')}">▼</button><button class="m3-b" data-tn="-30" style="grid-area:2/3" aria-label="${t('Turn right')}">▶</button></div>
         <img class="m3-ren" id="m3ren" alt="" hidden></div>
       <div id="m3foc" class="m3foc" hidden></div>
-      <div class="chips" style="margin:10px 0 0">${chip('data-mv', 'prog', 'Progress view', MS.mode === 'prog')}${chip('data-mv', 'real', 'Realistic view', MS.mode === 'real')}${chip('data-mv', 'build', 'Build sequence', MS.mode === 'build')}</div>
+      <div class="m3mode">${chip('data-mv', 'prog', 'Progress view', MS.mode === 'prog')}${chip('data-mv', 'real', 'Realistic view', MS.mode === 'real')}${chip('data-mv', 'build', 'Build sequence', MS.mode === 'build')}</div>
       <p class="small muted" id="m3rn" style="margin:4px 2px 0"></p>
       <div id="m3c-prog"><div class="m3-time"><button class="btn ghost sm" id="m3play" aria-label="${t('Play')}">▶</button><input type="range" id="m3w" min="0" max="${weeks.length - 1}" value="${MS.wi}" ${weeks.length < 2 ? 'disabled' : ''}><b id="m3dt"></b></div></div>
       <div id="m3c-build" hidden>
@@ -3829,15 +3966,17 @@ Document Controller – MABANI`;
           <p class="small muted" style="margin:6px 0 0">${t('Point the iPhone at the printed {n}. The buildings stand on the drawing at its scale.', { n: esc(model.sheet.title || '') })}</p>` : ''}
         </details></div>
       <div id="m3st" hidden></div>
-      <div class="chips" style="margin:10px 0 6px"><button class="chip ${!MS.area ? 'on' : ''}" data-ma="">${t('All')}</button>${areas.map(a => `<button class="chip ${MS.area === a ? 'on' : ''}" data-ma="${a}">${t(M3.AREAS[a])}</button>`).join('')}
+      <div class="ddrow" id="m3dd"></div><div class="chips" id="m3ar1" style="margin:0 0 6px"><button class="chip ${!MS.area ? 'on' : ''}" data-ma="">${t('All')}</button>${areas.map(a => `<button class="chip ${MS.area === a ? 'on' : ''}" data-ma="${a}">${t(M3.AREAS[a])}</button>`).join('')}
         <button class="chip ${MS.showNs ? 'on' : ''}" id="m3ns">${t('Show not started')}</button></div>
       ${(() => { const has = new Set(model.el.map(e => M3.LAYER ? M3.LAYER(e.g) : 'str')); if (has.size < 2) return ''; const L = [['all', has.has('mep') ? 'All layers' : 'Structure & architecture'], ['str', 'Structure'], ['arc', 'Architecture'], ['mep', 'MEP']].filter(([k]) => k === 'all' || has.has(k));
-        return `<div class="chips" style="margin:0 0 6px">${L.map(([k, l]) => `<button class="chip ${(MS.layer || 'all') === k ? 'on' : ''}" data-ml="${k}">${t(l)}</button>`).join('')}</div>`; })()}
+        return `<div class="chips" id="m3ly">${L.map(([k, l]) => `<button class="chip ${(MS.layer || 'all') === k ? 'on' : ''}" data-ml="${k}">${t(l)}</button>`).join('')}</div>`; })()}
       <div class="card" style="padding:6px 10px"><table class="m3t" id="m3tab"></table></div>
       <p class="small muted" style="margin:8px 2px">${t('Tap an element to see its P6 activities. Tap a line in the table to show only that part.')} ${t('Status as on the Progress page (P6 update + site entries); earlier weeks from the actual dates.')}</p>
-      <button class="btn ghost block" id="m3ifc">${t('Download IFC model')}</button>
-      ${up}`);
+      <details class="m3-more"><summary>${t('Files and downloads')}</summary><button class="btn ghost block" id="m3ifc" style="margin:8px 0">${t('Download IFC model')}</button>
+      ${up}</details>`);
     bindUp();
+    selRow($('#m3dd'), [[$('#m3ar1'), 'Building'], [$('#m3ly'), 'Show']]); { const c = $('#m3ar1'), n = $('#m3ns'); if (n) { c.after(n); } }
+    { const h = document.createElement('div'); h.className = 'ddrow'; $('#m3c-views').prepend(h); selRow(h, [[$('#m3vw'), 'Camera view'], [$('#m3c-real .chips'), 'Light']]); const m = $('#m3c-views .m3-more'), rc = $('#m3rec'); if (m && rc) m.appendChild(rc); }
     $('#m3ifc').onclick = async () => { try { const b = await api.model3dIfc(pid); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `${S.project.code} - 3D model.ifc`; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { toast(t('No IFC file yet.'), true); } };
     const plain = v => String(v).replace(/[\u2066-\u2069\u200e\u200f]/g, '');
     const save = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
@@ -4052,6 +4191,11 @@ Document Controller – MABANI`;
     } catch (e) { $('#m3').innerHTML = `<div class="empty">${t('The 3D viewer could not start on this device (it needs WebGL).')}</div>`; }
   }
 
+  const byDate = L => { const o = {}; L.forEach(p => (o[p.taken_on] = o[p.taken_on] || []).push(p)); return o; };
+  const dayAcc = (by, inner, cls = '') => { const D0 = Object.keys(by).sort().reverse(), op = S.phOpen = S.phOpen || {}, td = today(), LOC = isAr() ? 'ar-AE' : 'en-GB'; let mon = '';
+    return D0.map((d, i) => { const m = String(d).slice(0, 7), dt = new Date(d + 'T00:00:00Z'), head = m !== mon ? `<div class="section-h"><h2>${isNaN(dt) ? '–' : dt.toLocaleDateString(LOC, { month: 'long', year: 'numeric', timeZone: 'UTC' })}</h2><span class="muted small">${D0.filter(x => x.startsWith(m)).reduce((a, x) => a + by[x].length, 0)}</span></div>` : ''; mon = m;
+      return head + `<details class="hacc dayacc ${cls}" data-day="${d}" ${(d in op ? op[d] : i === 0) ? 'open' : ''}><summary><span class="t">${isNaN(dt) ? '–' : dt.toLocaleDateString(LOC, { weekday: 'long', timeZone: 'UTC' })} ${fmt(d)}${d === td ? ` · ${t('today')}` : ''}</span><span class="cnt">${t('{n} photos', { n: by[d].length })}</span><i class="car"></i></summary><div class="dayb">${inner(d)}</div></details>`; }).join(''); };
+  document.addEventListener('toggle', e => { const d = e.target; if (d.classList && d.classList.contains('dayacc')) { S.phOpen = S.phOpen || {}; S.phOpen[d.dataset.day] = d.open; } }, true);
   async function renderGallery(keep) {
     if (!can('view_progress') && !can('photos') && !isAdmin()) return renderOverview();
     S.memo = S.memo || {};
@@ -4065,9 +4209,8 @@ Document Controller – MABANI`;
     shell('Site photos', `
       ${used.length > 1 || areas.length ? fPanel(`      ${used.length > 1 ? `<div class="chips" style="margin-bottom:6px"><button class="chip ${isOn(G.purpose, '') ? 'on' : ''}" data-u="">${t('All purposes')}</button>${used.map(([k, l]) => `<button class="chip ${isOn(G.purpose, k) ? 'on' : ''}" data-u="${k}">${t(l)}</button>`).join('')}</div>` : ''}
       ${areas.length ? `<div class="chips" style="margin-bottom:10px"><button class="chip ${isOn(G.area, '') ? 'on' : ''}" data-a="">${t('All')}</button>${areas.map(a => `<button class="chip ${isOn(G.area, a) ? 'on' : ''}" data-a="${esc(a)}">${esc(areaLabel(a))}</button>`).join('')}</div>` : ''}`, list.length) : ''}
-      ${list.length ? Object.keys(byDay).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd)}</h2><span class="muted small">${byDay[dd].length}</span></div>
-        ${PURPOSES.filter(([k]) => byDay[dd].some(p => purposeOf(p) === k)).map(([k, l]) => { const g = byDay[dd].filter(p => purposeOf(p) === k);
-          return `<div class="galcat"><span class="pp-tag ${k}">${t(l)}</span> <span class="muted small">${g.length}</span></div><div class="gal">${g.map(p => `<button data-p="${p.id}"><img src="${esc(p.url)}" alt="" loading="lazy"></button>`).join('')}</div>`; }).join('')}`).join('')
+      ${list.length ? dayAcc(byDay, dd => `${PURPOSES.filter(([k]) => byDay[dd].some(p => purposeOf(p) === k)).map(([k, l]) => { const g = byDay[dd].filter(p => purposeOf(p) === k);
+          return `<div class="galcat"><span class="pp-tag ${k}">${t(l)}</span> <span class="muted small">${g.length}</span></div><div class="gal">${g.map(p => `<button data-p="${p.id}"><img src="${esc(p.url)}" alt="" loading="lazy"></button>`).join('')}</div>`; }).join('')}`)
       : `<div class="empty">${t('No site photos yet.')}</div>`}
       ${photos.length >= 300 && !S.memo.photosAll ? `<button class="btn ghost block" id="galmore" style="margin-top:10px">${t('Show older photos')}</button>` : ''}`, { back: true });
     if ($('#galmore')) $('#galmore').onclick = () => { S.memo.photosAll = true; renderGallery(); };
@@ -4529,7 +4672,7 @@ Document Controller – MABANI`;
           $('#fasok').onclick = () => { const v = $('#fasof').value; if (!v) return $('#fasof').focus(); parsed.asOf = v; parsed.summary.as_of = v; ok(); };
         });
         if (last?.as_of && parsed.asOf < last.as_of) throw new Error(t('This file is older than the last update ({d}).', { d: last.as_of }));
-        $('#fr').innerHTML = `<div class="small muted" style="margin:10px 0 6px">${t('As of')} ${fmt(parsed.asOf)} · ${t('{n} payments in the register', { n: parsed.register.length })}</div>${finTable(parsed.summary)}
+        $('#fr').innerHTML = `<div class="small muted" style="margin:10px 0 6px">${t('As of')} ${fmt(parsed.asOf)} · ${t('{n} payments in the register', { n: parsed.register.length })}</div>${finTable(window.Finance.paidNet(parsed).summary)}<p class="small muted" style="margin:8px 0 0">${t('Paid to date is shown without VAT: the certified amount of the payments received.')}</p>
           <button class="btn block" id="fconf" style="margin-top:14px">${t('Confirm and submit')}</button>`;
         $('#fconf').onclick = async () => {
           $('#fconf').disabled = true;
@@ -4780,9 +4923,8 @@ Document Controller – MABANI`;
         const byD = {}; fl.forEach(p => (byD[p.taken_on] = byD[p.taken_on] || []).push(p));
         if (!fl.length) return chipsP + `<div class="empty">${t('Nothing in this filter.')}</div>`;
         return chipsP + 
-Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd)}</h2><span class="muted small">${byD[dd].length}</span></div>
-          ${PURPOSES.filter(([k]) => byD[dd].some(p => purposeOf(p) === k)).map(([k, l]) => { const g = byD[dd].filter(p => purposeOf(p) === k);
-            return `<div class="galcat"><span class="pp-tag ${k}">${t(l)}</span> <span class="muted small">${g.length}</span></div><div class="photo-grid">${g.map(p => `<div class="ph" data-ph="${p.id}" style="cursor:pointer"><img src="${esc(p.url)}" loading="lazy" alt=""><span>${esc(p.item ? p.item + ' – ' : '')}${esc(p.caption || '')}</span></div>`).join('')}</div>`; }).join('')}`).join(''); })() : `<div class="empty">${t('No photos yet.')}</div>`}`);
+dayAcc(byD, dd => `${PURPOSES.filter(([k]) => byD[dd].some(p => purposeOf(p) === k)).map(([k, l]) => { const g = byD[dd].filter(p => purposeOf(p) === k);
+            return `<div class="galcat"><span class="pp-tag ${k}">${t(l)}</span> <span class="muted small">${g.length}</span></div><div class="photo-grid">${g.map(p => `<div class="ph" data-ph="${p.id}" style="cursor:pointer"><img src="${esc(p.url)}" loading="lazy" alt=""><span>${esc(p.item ? p.item + ' – ' : '')}${esc(p.caption || '')}</span></div>`).join('')}</div>`; }).join('')}`); })() : `<div class="empty">${t('No photos yet.')}</div>`}`);
     $$('[data-pu]').forEach(b => b.onclick = () => { U.purpose = b.dataset.pu; soft(renderPhotos); });
     $$('[data-fu]').forEach(b => b.onclick = () => { S.phf.purpose = msel(S.phf.purpose, b.dataset.fu); soft(renderPhotos); });
     $$('[data-fa]').forEach(b => b.onclick = () => { S.phf.area = msel(S.phf.area, b.dataset.fa); soft(renderPhotos); });
@@ -5206,7 +5348,7 @@ Object.keys(byD).sort().reverse().map(dd => `<div class="section-h"><h2>${fmt(dd
   }
 
   // ------------------------------------------------------------ ROUTER / BOOT
-  const routes = { '#/pours': renderPours, '#/model': renderModel, '#/boq': renderBoq, '#/dsr': renderDsr, '#/weather': renderWeather, '#/hselog': renderHseLog, '#/home': renderHome, '#/progress': renderProgress, '#/daily': renderDaily, '#/photos': renderPhotos, '#/account': renderAccount,
+  const routes = { '#/pours': renderPours, '#/model': renderModel, '#/boq': renderBoq, '#/dsr': renderDsr, '#/weekly': renderWeekly, '#/email': renderEmail, '#/weather': renderWeather, '#/hselog': renderHseLog, '#/home': renderHome, '#/progress': renderProgress, '#/daily': renderDaily, '#/photos': renderPhotos, '#/account': renderAccount,
     '#/settings': renderSettings, '#/overview': renderOverview, '#/reports': renderReports, '#/compare': renderCompare, '#/engineering': renderEngineering, '#/qaqc': renderQAQC, '#/procurement': renderProcurement, '#/delivery': renderDelivery, '#/project': renderProject, '#/payments': renderPayments, '#/gallery': renderGallery, '#/reportphotos': renderReportPhotos, '#/safety': renderSafety, '#/makereports': renderMakeReports, '#/review': renderReview, '#/activity': renderActivity, '#/issues': renderIssues, '#/issue': renderIssue, '#/registers': renderIssues, '#/authorities': renderAuthorities, '#/admin/import': renderImport, '#/admin/users': renderUsers };
   async function route() {
     $$('.sheet-bg').forEach(x => x.remove());

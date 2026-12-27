@@ -484,7 +484,7 @@
       },
       async terms(pid) { return chk(await sb.from('project_terms').select('*').eq('project_id', pid).maybeSingle()); },
       async team(pid) { return chk(await sb.rpc('project_team', { p: pid })); },
-      async financeLatest(pid) { return chk(await sb.from('finance_updates').select('*').eq('project_id', pid).order('uploaded_at', { ascending: false }).limit(1)).at(0) || null; },
+      async financeLatest(pid) { return window.Finance.paidNet(chk(await sb.from('finance_updates').select('*').eq('project_id', pid).order('uploaded_at', { ascending: false }).limit(1)).at(0) || null); },
       async saveFinance(pid, file, parsed) {
         const safe = file.name.replace(/[^A-Za-z0-9._ -]/g, '_');
         const path = `${pid}/${new Date().toISOString().replace(/[:.]/g, '-')}_${safe}`;

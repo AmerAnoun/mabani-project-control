@@ -47,6 +47,16 @@
     if (col('Value of Workdone') < 0) throw new Error('Payment Register column "Value of Workdone" not found.');
     return { asOf: summary.as_of, summary, register, variations, blanks };
   }
-  const api = { read, SUMMARY, DASH_KEYS };
+  // 2.44.3 (Amer 27-Dec): Finance enters the money received incl. 5% VAT; the app and the reports show the certified amount (excl. VAT) of the payments received.
+  // A certified payment that is not received yet stays unpaid; a part payment counts without its VAT.
+  function paidNet(u) {
+    if (!u || !u.summary) return u;
+    let received = 0, sum = 0; const isN = v => typeof v === 'number' && v > 0;
+    const register = (u.register || []).map(r => { const p = r['Paid Amount'], c = r['Certified Amount']; if (!isN(p)) return r; received += p;
+      const n = isN(c) ? (p >= c ? c : Math.round(p / 1.05 * 100) / 100) : Math.round(p / 1.05 * 100) / 100; sum += n; return { ...r, 'Paid Amount': n }; });
+    if (!received) return u;
+    return { ...u, register, summary: { ...u.summary, paid: Math.round(sum * 100) / 100 } };
+  }
+  const api = { read, paidNet, SUMMARY, DASH_KEYS };
   if (typeof module !== 'undefined') module.exports = api; else root.Finance = api;
 })(this);
