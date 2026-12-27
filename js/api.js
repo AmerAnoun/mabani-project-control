@@ -35,7 +35,7 @@
         chk(await sb.auth.updateUser({ password }));
         const s = await this.session(); await sb.from('profiles').update({ must_change_password: false }).eq('id', s.user.id);
       },
-      async signOut() { await sb.auth.signOut(); },
+      async signOut() { await sb.auth.signOut(); this._dirs = {}; try { localStorage.removeItem('pc_thumbs'); if (window.caches) await caches.delete('pc-files'); } catch (e) { /* nothing kept */ } },
       async me() {
         const s = await this.session(); if (!s) return null;
         const prof = chk(await sb.from('profiles').select('*').eq('id', s.user.id).maybeSingle()) || { id: s.user.id, email: s.user.email };
@@ -70,42 +70,49 @@
       },
       async progressEntries(pid) { return chk(await sb.from('progress_entries').select('*').eq('project_id', pid).order('entered_at')); },
       // 3D progress model (private storage: reports/<project>/model/)
-      // signed link + no-store: a replaced file is never served from the browser's cache (2.18.1)
-      async model3d(pid) { const u = await sb.storage.from('reports').createSignedUrl(`${pid}/model/model.json`, 120); if (u.error || !u.data) return null; const r = await fetch(u.data.signedUrl, { cache: 'no-store' }); if (!r.ok) return null; return r.json(); },
+      // 2.44.1: large files are kept on the device and downloaded again only when they were replaced (checked by the version in the storage list),
+      // because every opening of the 3D view used to download the whole package again (Supabase egress limit, mail of 25-Dec-2026)
+      _dirs: {},
+      async dirVer(dir) { const c = this._dirs[dir]; if (c && Date.now() - c.t < 30000) return c.v; const l = chk(await sb.storage.from('reports').list(dir, { limit: 1000 })), v = {}; l.forEach(x => { if (x.id) v[x.name] = (x.metadata && x.metadata.eTag || '').replace(/\W/g, '') + '-' + (x.updated_at || x.id); }); this._dirs[dir] = { t: Date.now(), v }; return v; },
+      async keep(dir, name) {      // -> Blob or null when the file does not exist
+        const v = (await this.dirVer(dir))[name]; if (!v) return null;
+        const base = `${location.origin}/_pcf/${dir}/${name}`, key = base + '?v=' + encodeURIComponent(v), C = window.caches ? await caches.open('pc-files').catch(() => null) : null;
+        if (C) { const h = await C.match(key).catch(() => null); if (h) return h.blob(); }
+        const u = await sb.storage.from('reports').createSignedUrl(`${dir}/${name}`, 300); if (u.error || !u.data) return null;
+        const r = await fetch(u.data.signedUrl, { cache: 'no-store' }); if (!r.ok) return null; const b = await r.blob();
+        if (C) try { for (const k of await C.keys(base, { ignoreSearch: true })) await C.delete(k); await C.put(key, new Response(b, { headers: { 'content-type': b.type || 'application/octet-stream' } })); } catch (e) { /* no space: works without the copy */ }
+        return b;
+      },
+      async keepUrls(dir, names) { const o = {}; await Promise.all(names.map(async n => { const b = await this.keep(dir, n).catch(() => null); if (b) o[n] = URL.createObjectURL(b); })); return o; },
+      async model3d(pid) { const b = await this.keep(`${pid}/model`, 'model.json'); return b ? JSON.parse(await b.text()) : null; },
       // storage rules allow add and delete but not overwrite: remove the old file, then add the new one (2.18.1)
       // 2.28.0: baked lighting package for the realistic 3D view – private storage reports/<project>/model/baked/ (baked.json, baked.bin, one picture per surface)
       async modelBaked(pid) {
-        const dir = `${pid}/model/baked/`, u = await sb.storage.from('reports').createSignedUrl(dir + 'baked.json', 300); if (u.error || !u.data) return null;
-        const r = await fetch(u.data.signedUrl, { cache: 'no-store' }); if (!r.ok) return null; const man = await r.json();
-        const names = ['baked.bin', ...man.meshes.map(m => m.img), ...man.meshes.map(m => m.ao).filter(Boolean)], s = await sb.storage.from('reports').createSignedUrls(names.map(n => dir + n), 900); if (s.error || !s.data) return null;
-        const urls = {}; s.data.forEach((x, i) => { if (x.signedUrl) urls[names[i]] = x.signedUrl; }); if (!urls['baked.bin']) return null;
-        const b = await fetch(urls['baked.bin']); if (!b.ok) return null; return { man, bin: await b.arrayBuffer(), urls };
+        const dir = `${pid}/model/baked`, m0 = await this.keep(dir, 'baked.json'); if (!m0) return null; const man = JSON.parse(await m0.text());
+        const [bin, urls] = await Promise.all([this.keep(dir, 'baked.bin'), this.keepUrls(dir, [...new Set([...man.meshes.map(m => m.img), ...man.meshes.map(m => m.ao)].filter(Boolean))])]);
+        return bin ? { man, bin: await bin.arrayBuffer(), urls } : null;
       },
       // 2.30.3: scenery pack for the realistic 3D view – private storage reports/<project>/model/scenery/ (scenery.json, scenery.bin, tree and grass pictures)
       async modelScenery(pid) {
-        const dir = `${pid}/model/scenery/`, u = await sb.storage.from('reports').createSignedUrl(dir + 'scenery.json', 300); if (u.error || !u.data) return null;
-        const r = await fetch(u.data.signedUrl, { cache: 'no-store' }); if (!r.ok) return null; const man = await r.json();
-        const names = [man.bin, man.atlas, man.grass, man.env, ...Object.values(man.tex || {})].filter(Boolean), s = await sb.storage.from('reports').createSignedUrls(names.map(n => dir + n), 900); if (s.error || !s.data) return null;
-        const urls = {}; s.data.forEach((x, i) => { if (x.signedUrl) urls[names[i]] = x.signedUrl; }); let bin = null;
-        if (man.bin && urls[man.bin]) { const b = await fetch(urls[man.bin]); if (b.ok) bin = await b.arrayBuffer(); }
-        return { man, bin, urls };
+        const dir = `${pid}/model/scenery`, m0 = await this.keep(dir, 'scenery.json'); if (!m0) return null; const man = JSON.parse(await m0.text());
+        const [b, urls] = await Promise.all([man.bin ? this.keep(dir, man.bin) : null, this.keepUrls(dir, [...new Set([man.atlas, man.grass, man.env, ...Object.values(man.tex || {})].filter(Boolean))])]);
+        return { man, bin: b ? await b.arrayBuffer() : null, urls };
       },
       // 2.31.0: design pictures (high-quality stills of the model) – private storage reports/<project>/model/stills/ (stills.json: [{ f, th, t }])
       async modelStills(pid) {
-        const dir = `${pid}/model/stills/`, u = await sb.storage.from('reports').createSignedUrl(dir + 'stills.json', 300); if (u.error || !u.data) return [];
-        const r = await fetch(u.data.signedUrl, { cache: 'no-store' }); if (!r.ok) return []; const L = await r.json();
-        const names = L.flatMap(x => [x.f, x.th]), s = await sb.storage.from('reports').createSignedUrls(names.map(n => dir + n), 7200); if (s.error || !s.data) return [];
-        const url = {}; s.data.forEach((x, i) => { if (x.signedUrl) url[names[i]] = x.signedUrl; }); return L.map(x => ({ t: x.t, url: url[x.f], th: url[x.th] || url[x.f] })).filter(x => x.url);
+        const dir = `${pid}/model/stills`, m0 = await this.keep(dir, 'stills.json'); if (!m0) return []; const L = JSON.parse(await m0.text());
+        const names = L.map(x => x.f), th = await this.keepUrls(dir, L.map(x => x.th).filter(Boolean)), s = await sb.storage.from('reports').createSignedUrls(names.map(n => dir + '/' + n), 7200); if (s.error || !s.data) return [];
+        const url = {}; s.data.forEach((x, i) => { if (x.signedUrl) url[names[i]] = x.signedUrl; }); return L.map(x => ({ t: x.t, url: url[x.f], th: th[x.th] || url[x.f] })).filter(x => x.url);
       },
-      async model3dPut(pid, file, kind) { const path = `${pid}/model/${kind === 'ifc' ? 'model.ifc' : kind === 'sheet' ? 'sheet.jpg' : 'model.json'}`; await sb.storage.from('reports').remove([path]); chk(await sb.storage.from('reports').upload(path, file, { cacheControl: '0', contentType: kind === 'ifc' ? 'application/octet-stream' : kind === 'sheet' ? 'image/jpeg' : 'application/json' })); return path; },
+      async model3dPut(pid, file, kind) { this._dirs = {}; const path = `${pid}/model/${kind === 'ifc' ? 'model.ifc' : kind === 'sheet' ? 'sheet.jpg' : 'model.json'}`; await sb.storage.from('reports').remove([path]); chk(await sb.storage.from('reports').upload(path, file, { cacheControl: '0', contentType: kind === 'ifc' ? 'application/octet-stream' : kind === 'sheet' ? 'image/jpeg' : 'application/json' })); return path; },
       // the printed drawing used as the AR marker (project data: private storage only)
       async model3dSheet(pid) { const u = await sb.storage.from('reports').createSignedUrl(`${pid}/model/sheet.jpg`, 120); if (u.error || !u.data) return null; const r = await fetch(u.data.signedUrl, { cache: 'no-store' }); if (!r.ok) return null; return new Uint8Array(await r.arrayBuffer()); },
       // project picture (perspective render) – private storage reports/<project>/model/perspective.jpg (2.21.0)
       // 2.40.0: forecast dates of the latest P6 update (private storage), written with every P6 import
-      async p6Forecast(pid) { const u = await sb.storage.from('reports').createSignedUrl(`${pid}/model/forecast.json`, 120); if (u.error || !u.data) return null; const r = await fetch(u.data.signedUrl, { cache: 'no-store' }); return r.ok ? r.json() : null; },
-      async p6ForecastPut(pid, o) { const path = `${pid}/model/forecast.json`; await sb.storage.from('reports').remove([path]); chk(await sb.storage.from('reports').upload(path, new Blob([JSON.stringify(o)], { type: 'application/json' }), { cacheControl: '0', contentType: 'application/json' })); },
+      async p6Forecast(pid) { const b = await this.keep(`${pid}/model`, 'forecast.json'); return b ? JSON.parse(await b.text()) : null; },
+      async p6ForecastPut(pid, o) { this._dirs = {}; const path = `${pid}/model/forecast.json`; await sb.storage.from('reports').remove([path]); chk(await sb.storage.from('reports').upload(path, new Blob([JSON.stringify(o)], { type: 'application/json' }), { cacheControl: '0', contentType: 'application/json' })); },
       // 2.39.0: BOQ line -> programme activities and model objects (made with the model; private storage)
-      async boqMap(pid) { const u = await sb.storage.from('reports').createSignedUrl(`${pid}/model/boqmap.json`, 120); if (u.error || !u.data) return null; const r = await fetch(u.data.signedUrl, { cache: 'no-store' }); return r.ok ? r.json() : null; },
+      async boqMap(pid) { const b = await this.keep(`${pid}/model`, 'boqmap.json'); return b ? JSON.parse(await b.text()) : null; },
       // 2.32.0: ready-made high-quality AR files of the model, kept in private storage reports/<project>/model/ar/ (a link valid for 15 minutes)
       async modelAr(pid, ext) { const u = await sb.storage.from('reports').createSignedUrl(`${pid}/model/ar/model.${ext}`, 900); return u.error || !u.data ? null : u.data.signedUrl; },
       async projPic(pid) { const u = await sb.storage.from('reports').createSignedUrl(`${pid}/model/perspective.jpg`, 3600); return u.error || !u.data ? null : u.data.signedUrl; },
@@ -143,8 +150,12 @@
         for (let i = 0; i < rows.length; i += 50) {
           const part = rows.slice(i, i + 50);
           const full = chk(await sb.storage.from('site-photos').createSignedUrls(part.map(r => r.file_path), 3600));
-          const th = (await sb.storage.from('site-photos').createSignedUrls(part.map(r => thumbOf(r.file_path)), 3600)).data || [];
-          part.forEach((r, k) => { r.full_url = full[k]?.signedUrl; r.url = (th[k] && !th[k].error && th[k].signedUrl) || r.full_url; });
+          // 2.44.1: the same preview link is used for a day, so the browser shows its own copy instead of downloading it again
+          const now = Date.now(); let K = {}; try { K = JSON.parse(localStorage.getItem('pc_thumbs') || '{}'); } catch (e) { K = {}; }
+          Object.keys(K).forEach(k => { if (K[k].x < now + 36e5) delete K[k]; });
+          const miss = part.filter(r => !K[r.file_path]);
+          if (miss.length) { const th = (await sb.storage.from('site-photos').createSignedUrls(miss.map(r => thumbOf(r.file_path)), 86400)).data || []; miss.forEach((r, k) => { if (th[k] && !th[k].error && th[k].signedUrl) K[r.file_path] = { u: th[k].signedUrl, x: now + 864e5 }; }); try { localStorage.setItem('pc_thumbs', JSON.stringify(K)); } catch (e) { /* full */ } }
+          part.forEach((r, k) => { r.full_url = full[k]?.signedUrl; r.url = K[r.file_path]?.u || r.full_url; });
         }
         return rows;
       },
