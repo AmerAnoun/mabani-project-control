@@ -765,7 +765,7 @@
       const q = s => $('main ' + s);
       if ($('#ovf')) $('#ovf').onclick = () => menu('Report files', [[q('[data-iss="pdf"]'), I.doc, 'Dashboard', 'PDF, one A3 page'], [q('[data-iss="xlsm"]'), I.chart, 'Dashboard', 'Excel backup'], [q('[data-dk="hm"]'), I.rep, 'High Management report', 'PowerPoint'], [q('[data-dk="det"]'), I.rep, 'Detailed report', 'PowerPoint'], [q('[data-dk="mon"]'), I.rep, 'Monthly report', 'PowerPoint']].filter(x => x[0]),
         $('#isspdf') ? `<button type="button" class="linkbtn" id="ovrp" style="margin-top:14px">${t(pick.pdf_path ? 'Replace the dashboard PDF' : 'Attach the issued PDF')}</button>` : '');
-      if ($('#ove')) $('#ove').onclick = () => menu('Email report', [[q('[data-em="hm"]'), I.mail, 'High Management report', 'PowerPoint attached'], [q('[data-em="det"]'), I.mail, 'Detailed report', 'PowerPoint and dashboard PDF attached']].filter(x => x[0])); }
+      if ($('#ove')) $('#ove').onclick = () => menu('Email report', [[q('[data-em="hm"]'), I.mail, 'High Management report', 'PowerPoint and the five submittal logs attached'], [q('[data-em="det"]'), I.mail, 'Detailed report', 'PowerPoint and dashboard PDF attached']].filter(x => x[0])); }
     $$('[data-iss]').forEach(b => b.onclick = () => { const k = b.dataset.iss; openFile('reports', k === 'pdf' ? pick.pdf_path : pick.xlsm_path, issuedName(pick, k)); });
     // 2.27.0 (Amer 20-Dec): the issued PowerPoints can be downloaded from the report, and two ready emails for the document controller:
     // (1) High Management report – she adds the logs PDF in Outlook; (2) Detailed report + the dashboard PDF.
@@ -778,7 +778,18 @@
       const get = async (path, name, mime) => ({ name, mime, bytes: new Uint8Array(await (await api.fileBlob('reports', path)).arrayBuffer()) });
       consEmailSheet({ title: hm ? 'Email – High Management report' : 'Email – Detailed report and dashboard', sub: `${esc(label)} · ${t('Data date')} ${fmt(pick.data_date)}`,
         to: ML.to, cc: ML.cc, remember: hm ? 'weekly_hm' : 'weekly_det',
-        note: hm ? 'Add the logs PDF to the email in Outlook before you send it.' : '',
+        // 2.46.0 (Amer 27-Dec): the five log PDFs are made from the last log uploaded and attached here – Roma no longer exports them from Excel
+        extra: hm ? async box => { box.innerHTML = `<p class="small muted">${t('Preparing the log PDFs…')}</p>`;
+          try { const up = await api.subLatest(p.id); if (!up?.file_path) { box.innerHTML = `<div class="warnline" style="margin-bottom:8px">${t('No submittal log is uploaded – the email will go without the logs.')}</div>`; return; }
+            await loadScriptOnce(JSZIP[0], () => window.JSZip, JSZIP[1]); await loadScriptOnce(LIBS.pdf[0], () => window.jspdf, LIBS.pdf[1]);
+            const r = await window.LogPdf.make(window.JSZip, window.jspdf.jsPDF, await (await api.fileBlob('logs', up.file_path)).arrayBuffer(), p.code, up.log_date || up.uploaded_at.slice(0, 10));
+            box.innerHTML = `<div class="small" style="margin-bottom:4px"><b>${t('Submittal logs attached')}</b> · ${t('Log dated {d}', { d: fmt(r.date) })}</div>
+              ${r.date !== pick.data_date ? `<div class="warnline" style="margin-bottom:6px">${t('The last log is dated {a}, the report {b}.', { a: fmt(r.date), b: fmt(pick.data_date) })}</div>` : ''}
+              ${r.files.map((f, i) => `<div style="display:flex;align-items:center;gap:10px;min-height:44px;border-bottom:1px solid var(--line,#ddd)"><label style="flex:1;display:flex;align-items:center;gap:10px;min-height:44px"><input type="checkbox" data-lg="${i}" checked style="width:20px;height:20px">${t(f.title)}</label><a class="linkbtn" data-lo="${i}" style="padding:12px 4px">${t('View')}</a></div>`).join('')}
+              ${r.look.length ? `<div class="warnline" style="margin:10px 0 0"><b>${t('Check before you send – the consultant and the client will read this:')}</b>${r.look.slice(0, 6).map(l => `<div style="margin-top:6px"><b>${t(l.log)}${l.sn != null ? ' · ' + t('row {n}', { n: l.sn }) : ''}</b> (${t(l.price ? 'shows a price' : 'internal note')})<br><span dir="auto">${esc(l.text)}</span></div>`).join('')}<div style="margin-top:6px">${t('To change it: correct the remark in the Excel log and upload the log again.')}</div></div>` : ''}<div style="height:12px"></div>`;
+            $$('[data-lo]', box).forEach(a => { const f = r.files[+a.dataset.lo]; a.href = URL.createObjectURL(new Blob([f.bytes], { type: f.mime })); a.download = f.name; });
+            box.logs = () => r.files.filter((f, i) => $(`[data-lg="${i}"]`, box).checked);
+          } catch (e) { console.warn('log pdf', e); box.innerHTML = `<div class="warnline" style="margin-bottom:8px">${t('The log PDFs could not be made: {e}. Add them in Outlook before you send.', { e: esc(e.message) })}</div>`; } } : null,
         subject: `${short.toUpperCase()} - ${hm ? '' : 'Detailed '}Site Weekly Report-${no}`,      // wording given by Amer 20-Dec (as Roma's emails of report 09; no "RE:")
         body: () => `Dear ${hm ? 'Sir/Ma’am' : 'Sir'},\n\nGood Day!\n\nPlease find attached the ${hm ? '' : 'Detailed '}Site Weekly Report-${no} dated ${issued}.\n\n`,
         files: async () => hm ? [await get(pick.pptx_hm_path, pick.pptx_hm_path.split('/').pop(), PP)]
@@ -3371,14 +3382,16 @@ Document Controller – MABANI`;
       <div class="field" style="margin-top:10px"><label>${t('To')}</label><input class="input" id="cmto" dir="ltr" value="${esc(o.to != null ? o.to : cons.map(c => c.email).join('; '))}"></div>
       <div class="field"><label>${t('Cc')}</label><input class="input" id="cmcc" dir="ltr" value="${esc(o.cc != null ? o.cc : cc.join('; '))}"></div>
       ${o.note ? `<div class="warnline" style="margin-bottom:8px">${t(o.note)}</div>` : ''}
+      ${o.extra ? '<div id="cmx"></div>' : ''}
       <p class="small muted">${t(S.me.email_sig ? 'The app prepares the email with this report attached. Open the downloaded email file – Outlook shows it ready, with the attachment. Check it and press Send.' : 'The app prepares the email with this report attached. Open the downloaded email file – Outlook shows it ready, with the attachment. Add your signature (Insert › Signature) and press Send.')}</p>
       ${S.me.email_sig ? `<div class="small muted">${t('Your email signature (Account page) is added at the end:')}</div><img src="${esc(S.me.email_sig)}" alt="" style="max-width:100%;border:1px solid var(--line,#ddd);border-radius:6px;margin:4px 0 10px">` : ''}
       <button class="btn block" id="cmgo">${t('Prepare the email')}</button>`, (el, close) => {
+      const xb = $('#cmx', el), go = $('#cmgo', el); if (xb) { go.disabled = true; o.extra(xb).finally(() => { go.disabled = false; }); }
       $('#cmgo', el).onclick = async () => {
         const to = $('#cmto', el).value.trim(); if (!to) return toast(t('Enter the consultant’s email.'), true);
         const b = $('#cmgo', el); b.disabled = true; b.textContent = t('Preparing email {i} of {n}…', { i: 1, n: 1 });
         try {
-          const files = await o.files(), body = o.body((cons[0]?.name || '').replace(/^Eng\.\s*/, ''));
+          const files = [...await o.files(), ...(xb && xb.logs ? xb.logs() : [])], body = o.body((cons[0]?.name || '').replace(/^Eng\.\s*/, ''));
           const enc = str => '=?UTF-8?B?' + btoa(unescape(encodeURIComponent(str))) + '?=';
           const b64 = u8 => { let x = ''; for (let i = 0; i < u8.length; i += 0x8000) x += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(x).replace(/.{76}/g, '$&\r\n'); };
           const u64 = str => btoa(unescape(encodeURIComponent(str))).replace(/.{76}/g, '$&\r\n');
