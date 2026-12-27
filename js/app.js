@@ -204,7 +204,9 @@
   // after a save or upload: the page reloads its data in the background and is re-drawn in place (no "Loading…" screen, same scroll position)
   const quiet = async (fn, ...a) => { const y = window.scrollY; S.quiet = true; try { await fn(...a); } finally { S.quiet = false; } window.scrollTo(0, y); };
   function shell(title, body, opts = {}) {
-    if (S.quiet && body === `<div class="empty">${t('Loading…')}</div>` && $('main')) return;
+    const ld = body === `<div class="empty">${t('Loading…')}</div>`;
+    if (ld && (S.quiet && $('main') || S.snapOn && S.snapOn === (location.hash.split('?')[0] || '#/overview'))) return;
+    S.snapOn = null; $('#app').classList.remove('snap');
     const tabs = tabList();
     const cur = location.hash.split('?')[0] || '#/overview';
     const multi = S.projects.length > 1;
@@ -782,7 +784,7 @@
         extra: hm ? async box => { box.innerHTML = `<p class="small muted">${t('Preparing the log PDFs…')}</p>`;
           try { const up = await api.subLatest(p.id); if (!up?.file_path) { box.innerHTML = `<div class="warnline" style="margin-bottom:8px">${t('No submittal log is uploaded – the email will go without the logs.')}</div>`; return; }
             await loadScriptOnce(JSZIP[0], () => window.JSZip, JSZIP[1]); await loadScriptOnce(LIBS.pdf[0], () => window.jspdf, LIBS.pdf[1]);
-            const r = await window.LogPdf.make(window.JSZip, window.jspdf.jsPDF, await (await api.fileBlob('logs', up.file_path)).arrayBuffer(), p.code, up.log_date || up.uploaded_at.slice(0, 10));
+            const r = (await heavy(), await window.LogPdf.make(window.JSZip, window.jspdf.jsPDF, await (await api.fileBlob('logs', up.file_path)).arrayBuffer(), p.code, up.log_date || up.uploaded_at.slice(0, 10)));
             box.innerHTML = `<div class="small" style="margin-bottom:4px"><b>${t('Submittal logs attached')}</b> · ${t('Log dated {d}', { d: fmt(r.date) })}</div>
               ${r.date !== pick.data_date ? `<div class="warnline" style="margin-bottom:6px">${t('The last log is dated {a}, the report {b}.', { a: fmt(r.date), b: fmt(pick.data_date) })}</div>` : ''}
               ${r.files.map((f, i) => `<div style="display:flex;align-items:center;gap:10px;min-height:44px;border-bottom:1px solid var(--line,#ddd)"><label style="flex:1;display:flex;align-items:center;gap:10px;min-height:44px"><input type="checkbox" data-lg="${i}" checked style="width:20px;height:20px">${t(f.title)}</label><a class="linkbtn" data-lo="${i}" style="padding:12px 4px">${t('View')}</a></div>`).join('')}
@@ -5363,33 +5365,65 @@ dayAcc(byD, dd => `${PURPOSES.filter(([k]) => byD[dd].some(p => purposeOf(p) ===
   // ------------------------------------------------------------ ROUTER / BOOT
   const routes = { '#/pours': renderPours, '#/model': renderModel, '#/boq': renderBoq, '#/dsr': renderDsr, '#/weekly': renderWeekly, '#/email': renderEmail, '#/weather': renderWeather, '#/hselog': renderHseLog, '#/home': renderHome, '#/progress': renderProgress, '#/daily': renderDaily, '#/photos': renderPhotos, '#/account': renderAccount,
     '#/settings': renderSettings, '#/overview': renderOverview, '#/reports': renderReports, '#/compare': renderCompare, '#/engineering': renderEngineering, '#/qaqc': renderQAQC, '#/procurement': renderProcurement, '#/delivery': renderDelivery, '#/project': renderProject, '#/payments': renderPayments, '#/gallery': renderGallery, '#/reportphotos': renderReportPhotos, '#/safety': renderSafety, '#/makereports': renderMakeReports, '#/review': renderReview, '#/activity': renderActivity, '#/issues': renderIssues, '#/issue': renderIssue, '#/registers': renderIssues, '#/authorities': renderAuthorities, '#/admin/import': renderImport, '#/admin/users': renderUsers };
+  // 2.47.0 (Amer 27-Dec: "make the user feel the application faster without losing anything")
+  // (1) the last Home / Overview is shown at once, marked with its time, while the new figures load; kept on this device only, deleted at sign-out
+  const SNAP = ['#/home', '#/overview'], curH = () => location.hash.split('?')[0] || '#/overview', lsGet = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { try { localStorage.removeItem(k); } catch (x) {} } };
+  const snapDrop = () => { S.snapOn = null; $('#app').classList.remove('snap'); try { localStorage.removeItem('pc-snap'); } catch (e) {} };
+  function snapUser() { if (api.mode === 'demo') return lsGet('pc-demo-u'); try { const k = Object.keys(localStorage).find(x => /^sb-.*-auth-token$/.test(x)); return k ? JSON.parse(localStorage.getItem(k)).user.id : null; } catch (e) { return null; } }
+  function snapShow() {
+    const s = lsGet('pc-snap'), h = curH(), p = s && s.h && s.h[h]; if (!p || location.hash.includes('?') || /[?&]n=1/.test(location.search) || s.v !== window.PC_CONFIG.version || s.l !== window.I18N.lang || !s.u || s.u !== snapUser() || Date.now() - p.t > 3 * 864e5) return;
+    let pid = null; try { pid = localStorage.getItem('pc-project'); } catch (e) {} if (pid !== s.p) return;
+    const d = new Date(p.t), same = d.toDateString() === new Date().toDateString(), hm = two2(d.getHours()) + ':' + two2(d.getMinutes());
+    $('#app').innerHTML = p.b; $('#app').classList.add('snap'); S.snapOn = h; S.snapAt = same ? hm : fmt(isoOf(d)) + ' ' + hm;
+    $('#app').insertAdjacentHTML('beforeend', `<div class="snapbar" id="snapb"><i></i><span>${t('As of {d} – updating…', { d: `<bdi>${S.snapAt}</bdi>` })}</span></div>`);
+  }
+  const two2 = n => String(n).padStart(2, '0'), isoOf = d => `${d.getFullYear()}-${two2(d.getMonth() + 1)}-${two2(d.getDate())}`;
+  function snapSave(h) { setTimeout(() => { if (curH() !== h || location.hash.includes('?') || S.snapOn || !S.me || !S.project || $('.sheet-bg') || !$('main')) return;
+    const c = $('#app').cloneNode(true); c.querySelectorAll('img[src^="blob:"], canvas, .snapbar').forEach(x => x.remove()); const b = c.innerHTML; if (b.length > 5e5) return;
+    let s = lsGet('pc-snap'); if (!s || s.u !== S.me.id || s.p !== S.project.id || s.v !== window.PC_CONFIG.version || s.l !== window.I18N.lang) s = { u: S.me.id, p: S.project.id, v: window.PC_CONFIG.version, l: window.I18N.lang, h: {} };
+    s.h[h] = { t: Date.now(), b }; lsSet('pc-snap', s); if (api.mode === 'demo') lsSet('pc-demo-u', S.me.id); }, 1200); }
+  // (2) the page's data is asked for together at the start: the app remembers which reads each page made last time (names only, no data)
+  const READS = ['calendars', 'activities', 'progressEntries', 'pours', 'registers', 'dailyDays', 'subLatest', 'subItems', 'subsDoneInP6', 'periods', 'issues', 'changes', 'seen', 'dailyReports', 'reports', 'programmeStatus', 'planCurve', 'procItems', 'dns'], WARM = {}; let REC = null;
+  READS.forEach(n => { const f = api[n]; if (typeof f !== 'function') return; api[n] = function (...a) { const k = n + JSON.stringify(a), w = WARM[k]; if (REC && a[0] === REC.pid && !/\d{4}-\d\d-\d\d/.test(k) && !REC.m.has(k)) REC.m.set(k, [n, ...a.slice(1)]);
+    if (w) { delete WARM[k]; if (Date.now() - w.at < 12000) return w.p; } return f.apply(api, a); }; });
+  function warmUp(uid) { let pid = null; try { pid = localStorage.getItem('pc-project'); } catch (e) {} const h = curH(), w = lsGet('pc-warm'); if (!pid || !w || w.u !== uid || w.p !== pid || !w.h[h]) return;
+    w.h[h].forEach(([n, ...a]) => { if (!READS.includes(n) || !api[n]) return; const p = api[n](pid, ...a); p.catch(() => {}); WARM[n + JSON.stringify([pid, ...a])] = { p, at: Date.now() }; }); }
+  function warmSave(h) { const r = REC; REC = null; if (!r || !S.me || !S.project || r.pid !== S.project.id || curH() !== h) return; let w = lsGet('pc-warm'); if (!w || w.u !== S.me.id || w.p !== r.pid) w = { u: S.me.id, p: r.pid, h: {} }; w.h[h] = [...r.m.values()].slice(0, 24); lsSet('pc-warm', w); }
+  // (3) the heavy parts (3D model, HSE report, PowerPoint, log PDFs) load right after the first page, or when a page needs them
+  let HV = null; const heavy = () => HV || (HV = Promise.all(['xlsxmedia', 'dashxlsx', 'deckfill', 'deckreports', 'logpdf', 'model3d'].map(m => loadScriptOnce(`js/${m}.js`, () => false))).then(() => loadScriptOnce('js/hsereport.js', () => window.HseReport)).catch(e => { HV = null; throw e; }));
   async function route() {
     $$('.sheet-bg').forEach(x => x.remove());
-    if (!S.me) return;
+    if (S.newVer) return location.reload();      // a new version is waiting: open the next page with it
+    if (!S.me) { if (S.snapOn && S.snapOn !== curH()) { S.snapOn = null; $('#app').classList.remove('snap'); if ($('main')) $('main').innerHTML = `<div class="empty">${t('Loading…')}</div>`; } return; }
     if (S.me.must_change_password) return renderForcePassword();
     if (!S.project && !isAdmin()) { shell(null, `<div class="card">${t('Your account is ready. The administrator will give you access to a project.')}</div>`); return; }
     const h = location.hash.split('?')[0] || '#/overview';
     if (h !== '#/model' && S.m3v) { try { S.m3v.dispose(); } catch (e) {} S.m3v = null; if (S.m3play) { clearInterval(S.m3play); S.m3play = null; } }
     if (/[?&]n=1/.test(location.search)) { S.goNew = true; history.replaceState(null, '', location.pathname + location.hash); }   // opened from a phone notification
-    await loadNew().catch(() => {});
-    if (S.project && S.hasProg == null) S.hasProg = await api.programmeStatus(S.project.id).then(x => x.activities > 0).catch(() => true);
-    try { await (NEEDS_BASE[h] && S.hasProg === false ? () => renderNoBase(h) : routes[h] || renderHome)();
+    const lp = loadNew().catch(() => {}); if (S.project && S.hasProg == null) S.hasProg = await api.programmeStatus(S.project.id).then(x => x.activities > 0).catch(() => true); await lp;
+    try { if (!SNAP.includes(h)) await heavy(); await (NEEDS_BASE[h] && S.hasProg === false ? () => renderNoBase(h) : routes[h] || renderHome)();
       if (S.goNew && (location.hash.split('?')[0] || '#/overview') === h) { S.goNew = false; setTimeout(goToNew, 300); }
+      if (REC) warmSave(h); if (SNAP.includes(h)) snapSave(h); setTimeout(() => heavy().catch(() => {}), 400);
       if (AUTO.includes(h)) setTimeout(() => { if ((location.hash.split('?')[0]) === h) markSeen(NEWK[h].map(k => [k, '*'])); }, 1500);
     } catch (err) { if ((location.hash.split('?')[0] || '#/overview') !== h) return; console.error(err); toast(err.message, true); }
   }
   async function boot() {
     try {
-      S.me = await api.me();
-      if (!S.me) return renderLogin();
+      snapShow();
+      const ses = await api.session(); if (!ses) { snapDrop(); return renderLogin(); }
+      warmUp(ses.user.id);
+      const pjP = api.projects(); pjP.catch(() => {}); S.me = await api.me();
+      if (!S.me) { snapDrop(); return renderLogin(); }
       if (S.me.language && S.me.language !== window.I18N.lang) window.I18N.setLang(S.me.language);
       if (/type=(invite|recovery)/.test(location.hash)) S.me.must_change_password = true;
-      S.projects = await api.projects();
+      S.projects = await pjP;
       let saved = null; try { saved = localStorage.getItem('pc-project'); } catch (e) {}
       const p = S.projects.find(x => x.id === saved) || S.projects[0];
-      if (p) selectProject(p);
+      if (p) { selectProject(p); REC = { pid: p.id, m: new Map() }; }
       route();
-    } catch (err) { console.error(err); toast(err.message, true); renderLogin(); }
+    } catch (err) { console.error(err);
+      if (S.snapOn && (!navigator.onLine || /fetch|network|load failed/i.test(err.message))) { S.me = null; const b = $('#snapb'); if (b) { b.classList.add('off'); b.innerHTML = `<span>${t('No connection – figures as of {d}', { d: `<bdi>${S.snapAt}</bdi>` })}</span><button onclick="location.reload()">${t('Try again')}</button>`; } return; }
+      toast(err.message, true); renderLogin(); }
   }
   window.addEventListener('hashchange', route);
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
@@ -5398,7 +5432,7 @@ dayAcc(byD, dd => `${PURPOSES.filter(([k]) => byD[dd].some(p => purposeOf(p) ===
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (!hadSW) return;   // a new version was installed in the background
       // 2.16.9: never reload under someone who is reading or working – only on Home, at the top, with nothing open
       const busy = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || document.querySelector('.sheet-bg') || !/^#\/home/.test(location.hash || '#/home') || window.scrollY > 50;
-      if (!busy) location.reload(); else toast(t('A new version is ready – it opens the next time you start the app.')); });
+      if (!busy) location.reload(); else S.newVer = true, toast(t('A new version is ready – it opens the next time you start the app.')); });
   }
   boot();
 })();

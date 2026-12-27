@@ -35,11 +35,11 @@
         chk(await sb.auth.updateUser({ password }));
         const s = await this.session(); await sb.from('profiles').update({ must_change_password: false }).eq('id', s.user.id);
       },
-      async signOut() { await sb.auth.signOut(); this._dirs = {}; try { localStorage.removeItem('pc_thumbs'); if (window.caches) await caches.delete('pc-files'); } catch (e) { /* nothing kept */ } },
+      async signOut() { await sb.auth.signOut(); this._dirs = {}; try { ['pc_thumbs', 'pc-snap', 'pc-warm'].forEach(k => localStorage.removeItem(k)); if (window.caches) await caches.delete('pc-files'); } catch (e) { /* nothing kept */ } },
       async me() {
         const s = await this.session(); if (!s) return null;
-        const prof = chk(await sb.from('profiles').select('*').eq('id', s.user.id).maybeSingle()) || { id: s.user.id, email: s.user.email };
-        const access = chk(await sb.from('project_access').select('project_id, preset, perms').eq('user_id', s.user.id));
+        const [r1, r2] = await Promise.all([sb.from('profiles').select('*').eq('id', s.user.id).maybeSingle(), sb.from('project_access').select('project_id, preset, perms').eq('user_id', s.user.id)]);
+        const prof = chk(r1) || { id: s.user.id, email: s.user.email }, access = chk(r2);
         sb.from('profiles').update({ last_seen_at: new Date().toISOString() }).eq('id', s.user.id).then(() => {});
         return { ...prof, last_sign_in_at: s.user.last_sign_in_at, access };
       },
@@ -442,8 +442,8 @@
       async updateUser(id, profile, access) { return fn({ action: 'update', id, profile, access }); },
       async resetUserPassword(id) { return fn({ action: 'reset_password', id }); },
       async programmeStatus(pid) {
-        const { count, error } = await sb.from('activities').select('id', { count: 'exact', head: true }).eq('project_id', pid); if (error) throw new Error(error.message);
-        const p = chk(await sb.from('projects').select('data_date').eq('id', pid).single());
+        const [{ count, error }, pr] = await Promise.all([sb.from('activities').select('id', { count: 'exact', head: true }).eq('project_id', pid), sb.from('projects').select('data_date').eq('id', pid).single()]); if (error) throw new Error(error.message);
+        const p = chk(pr);
         return { activities: count || 0, dataDate: p.data_date };
       },
       async activityIds(pid) {
