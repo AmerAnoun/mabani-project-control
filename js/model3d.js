@@ -506,7 +506,11 @@
       const L = Math.hypot(tx - cx, ty - cy) || 1, d = new T.Vector3((tx - cx) / L, -0.28, -(ty - cy) / L).normalize(); return { cx, cy, tx, ty, d, q: new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(d, new T.Vector3().crossVectors(new T.Vector3().crossVectors(d, new T.Vector3(0, 1, 0)).normalize(), d).normalize(), new T.Vector3().crossVectors(d, new T.Vector3(0, 1, 0)).normalize())) }; };
     const camGeo = e => { const a = camAxis(e), P = [], bul = /bullet/i.test(e.n);
       if (bul) { const o = new T.Vector3(a.cx, (e.z[0] + e.z[1]) / 2, -a.cy).addScaledVector(a.d, 0.05), at = (x, y, z) => o.clone().add(new T.Vector3(x, y, z).applyQuaternion(a.q)), ax = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 0, 1), Math.PI / 2);
-        P.push(primDet(new T.CylinderGeometry(0.05, 0.05, 0.26, 16), at(0, 0, 0), a.q.clone().multiply(ax)), primDet(new T.BoxGeometry(0.33, 0.01, 0.12), at(0.035, 0.056, 0), a.q), primDet(new T.CylinderGeometry(0.016, 0.016, 0.16, 8), at(-0.12, -0.06, 0)), primDet(new T.CylinderGeometry(0.045, 0.045, 0.03, 12), at(-0.12, -0.14, 0))); }
+        P.push(primDet(new T.CylinderGeometry(0.05, 0.05, 0.26, 16), at(0, 0, 0), a.q.clone().multiply(ax)), primDet(new T.BoxGeometry(0.33, 0.01, 0.12), at(0.035, 0.056, 0), a.q));
+        if (e.wm) {      // 2.47.1 (Amer 27-Dec: "flying camera"): plate on the wall face (wm), arm out from the wall, short neck up to the housing
+          const n = new T.Vector3(a.cx - e.wm[0], 0, -(a.cy - e.wm[1])), nl = n.length() || 1; n.divideScalar(nl); const u = at(-0.05, -0.03, 0), y1 = u.y - 0.07, w = new T.Vector3(e.wm[0], y1, -e.wm[1]), k = new T.Vector3(u.x, y1, u.z), yA = new T.Vector3(0, 1, 0), v = k.clone().sub(w), L = v.length() || 0.01;
+          P.push(primDet(new T.CylinderGeometry(0.05, 0.05, 0.02, 18), w.clone().addScaledVector(n, 0.01), new T.Quaternion().setFromUnitVectors(yA, n)), primDet(new T.CylinderGeometry(0.017, 0.017, L, 10), w.clone().add(k).multiplyScalar(0.5), new T.Quaternion().setFromUnitVectors(yA, v.divideScalar(L))), primDet(new T.SphereGeometry(0.024, 12, 8), k), primDet(new T.CylinderGeometry(0.017, 0.017, 0.07, 10), new T.Vector3(u.x, u.y - 0.035, u.z))); }
+        else P.push(primDet(new T.CylinderGeometry(0.016, 0.016, 0.16, 8), at(-0.12, -0.06, 0)), primDet(new T.CylinderGeometry(0.045, 0.045, 0.03, 12), at(-0.12, -0.14, 0))); }
       else { P.push(primDet(new T.CylinderGeometry(0.085, 0.085, 0.045, 20), new T.Vector3(a.cx, e.z[1] - 0.0225, -a.cy)), primDet(new T.CylinderGeometry(0.075, 0.066, 0.02, 20), new T.Vector3(a.cx, e.z[1] - 0.055, -a.cy))); }
       return joinG(P, P.map(() => 0)); };
     { const detail1 = detail;
@@ -1045,14 +1049,17 @@
         const dot = new T.Mesh(new T.SphereGeometry(L.length === 1 ? 0.16 : 0.28, 14, 10), new T.MeshBasicMaterial({ color: c, transparent: true, depthTest: false })); dot.position.copy(ap); dot.renderOrder = 22; covG.add(dot); });
       root.add(covG); };
     const SLIM = new Map(); model.el.forEach(e => { if (!/^Light pole|bollard|sign|post/i.test(e.n || '') || !(e.p && e.p.length > 2) || e.a !== 'EXT' && !/bollard|pole/i.test(e.n)) return; const X = e.p.map(q => q[0]), Y = e.p.map(q => q[1]), w = Math.max(Math.max(...X) - Math.min(...X), Math.max(...Y) - Math.min(...Y)); if (w < 0.6 && e.z[1] - e.z[0] > w * 2) SLIM.set(e.id, [(Math.max(...X) + Math.min(...X)) / 2, (Math.max(...Y) + Math.min(...Y)) / 2, e.z[1] + (/^Light pole/.test(e.n) ? 0.35 : 0)]); });
-    const camNear = (ev, hit) => {      // a camera is a few centimetres wide: a tap close to one that is in sight takes it
+    // 2.47.1 (Amer 27-Dec: the card of a wall light could not be opened on the phone): small fittings are taken by a tap beside them too, as the cameras
+    const SMALL = new Map(); model.el.forEach(e => { if (isCam(e) || SLIM.has(e.id) || !e.p || e.p.length < 3 || !(isFx(e) || e.g === 'ELE' && /speaker|detector|switch|socket|outlet/i.test(e.n || ''))) return; const X = e.p.map(q => q[0]), Y = e.p.map(q => q[1]), x0 = Math.min(...X), x1 = Math.max(...X), y0 = Math.min(...Y), y1 = Math.max(...Y);
+      if (Math.max(x1 - x0, y1 - y0, e.z[1] - e.z[0]) < 0.7) SMALL.set(e.id, [(x0 + x1) / 2, (e.z[0] + e.z[1]) / 2, -(y0 + y1) / 2]); });
+    const camNear = (ev, hit) => {      if (hit && SMALL.has(hit.object.userData.e.id)) return hit.object;      // a camera is a few centimetres wide: a tap close to one that is in sight takes it
       const b = renderer.domElement.getBoundingClientRect(), px = ev.clientX - b.left, py = ev.clientY - b.top; let best = null, bd = phone ? 26 : 16; const v = new T.Vector3();
       for (const m of meshes) { const e = m.userData.e; if (!m.visible) continue;
         if (SLIM.has(e.id)) {      // 2.42.3 (Amer 25-Dec): light poles, bollards and sign posts are a few centimetres wide too: a tap beside them, or on the lamp head, takes them
           const [sx, sy, sz] = SLIM.get(e.id), A = root.localToWorld(new T.Vector3(sx, e.z[0], -sy)), C = root.localToWorld(new T.Vector3(sx, sz, -sy)), far = Math.min(A.distanceTo(camera.position), C.distanceTo(camera.position)); A.project(camera); C.project(camera); if (A.z > 1 || C.z > 1) continue;
           const ax = (A.x + 1) / 2 * b.width, ay = (1 - A.y) / 2 * b.height, cx = (C.x + 1) / 2 * b.width, cy = (1 - C.y) / 2 * b.height, L2 = (cx - ax) ** 2 + (cy - ay) ** 2 || 1, t = Math.max(0, Math.min(1, ((px - ax) * (cx - ax) + (py - ay) * (cy - ay)) / L2)), d = Math.hypot(ax + t * (cx - ax) - px, ay + t * (cy - ay) - py) + 3;
           if (d < bd && (!hit || far < hit.distance + 0.9)) { bd = d; best = m; } continue; }
-        if (!isCam(e)) continue; const a = R.camAxis(e); v.set(a.cx, (e.z[0] + e.z[1]) / 2, -a.cy); root.localToWorld(v); const far = v.distanceTo(camera.position); v.project(camera); if (v.z > 1) continue; const d = Math.hypot((v.x + 1) / 2 * b.width - px, (1 - v.y) / 2 * b.height - py); if (d < bd && (!hit || far < hit.distance + 0.9)) { bd = d; best = m; } } return best; };
+        const sm = SMALL.get(e.id); if (!isCam(e) && !sm) continue; if (sm) v.set(...sm); else { const a = R.camAxis(e); v.set(a.cx, (e.z[0] + e.z[1]) / 2, -a.cy); } root.localToWorld(v); const far = v.distanceTo(camera.position); v.project(camera); if (v.z > 1) continue; const d = Math.hypot((v.x + 1) / 2 * b.width - px, (1 - v.y) / 2 * b.height - py); if (d < bd && (!hit || far < hit.distance + (sm ? 0.3 : 0.9))) { bd = d; best = m; } } return best; };
     const place = (m, f, off) => { const e = m.userData.e; m.scale.y = f; m.position.y = e.z[0] * (1 - f) + off; };
     const EXH = [-9, 0, 13, 26, 39];   // exploded view: foundations down; architecture, MEP and roofs lifted
     const lift = m => state.explode > 0 && mode() !== 'prog' ? EXH[m.userData.tier + 1] * state.explode : 0;
@@ -1228,7 +1235,7 @@
     const ray = new T.Raycaster(), v2 = new T.Vector2(); let down = null;
     renderer.domElement.addEventListener('pointerdown', ev => { down = [ev.clientX, ev.clientY]; stopAnim(); });
     renderer.domElement.addEventListener('pointerup', ev => {
-      if (!down || Math.hypot(ev.clientX - down[0], ev.clientY - down[1]) > 6) return;
+      if (!down || Math.hypot(ev.clientX - down[0], ev.clientY - down[1]) > (ev.pointerType === 'touch' ? 12 : 6)) return;
       const md = mode(); if (md === 'build' && state.basis === 'split') return;
       const r = renderer.domElement.getBoundingClientRect();
       v2.set((ev.clientX - r.left) / r.width * 2 - 1, -(ev.clientY - r.top) / r.height * 2 + 1);
