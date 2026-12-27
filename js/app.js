@@ -156,7 +156,7 @@
     shell('Weekly update', `<div class="empty">${t('Loading…')}</div>`, { back: true });
     const pid = S.project.id, w = await weekState(), from = addDays(w.cut, -6), inW = d => d && String(d).slice(0, 10) >= from && String(d).slice(0, 10) <= w.cut;
     const [days, dsr, up, ph, iss, fin] = await Promise.all([api.dailyRange(pid, from, w.cut).then(l => [...new Set(l.map(x => x.day))]).catch(() => []), api.dailyReports ? api.dailyReports(pid).catch(() => []) : [], api.subLatest(pid).catch(() => null), api.photosAll ? api.photosAll(pid).catch(() => []) : [], api.issues(pid).catch(() => []), api.financeLatest(pid).catch(() => null)]);
-    const ent = (S.entries || []).filter(e => S.project.data_date && String(e.entered_at).slice(0, 10) > S.project.data_date).length;
+    const ent = (await api.progressEntries(pid).catch(() => [])).filter(e => S.project.data_date && String(e.entered_at).slice(0, 10) > S.project.data_date).length;
     const nD = days.filter(inW).length, nR = dsr.filter(x => inW(x.day || x.content?.report_date)).length, nP = ph.filter(p => inW(p.taken_on)).length, wait = iss.filter(x => x.status === 'proposed').length;
     const L = [['#/progress', 'Construction progress', ent ? t('{n} site updates', { n: ent }) : t('No update yet'), ent > 0], ['#/daily', 'Daily manpower', t('{n} days entered', { n: nD }), nD >= 6], ['#/dsr', 'Daily site report', t('{n} issued', { n: nR }), nR >= 6],
       ['#/photos', 'Site photos', t('{n} this week', { n: nP }), nP >= 6], ['#/engineering', 'Submittal log', up ? t('Dated {d}', { d: fmt(up.log_date) }) : t('Not uploaded'), up && inW(up.log_date)],
