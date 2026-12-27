@@ -132,5 +132,5 @@ window.Scan = (() => {
     out.supplier = (ctx.suppliers || []).filter(n => sk(n).length >= 4).find(n => tl.includes(sk(n))) || (ctx.suppliers || []).filter(n => sk(n).length >= 6).find(n => fuzzyIn(tl, sk(n), Math.floor(sk(n).length / 6))) || null;
     return out;
   }
-  return { loadCV, loadTess, toCanvas, detect, process, rotate, toFile, ocr, parseDN };
+  return { loadCV, loadTess, toCanvas, detect, process, rotate, toFile, ocr, parseDN, dates };
 })();

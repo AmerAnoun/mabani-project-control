@@ -483,6 +483,9 @@
         return { loaded: rows.length };
       },
       async terms(pid) { return chk(await sb.from('project_terms').select('*').eq('project_id', pid).maybeSingle()); },
+      // 2.48.0: who still has something open, and one reminder to one person (planner)
+      async openTasks(pid, d) { return chk(await sb.rpc('open_tasks', { pid, d })); },
+      async remind(pid, uid, title, body, url) { return chk(await sb.rpc('remind_person', { pid, uid, title, body, url })); },
       async team(pid) { return chk(await sb.rpc('project_team', { p: pid })); },
       async financeLatest(pid) { return window.Finance.paidNet(chk(await sb.from('finance_updates').select('*').eq('project_id', pid).order('uploaded_at', { ascending: false }).limit(1)).at(0) || null); },
       async saveFinance(pid, file, parsed) {
