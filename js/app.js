@@ -1543,8 +1543,8 @@
     const pid = S.project.id;
     if (RV.pid !== pid || rerun) {
       shell('Review & approve', `<div class="empty">${t('Loading…')}</div>`, { back: true });
-      const [acts, cals, links, subs, procs, up, dns, entries, periods, reps, files] = await Promise.all([api.activities(pid), api.calendars(pid), api.links(pid), api.subItems(pid).catch(() => []), api.procItems(pid).catch(() => []),
-        api.subLatest(pid).catch(() => null), api.dns(pid).catch(() => []), api.progressEntries(pid), api.periods(pid).catch(() => []), api.reports(pid).catch(() => []), api.p6Files(pid).catch(() => [])]);
+      const [acts, cals, links, subs, procs, up, dns, entries, periods, reps, files, checks] = await Promise.all([api.activities(pid), api.calendars(pid), api.links(pid), api.subItems(pid).catch(() => []), api.procItems(pid).catch(() => []),
+        api.subLatest(pid).catch(() => null), api.dns(pid).catch(() => []), api.progressEntries(pid), api.periods(pid).catch(() => []), api.reports(pid).catch(() => []), api.p6Files(pid).catch(() => []), api.entryChecks(pid).catch(() => null)]);
       const dd = S.project.data_date;
       const lastNo = Math.max(0, ...periods.filter(p => p.kind === 'weekly').map(p => p.number), ...reps.filter(r => r.report_type === 'Weekly' && r.data_date <= (dd || '9999')).map(r => +r.report_no || 0));
       if (!RV.xer || RV.pid !== pid) { RV.xer = null; try { const x = await api.latestP6Export(pid); if (x) RV.xer = checkXer(x.bytes, t('From Programme (P6) import'), true); } catch (err) { console.warn(err); } }
@@ -1552,13 +1552,14 @@
       const lastAp = periods.filter(p => p.status === 'approved' && p.kind === 'weekly').sort((x, y) => y.number - x.number)[0];
       let prevApproved = null; if (lastAp) { try { prevApproved = {}; (await api.periodUpdates(lastAp.id)).forEach(u => { if (u.final_status === 'In Progress') prevApproved[u.activity_id] = u.final_rem; }); } catch (err) { prevApproved = null; } }
       RV.prevApproved = prevApproved; RV.prevCutoff = lastAp ? String(lastAp.cutoff).slice(0, 10) : null;
-      Object.assign(RV, { pid, acts, cals, links, subs, procs, up, dns, entries, periods, files, dec: rerun ? RV.dec : {}, cutoff: RV.pid === pid && RV.cutoff ? RV.cutoff : (dd ? addDays(dd, 7) : today()), number: RV.pid === pid && RV.number ? RV.number : lastNo + 1 });
+      Object.assign(RV, { pid, acts, cals, links, subs, procs, up, dns, entries, periods, files, checks, dec: rerun ? RV.dec : {}, cutoff: RV.pid === pid && RV.cutoff ? RV.cutoff : (dd ? addDays(dd, 7) : today()), number: RV.pid === pid && RV.number ? RV.number : lastNo + 1 });
     }
     // procurement items with their row in the uploaded log (by P6 IDs, else by S/N)
     const pk = r => [r.po_activity_id, r.fab_activity_id, r.del_activity_id].map(x => x || '').join('|');
     const logById = {}, logBySn = {}; (RV.up?.data?.procurement || []).forEach(r => { logBySn[r.sn] = r; if (r.po_activity_id || r.del_activity_id) logById[pk(r)] = r; });
     const procItems = RV.procs.map(i => ({ ...i, log: logById[pk(i)] || logBySn[i.sn] || null }));
-    const pending = RV.entries.filter(e => (e.review || 'pending') === 'pending');
+    const newest = {}; RV.entries.forEach(e => { if (!newest[e.activity_id] || e.entered_at > newest[e.activity_id].entered_at) newest[e.activity_id] = e; });      // an older entry never comes back once a newer one is approved or returned
+    const pending = Object.values(newest).filter(e => (e.review || 'pending') === 'pending'), ckOf = e => e && RV.checks ? RV.checks.find(c => String(c.entry_id) === String(e.id)) : null;
     const res = Rules.run({ prevApproved: RV.prevApproved, prevCutoff: RV.prevCutoff, cutoff: RV.cutoff, projectStart: S.project.commencement || null, activities: RV.acts, calendars: RV.cals, links: RV.links, subItems: RV.subs.map(i => ({ ...i, kind: i.extra?.kind })), procItems, dns: RV.dns, entries: pending });
     RV.res = res;
     const shown = res.proposals.filter(p => p.changed || p.group === 'construction');
@@ -1566,13 +1567,14 @@
     const dec = id => RV.dec[id] || (RV.dec[id] = {});
     const final = p => { const d = dec(p.activity_id); return d.edit ? { ...p.to, ...d.edit } : p.to; };
     const returned = shown.filter(p => dec(p.activity_id).review === 'returned').length, skipped = shown.filter(p => dec(p.activity_id).skip).length, edited = shown.filter(p => dec(p.activity_id).edit).length;
+    const siteE = G.construction.filter(p => p.entry), nCk = siteE.filter(p => ckOf(p.entry)).length;
     const done = RV.periods.find(p => p.kind === 'weekly' && +p.number === +RV.number);
-    const row = p => { const d = dec(p.activity_id), f = final(p), off = d.skip || d.review === 'returned';
+    const row = p => { const ck = ckOf(p.entry), d = dec(p.activity_id), f = final(p), off = d.skip || d.review === 'returned';
       return `<div class="item rv ${off ? 'off' : ''}" data-a="${esc(p.activity_id)}" style="cursor:pointer"><div class="main">
         <div class="nm" dir="ltr">${esc(p.name)}</div><div class="id" dir="ltr">${esc(p.activity_id)} · ${esc(p.source || '')}</div>
         <div class="rvchg"><span class="rvf">${stTxt(p.from)}</span><span class="arr">${isAr() ? '←' : '→'}</span><span class="rvt">${stTxt(f)}</span></div>
-        <div class="meta">${esc(p.rule)}${d.edit ? ` · <b>${t('corrected')}</b>` : ''}${d.review === 'returned' ? ` · <b class="err">${t('returned')}: ${esc(d.comment || '')}</b>` : ''}${d.skip ? ` · <b>${t('excluded')}</b>` : ''}</div>
-        ${p.notes.length ? `<div class="small muted">${p.notes.map(esc).join('<br>')}</div>` : ''}</div><span class="chev">›</span></div>`; };
+        <div class="meta">${esc(p.rule)}${d.edit ? ` · <b>${t('corrected')}</b>` : ''}${d.review === 'returned' ? ` · <b class="err">${t('returned')}: ${esc(d.comment || '')}</b>` : ''}${d.skip ? ` · <b>${t(p.entry ? 'excluded – stays waiting for the next update' : 'excluded')}</b>` : ''}</div>
+        ${p.notes.length ? `<div class="small muted">${p.notes.map(esc).join('<br>')}</div>` : ''}${ck ? `<div class="small" style="color:var(--ok);font-weight:600;margin-top:4px">${ckTxt(ck)}</div>` : ''}</div>${p.entry && RV.checks ? `<button type="button" class="rvck ${ck ? 'on' : ''}" data-ck="${p.entry.id}" aria-pressed="${!!ck}" aria-label="${t(ck ? 'Reviewed – tap to remove' : 'Mark as reviewed')}">${I.check}<span>${t('Reviewed')}</span></button>` : '<span class="chev">›</span>'}</div>`; };
     const tabs = [['construction', 'Site entries', G.construction.length], ['documents', 'Documents', G.documents.length], ['procurement', 'Procurement', G.procurement.length], ['late', 'Not reported', res.late.length]];
     const list = RV.tab === 'late' ? (res.late.length ? `<p class="small muted">${t('Construction activities whose planned start has passed with no site entry. They stay Not started and are flagged late – no automatic progress.')}</p><div class="list">${res.late.map(a => `<div class="item"><div class="main"><div class="nm" dir="ltr">${esc(a.name)}</div><div class="id" dir="ltr">${esc(a.activity_id)} · ${t('Plan start')} ${fmt(a.bl_start)}</div></div></div>`).join('')}</div>` : `<div class="empty">${t('None.')}</div>`)
       : (G[RV.tab].length ? `<div class="list">${G[RV.tab].map(row).join('')}</div>` : `<div class="empty">${t(RV.tab === 'construction' ? 'No site entries waiting for review.' : 'No changes for this cut-off.')}</div>`);
@@ -1583,6 +1585,7 @@
         <div class="kvrow"><span>${t('Current data date')}</span><b>${fmt(S.project.data_date)}</b></div>
         <div class="kvrow"><span>${t('Submittal log')}</span><b>${RV.up ? fmt(RV.up.log_date) : '–'}</b></div>
         <div class="kvrow"><span>${t('Site entries waiting')}</span><b>${pending.length}</b></div>
+        ${RV.checks && siteE.length ? `<div class="kvrow"><span>${t('Reviewed by you')}</span><b style="color:var(--${nCk === siteE.length ? 'ok' : 'late'})">${t('{a} of {n}', { a: nCk, n: siteE.length })}</b></div>` : ''}
         ${RV.up && RV.up.log_date !== RV.cutoff ? `<div class="warnline">${t('The latest submittal log is dated {d}, not the cut-off.', { d: fmt(RV.up.log_date) })}</div>` : ''}
         ${done ? `<div class="warnline">${t('WR-{n} is already approved ({d}).', { n: String(RV.number).padStart(2, '0'), d: fmt(String(done.cutoff).slice(0, 10)) })}</div>` : ''}
         ${S.project.data_date && RV.cutoff <= S.project.data_date ? `<div class="warnline">${t('The cut-off must be after the current data date.')}</div>` : ''}</div>
@@ -1621,6 +1624,7 @@
         toast(t('{f} created ({n} activities)', { f: name, n: out.updated })); renderReview(true);
       } catch (err) { toast(err.message, true); b.disabled = false; }
     });
+    $$('[data-ck]').forEach(b => b.onclick = async ev => { ev.stopPropagation(); if (b.disabled) return; b.disabled = true; try { await setCheck(b.dataset.ck, !b.classList.contains('on')); const y = scrollY; await renderReview(); scrollTo(0, y); } catch (err) { b.disabled = false; toast(err.message, true); } });
     $$('.item.rv').forEach(el => el.onclick = () => reviewSheet(shown.find(p => p.activity_id === el.dataset.a)));
     $('#rvx').onchange = async e => {
       const f = e.target.files[0]; if (!f) return; e.target.value = '';
@@ -1628,7 +1632,9 @@
       renderReview();
     };
     $('#rvgo').onclick = async () => {
-      const btn = $('#rvgo'); btn.disabled = true;
+      const btn = $('#rvgo'), open = RV.checks ? siteE.filter(p => !ckOf(p.entry) && !dec(p.activity_id).skip && dec(p.activity_id).review !== 'returned') : [];
+      if (open.length && !await askCheck([t('{n} site entry(ies) not ticked as reviewed:', { n: open.length }) + open.map(p => `<br>${esc(p.name)}`).join('')], ['Go back and review', 'Approve anyway'])) return;
+      btn.disabled = true;
       try {
         const use = shown.filter(p => !dec(p.activity_id).skip && dec(p.activity_id).review !== 'returned');
         const updates = use.filter(p => p.changed || dec(p.activity_id).edit).map(p => { const f = final(p), d = dec(p.activity_id);
@@ -1636,7 +1642,7 @@
             prop_status: p.to.status, prop_start: p.to.start || null, prop_finish: p.to.finish || null, prop_rem: p.to.rem, rule: p.rule, source: p.source, review: d.edit ? 'corrected' : 'accepted', comment: d.comment || null }; });
         const bad = updates.filter(u => (u.status !== 'Not Started' && !u.start) || (u.status === 'Complete' && !u.finish) || (u.start && u.start > RV.cutoff) || (u.finish && u.finish > RV.cutoff) || (u.finish && u.start && u.finish < u.start));
         if (bad.length) throw new Error(t('Check the dates of: {l}', { l: bad.map(u => u.activity_id).join(', ') }));
-        const entries = G.construction.filter(p => p.entry).map(p => ({ id: p.entry.id, review: dec(p.activity_id).review === 'returned' ? 'returned' : 'approved', comment: dec(p.activity_id).comment || null }));
+        const entries = G.construction.filter(p => p.entry && !dec(p.activity_id).skip).map(p => ({ id: p.entry.id, review: dec(p.activity_id).review === 'returned' ? 'returned' : 'approved', comment: dec(p.activity_id).comment || null }));
         const out = window.XER.applyUpdates(RV.xer.bytes, updates, RV.cutoff);
         const no = String(RV.number).padStart(2, '0'), name = `${S.project.code} - WR-${no} P6 update - ${fmt(RV.cutoff).replace(/[^\w-]/g, '')}.xer`;
         const blob = new Blob([out.bytes], { type: 'application/octet-stream' });
@@ -1671,20 +1677,23 @@
       return { name, bytes, block, project: prog.projectCode, warn: warn.trim(), info: `${prog.projectCode} · ${t('data date')} ${fmt(prog.dataDate)} · ${prog.activities.length} ${t('activities')}` };
     } catch (err) { return { name, block: true, warn: err.message, info: '' }; }
   }
+  const ckTxt = c => t('Reviewed by {n} · {d}', { n: esc(c.checked_by === S.me?.id ? S.me.known_as || S.me.full_name || S.me.email : t('the planner')), d: fmt(new Date(c.checked_at).toLocaleDateString('en-CA')) + ' ' + ltr(new Date(c.checked_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })) });
+  async function setCheck(id, on) { const c = await api.checkEntry(S.project.id, +id, on); RV.checks = (RV.checks || []).filter(x => String(x.entry_id) !== String(id)); if (c) RV.checks.push(c); }
   function reviewSheet(p) {
-    if (!p) return;
+    if (!p) return; const ck = p.entry && RV.checks ? RV.checks.find(c => String(c.entry_id) === String(p.entry.id)) : null;
     const d = RV.dec[p.activity_id] = RV.dec[p.activity_id] || {}, f = d.edit ? { ...p.to, ...d.edit } : p.to, isC = p.group === 'construction';
     sheet(`<h2 dir="ltr" style="text-align:start">${esc(p.name)}</h2><div class="small muted" dir="ltr" style="text-align:start">${esc(p.activity_id)} · ${esc(p.source || '')}</div>
       <div class="card flat" style="margin-top:10px"><div class="kvrow"><span>${t('P6 now')}</span><b>${stTxt(p.from)}</b></div><div class="kvrow"><span>${t('Proposed')}</span><b>${stTxt(p.to)}</b></div>
         <div class="small muted" style="margin-top:6px">${esc(p.rule)}${p.notes.length ? '<br>' + p.notes.map(esc).join('<br>') : ''}</div>
         ${isC && p.entry ? `<div class="small muted" style="margin-top:6px">${t('Entered {d}', { d: fmt(String(p.entry.entered_at).slice(0, 10)) })} · ${p.entry.pct}%</div>` : ''}</div>
+      ${isC && p.entry && RV.checks ? `<button class="btn ${ck ? 'ghost' : ''} block" id="eck" style="margin:10px 0 ${ck ? 4 : 14}px">${t(ck ? 'Remove the Reviewed tick' : 'Mark as reviewed')}</button>${ck ? `<p class="small" style="color:var(--ok);font-weight:600;margin:0 0 14px;text-align:center">${ckTxt(ck)}</p>` : ''}` : ''}
       <div class="field"><label>${t('Status')}</label><select class="input" id="es">${['Not Started', 'In Progress', 'Complete'].map(s => `<option value="${s}" ${f.status === s ? 'selected' : ''}>${t(s === 'Not Started' ? 'Not started' : s === 'In Progress' ? 'In progress' : 'Complete')}</option>`).join('')}</select></div>
       <div class="row2"><div class="field"><label>${t('Actual start')}</label><input class="input" type="date" id="ea" max="${RV.cutoff}" value="${f.start || ''}"></div>
         <div class="field"><label>${t('Actual finish')}</label><input class="input" type="date" id="ef" max="${RV.cutoff}" value="${f.finish || ''}"></div></div>
       <div class="field"><label>${t('Remaining duration (days)')}</label><input class="input" type="number" min="0" step="0.5" id="er" value="${f.rem ?? ''}"></div>
       <button class="btn block" id="eok">${t('Use these values')}</button>
       ${d.edit ? `<button class="btn ghost block" id="eundo" style="margin-top:8px">${t('Back to the proposal')}</button>` : ''}
-      <button class="btn ghost block" id="eskip" style="margin-top:8px">${t(d.skip ? 'Include in this update' : 'Exclude from this update')}</button>
+      <button class="btn ghost block" id="eskip" style="margin-top:8px">${t(d.skip ? 'Include in this update' : 'Exclude from this update')}</button>${isC && p.entry ? `<p class="small muted" style="margin:6px 2px 0">${t('An excluded entry stays waiting. It comes back in the next weekly update.')}</p>` : ''}
       ${isC && p.entry ? `<div class="field" style="margin-top:14px"><label>${t('Query to the site engineer')}</label><textarea class="input" id="eq" placeholder="${t('e.g. please confirm the actual start – the pour was on 03-Dec')}">${esc(d.comment || '')}</textarea></div>
         <button class="btn ghost block" id="eret">${t('Return to the site engineer')}</button>` : ''}`, (el, close) => {
       const done = () => { close(); renderReview(); };
@@ -1694,6 +1703,7 @@
         if (s === 'In Progress' && !(d.edit.rem > 0)) return toast(t('Remaining duration must be more than 0.'), true);
         d.review = null; done(); };
       if ($('#eundo', el)) $('#eundo', el).onclick = () => { delete d.edit; done(); };
+      if ($('#eck', el)) $('#eck', el).onclick = async () => { const b = $('#eck', el); b.disabled = true; try { await setCheck(p.entry.id, !ck); done(); } catch (err) { b.disabled = false; toast(err.message, true); } };
       $('#eskip', el).onclick = () => { d.skip = !d.skip; done(); };
       if ($('#eret', el)) $('#eret', el).onclick = async () => { const c = $('#eq', el).value.trim(); if (!c) return toast(t('Write the query first.'), true);
         try { await api.returnEntry(p.entry.id, c); RV.entries = RV.entries.map(x => x.id === p.entry.id ? { ...x, review: 'returned', review_comment: c } : x); delete RV.dec[p.activity_id]; toast(t('Returned to the site engineer')); done(); } catch (err) { toast(err.message, true); } };
@@ -5389,10 +5399,10 @@ dayAcc(byD, dd => `${PURPOSES.filter(([k]) => byD[dd].some(p => purposeOf(p) ===
 
   // ============================================================ 2.48.0 (Amer 27-Dec-2026): less typing, fewer mistakes, Excel only as a download
   // ---- check before saving: a friendly question, never a block
-  function askCheck(list) {
+  function askCheck(list, lab) {
     if (!list.length) return Promise.resolve(true);
     return new Promise(ok => { const a = document.createElement('div'); a.className = 'ask askf';
-      a.innerHTML = `<div class="ask-c"><b>${t('Please check')}</b><ul class="askl">${list.map(x => `<li>${x}</li>`).join('')}</ul><button type="button" class="btn block" id="akk">${t('Go back and correct')}</button><button type="button" class="btn ghost block" id="akd" style="margin-top:8px">${t('It is correct – save')}</button></div>`;
+      a.innerHTML = `<div class="ask-c"><b>${t('Please check')}</b><ul class="askl">${list.map(x => `<li>${x}</li>`).join('')}</ul><button type="button" class="btn block" id="akk">${t(lab ? lab[0] : 'Go back and correct')}</button><button type="button" class="btn ghost block" id="akd" style="margin-top:8px">${t(lab ? lab[1] : 'It is correct – save')}</button></div>`;
       document.body.appendChild(a); const end = v => { a.remove(); ok(v); }; $('#akk', a).onclick = () => end(false); $('#akd', a).onclick = () => end(true); });
   }
   const nowHM = () => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };

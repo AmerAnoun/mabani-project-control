@@ -307,6 +307,9 @@
       async links(pid) { const out = []; for (let from = 0; ; from += 1000) { const r = chk(await sb.from('activity_links').select('activity_id,pred_id').eq('project_id', pid).range(from, from + 999)); out.push(...r); if (r.length < 1000) break; } return out; },
       async periods(pid) { return chk(await sb.from('periods').select('*').eq('project_id', pid).order('cutoff', { ascending: false })); },
       async returnEntry(id, comment) { return chk(await sb.from('progress_entries').update({ review: 'returned', review_comment: comment, reviewed_at: new Date().toISOString() }).eq('id', id).select().single()); },
+      // 2.49.0: the planner's "Reviewed" tick per site entry, with name and time (own table, the entry itself is not touched)
+      async entryChecks(pid) { return chk(await sb.from('entry_checks').select('*').eq('project_id', pid)); },
+      async checkEntry(pid, id, on) { if (!on) { chk(await sb.from('entry_checks').delete().eq('entry_id', id)); return null; } const r = await sb.from('entry_checks').insert({ project_id: pid, entry_id: id }).select().single(); if (r.error?.code === '23505') return chk(await sb.from('entry_checks').select('*').eq('entry_id', id).single()); return chk(r); },
       async approvePeriod(pid, p) {
         let path = null;
         if (p.file) { path = `${pid}/p6/${p.fileName.replace(/[^\w. -]+/g, '_')}`; chk(await sb.storage.from('reports').upload(path, p.file, { upsert: true, contentType: 'application/octet-stream' })); }
