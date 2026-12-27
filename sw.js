@@ -1,5 +1,5 @@
 /* Offline shell: the app opens without signal (and at once, from the saved copy); data needs a connection. */
-const CACHE = 'pc-shell-v2.47.0';
+const CACHE = 'pc-shell-v2.47.1';
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/config.js', 'js/vendor/supabase.js', 'js/i18n.js', 'js/xer.js', 'js/dashlog.js', 'js/finance.js', 'js/api.js', 'js/app.js', 'js/xlsxmedia.js', 'js/hsereport.js', 'js/sublog.js', 'js/rules.js', 'js/dashcalc.js', 'js/dashxlsx.js', 'js/dashpage.js', 'js/registers.js', 'js/deckfill.js', 'js/deckreports.js', 'js/logpdf.js', 'js/backup.js', 'js/scan.js', 'js/model3d.js',
   'fonts/Cairo.ttf', 'img/logo-light.svg', 'img/logo-dark.svg', 'img/chevrons.svg', 'img/icon-192.png', 'img/icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
