@@ -4522,7 +4522,12 @@ Document Controller – MABANI`;
       try {
         const XLSX = await loadXLSX();
         const parsed = window.Finance.read(XLSX, XLSX.read(await file.arrayBuffer(), { type: 'array' }));
-        if (!parsed.asOf) throw new Error(t('Enter the "Update as of" date in the Summary sheet (cell B5), save, and upload again.'));
+        try { e.target.value = ''; } catch (x) { /* the same file can be chosen again after a correction */ }
+        // 2.44.2 (Amer 27-Dec): no date in Summary B5 → ask for it here instead of refusing the file
+        if (!parsed.asOf) await new Promise(ok => {
+          $('#fr').innerHTML = `<div class="field" style="margin-top:12px"><label>${t('These figures are up to which date?')}</label><input class="input" type="date" id="fasof"><div class="hint">${t('The date is missing in the file (Summary sheet, cell B5).')}</div></div><button class="btn block" id="fasok">${t('Continue')}</button>`;
+          $('#fasok').onclick = () => { const v = $('#fasof').value; if (!v) return $('#fasof').focus(); parsed.asOf = v; parsed.summary.as_of = v; ok(); };
+        });
         if (last?.as_of && parsed.asOf < last.as_of) throw new Error(t('This file is older than the last update ({d}).', { d: last.as_of }));
         $('#fr').innerHTML = `<div class="small muted" style="margin:10px 0 6px">${t('As of')} ${fmt(parsed.asOf)} · ${t('{n} payments in the register', { n: parsed.register.length })}</div>${finTable(parsed.summary)}
           <button class="btn block" id="fconf" style="margin-top:14px">${t('Confirm and submit')}</button>`;

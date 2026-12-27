@@ -1709,6 +1709,9 @@
     'Delete this pour?': 'حذف هذه الصبة؟',
     'The casting date cannot be in the future.': 'لا يمكن أن يكون تاريخ الصب في المستقبل.',
     'The register is not ready yet. The administrator must run the database update.': 'السجل غير جاهز بعد. على المسؤول تشغيل تحديث قاعدة البيانات.',
+    'These figures are up to which date?': 'هذه الأرقام حتى أي تاريخ؟',
+    'The date is missing in the file (Summary sheet, cell B5).': 'التاريخ غير موجود في الملف (ورقة Summary، الخلية B5).',
+    'Continue': 'متابعة',
   };
   let lang = 'en';
   function t(s, v) { let out = (lang === 'ar' && AR[s]) || s; if (v) for (const k in v) out = out.split('{' + k + '}').join(v[k]); return out; }

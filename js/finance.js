@@ -12,7 +12,11 @@
   ];
   const DASH_KEYS = ['vo_approved_no', 'vo_approved_value', 'vo_pending_no', 'vo_pending_value', 'ipc_no', 'certified', 'paid', 'advance_pct', 'advance_recovered', 'retention_pct', 'retention_held'];
   const num = v => (v === null || v === undefined || v === '' || isNaN(Number(v))) ? null : Number(v);
-  const iso = v => { if (v === null || v === undefined || v === '') return null; if (typeof v === 'number') return new Date(Math.round((v - 25569) * 86400000)).toISOString().slice(0, 10); const s = String(v); return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : null; };
+  const iso = v => { if (v === null || v === undefined || v === '') return null; if (typeof v === 'number') return new Date(Math.round((v - 25569) * 86400000)).toISOString().slice(0, 10); const s = String(v).trim(); if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+    // 2.44.2: a date typed as text, day first: 27/12/2026, 27-12-26, 27-Dec-2026, 27 December 2026
+    const m = /^(\d{1,2})[\s\/.-]+(\d{1,2}|[A-Za-z]{3,9})[\s\/.,-]+(\d{4}|\d{2})$/.exec(s); if (!m) return null;
+    const mo = /^\d/.test(m[2]) ? +m[2] : ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(m[2].slice(0, 3).toLowerCase()) + 1, y = m[3].length === 2 ? 2000 + +m[3] : +m[3], d = new Date(Date.UTC(y, mo - 1, +m[1]));
+    return mo >= 1 && mo <= 12 && d.getUTCDate() === +m[1] ? d.toISOString().slice(0, 10) : null; };
 
   function read(XLSX, wb) {
     const need = ['Summary', 'Payment Register'];
