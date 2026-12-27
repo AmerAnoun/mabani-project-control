@@ -1005,7 +1005,7 @@
   // A line with figures (progress, certified, submissions due) keeps its tick and takes the new figures. A dated event of the last report (approved on, completed, submitted) is not repeated.
   const lkKey = x => { const s0 = String(x || '').trim(); const m = /^(Overall progress|Contract Value|Certified to date|Engineering: |Procurement: )/i.exec(s0); if (m) return m[1].trim().toLowerCase();
     if (/^(Advance|IPC|IPA|Interim|Retention|Final|Variation|Down)[^:]*/i.test(s0) && /AED/.test(s0)) return 'pay ' + s0.split(':')[0].replace(/ – .*$/, '').toLowerCase(); return s0.toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g, ' ').trim(); };
-  const isEvent = x => /^Submitted (on|in) /i.test(x) || /\bon \d{2}-[A-Z][a-z]{2}-\d{4}\.?$/.test(x) || /(approved|returned)[^.]* on \d{2}-[A-Z][a-z]{2}-\d{4}/i.test(x) || /\b(completed|started|in progress)\.$/i.test(x) || /^(Continue|Complete|Start) /.test(x);
+  const isEvent = x => /^(Submitted|Approved|Returned)\b/i.test(x) || /\b(completed|started|received|certified|submitted|approved) on \d{2}-[A-Z][a-z]{2}-\d{4}/i.test(x) || /curing in progress/i.test(x) || /\bon \d{2}-[A-Z][a-z]{2}-\d{4}\.?$/.test(x) || /(approved|returned)[^.]* on \d{2}-[A-Z][a-z]{2}-\d{4}/i.test(x) || /\b(completed|started|in progress)\.$/i.test(x) || /^(Continue|Complete|Start) /.test(x);
   function carryLines(draft, last) {     // draft [{ text, why }], last [text] -> [{ o, text, why, on, src }]
     const L = (last || []).map(x => String(x || '').trim()).filter(Boolean), ks = new Set(L.map(lkKey)), seen = new Set(), out = [];
     draft.forEach(x => { const k = lkKey(x.text); if (seen.has(k)) return; seen.add(k); const c = ks.has(k) && !/^Submitted /i.test(x.text); out.push({ o: x.text, text: x.text, why: x.why || '', on: c, src: c ? 'last' : 'new' }); });
@@ -1014,13 +1014,24 @@
   }
   // the ticks and wording survive closing the app: kept on this device until the report is issued
   const issDraft = { k: () => `pc-iss-${S.project.id}-${IS.type}-${IS.dd}`, get() { try { return JSON.parse(localStorage.getItem(this.k())) || {}; } catch (e) { return {}; } }, set(p) { try { localStorage.setItem(this.k(), JSON.stringify({ ...this.get(), ...p })); } catch (e) {} }, clear() { try { localStorage.removeItem(this.k()); } catch (e) {} } };
-  const packLines = L => L.map(x => ({ o: x.o, text: x.text, on: x.on, src: x.src, mit: x.mit }));
+  const packLines = L => L.map(x => ({ o: x.o, text: x.text, on: x.on, src: x.src, mit: x.mit, sec: x.sec }));
   const applyLines = (L, sv) => { (sv || []).forEach(v => { if (v.src === 'me') { L.push({ ...v, why: '' }); return; } const x = L.find(y => y.o === v.o); if (x) { x.on = v.on; if (v.text) x.text = v.text; if (v.mit != null) x.mit = v.mit; } }); return L; };
-  const narOn = nar => Object.fromEntries(['highlights', 'eng', 'con', 'pay'].map(k => [k, (nar[k] || []).filter(x => x.on && x.text.trim()).map(x => x.text.trim())]));
+  const SECS = [['con', 'Construction'], ['eng', 'Submittals'], ['pay', 'Payments and bonds'], ['gen', 'Overall and authorities']];
+  // one tick per line: it goes to the highlights and to the slide of its section
+  const narOn = nar => { if (!nar.ev) return narOld(nar); const L = nar.ev.filter(x => x.on && x.text.trim()).map(x => ({ s: x.sec, t: x.text.trim() })), of = k => L.filter(x => x.s === k).map(x => x.t); return { highlights: L.map(x => x.t), eng: of('eng'), con: of('con'), pay: of('pay') }; };
+  const narOld = nar => Object.fromEntries(['highlights', 'eng', 'con', 'pay'].map(k => [k, (nar[k] || []).filter(x => x.on && x.text.trim()).map(x => x.text.trim())]));
   // list of lines with ticks: ticked lines can be edited, the others stay short
   function tickBox(el, L, o = {}) {
     if (!el) return; const row = (x, i) => `<div class="tkr ${x.on ? 'on' : ''}"><input type="checkbox" data-k="${i}" ${x.on ? 'checked' : ''} aria-label="${esc(x.text.slice(0, 80))}"><div class="tkb">${x.on ? `<textarea class="input" rows="${Math.min(6, Math.max(1, Math.ceil(x.text.length / (innerWidth < 700 ? 34 : 90))))}" data-x="${i}" ${o.max ? `maxlength="${o.max}"` : ''} placeholder="${t('Write the line')}">${esc(x.text)}</textarea>${o.mit ? `<input class="input sm" data-m="${i}" value="${esc(x.mit || '')}" placeholder="${t('Mitigation')}" style="margin-top:6px">` : ''}` : `<label data-l="${i}">${esc(x.text)}</label>`}${x.why ? `<div class="small muted">${esc(x.why)}${x.key && !x.on ? ` · <button type="button" class="linkbtn" data-dc="${i}">${t('Do not propose again')}</button>` : ''}</div>` : ''}</div></div>`;
     const grp = (src, h) => { const A = L.map((x, i) => [x, i]).filter(([x]) => src.includes(x.src)); if (!A.length) return ''; return `<div class="tkh"><span>${t(h)}</span>${A.length > 1 ? `<button type="button" class="linkbtn" data-all="${src.join()}">${t(A.every(([x]) => x.on) ? 'Untick all' : 'Tick all')}</button>` : ''}</div>${A.map(([x, i]) => row(x, i)).join('')}`; };
+    if (o.secs) { const n = L.filter(x => x.on).length, old = L.filter(x => x.src === 'old').length, re = () => { tickBox(el, L, o); o.change && o.change(); };
+      el.innerHTML = `${SECS.map(([k, h]) => { const A = L.map((x, i) => [x, i]).filter(([x]) => x.src !== 'old' && x.sec === k); return A.length ? `<div class="tkh"><span>${t(h)}</span></div>${A.map(([x, i]) => row(x, i) + (x.src === 'me' ? `<label class="tks small muted">${t('Place')} <select data-sc="${i}">${SECS.map(([q, l]) => `<option value="${q}" ${q === x.sec ? 'selected' : ''}>${t(l)}</option>`).join('')}</select></label>` : '')).join('')}` : ''; }).join('')}
+        ${old ? `<details class="tko" ${el.dataset.o ? 'open' : ''}><summary>${t('Last report only, not repeated ({n})', { n: old })}</summary>${L.map((x, i) => x.src === 'old' ? row(x, i) : '').join('')}</details>` : ''}
+        <div class="tkf"><button type="button" class="linkbtn" data-add>${t('+ Write a line')}</button><span class="small muted">${t('{n} ticked', { n })}</span></div>`;
+      const d1 = $('details.tko', el); if (d1) d1.ontoggle = () => { el.dataset.o = d1.open ? '1' : ''; };
+      $$('[data-k]', el).forEach(c => c.onchange = () => { const x = L[+c.dataset.k]; x.on = c.checked; if (x.src === 'me' && !x.on && !x.text.trim()) L.splice(L.indexOf(x), 1); re(); }); $$('[data-l]', el).forEach(c => c.onclick = () => { L[+c.dataset.l].on = true; re(); });
+      $$('[data-x]', el).forEach(c => c.oninput = () => { L[+c.dataset.x].text = c.value; o.change && o.change(); }); $$('[data-sc]', el).forEach(c => c.onchange = () => { L[+c.dataset.sc].sec = c.value; re(); });
+      $('[data-add]', el).onclick = () => { L.push({ o: null, text: '', why: '', on: true, src: 'me', sec: 'con' }); re(); const T = $$('textarea', el).filter(q => !q.value).pop(); if (T) T.focus(); }; return; }
     const old = L.filter(x => x.src === 'old').length, n = L.filter(x => x.on).length;
     el.innerHTML = `${grp(['last', 'me'], 'In the last report or added by you')}${grp(['new'], 'New – tick to include')}${!L.length ? `<p class="small muted" style="margin:4px 0">${t('Nothing proposed.')}</p>` : ''}
       ${old ? `<details class="tko" ${el.dataset.o ? 'open' : ''}><summary>${t('Last report only, not repeated ({n})', { n: old })}</summary>${L.map((x, i) => x.src === 'old' ? row(x, i) : '').join('')}</details>` : ''}
@@ -1191,10 +1202,10 @@
     // ---------------- PowerPoint reports (last issued deck = template; registers; narrative approved by the planner)
     const DECKS = weekly ? [['hm', 'High Management weekly report', n => `Weekly Report ${n}`], ['det', 'Detailed weekly report', n => `Detailed Weekly Report ${n}`]] : [['mon', 'Monthly report', n => `Monthly Report ${n}`]];
     const deckName = (k, nm) => `${nm(String(no).padStart(2, '0'))}_${(S.project.name || '').split(' with ')[0]}_CutOff_${fmt(dd).replace(/[⁦⁩]/g, '').replace(/-(\d\d)$/, '-20$1')}.pptx`;
-    const tplFor = k => IS.reps.filter(r => r[`pptx_${k}_path`] && r.data_date <= dd).sort((x, y) => y.data_date.localeCompare(x.data_date))[0] || null;
+    const tplFor = k => { const L = IS.reps.filter(r => r[`pptx_${k}_path`] && r.data_date <= dd).sort((x, y) => y.data_date.localeCompare(x.data_date)); return L.find(r => r.data_date < dd) || L[0] || null; };
     const P = IS.ppt = IS.ppt && IS.ppt.key === IS.type + dd ? IS.ppt : { key: IS.type + dd, nar: null, hse: {}, regs: null, model: null };
     const pfrom = weekly ? addDays(dd, -6) : addDays(prevDate, 1);
-    const NK = ['highlights', 'eng', 'con', 'pay'], narOut = () => narOn(P.nar);
+    const narOut = () => narOn(P.nar);
     // the wording of the last report: kept with the report from 2.45.0; for older reports it is read from the issued PowerPoint
     async function lastNarrative() {
       if (lastRep?.data?.narrative) return lastRep.data.narrative;
@@ -1204,12 +1215,12 @@
     async function deckInputs() {
       if (P.inp) return P.inp;
       const T = window.XER.parseXER(IS.text);
-      const [log, R, days, eqRows, res, entries] = await Promise.all([latestLog().catch(() => null), api.registers(pid), api.dailyRange(pid, pfrom, dd).catch(() => []), api.dailyEquipRange(pid, addDays(dd, -200), dd).catch(() => []), S.res ? S.res : api.resources(pid), api.progressEntries(pid).catch(() => [])]);
+      const [log, R, days, eqRows, res, entries] = await Promise.all([latestLog().catch(() => null), api.registers(pid), api.dailyRange(pid, pfrom, dd).catch(() => []), api.dailyEquipRange(pid, addDays(dd, -200), dd).catch(() => []), S.res ? S.res : api.resources(pid), api.progressEntries(pid).catch(() => [])]), pours = api.pours ? await api.pours(pid).catch(() => []) : [];
       S.res = res;
       const regs = {}; Object.entries(R).forEach(([k, v]) => regs[k] = JSON.parse(JSON.stringify(v.data)));
       const byDay = {}; days.forEach(r => { byDay[r.day] = (byDay[r.day] || 0) + (+r.mabani || 0) + (+r.subcontractor || 0); });
       P.inp = { DC: window.DashCalc, setup: IS.setup, prog: IS.prog, T, calc, type: IS.type, no, cutoff: dd, from: pfrom, reportDate: today(), log, finance: IS.fin, res,
-        daily: { days: Object.entries(byDay).map(([day, total]) => ({ day, total })), equipment: eqRows.filter(r => r.day >= pfrom) }, eqAll: eqRows, registers: regs, entries, hse: P.hse };
+        daily: { days: Object.entries(byDay).map(([day, total]) => ({ day, total })), equipment: eqRows.filter(r => r.day >= pfrom) }, eqAll: eqRows, registers: regs, entries, pours, hse: P.hse };
       return P.inp;
     }
     // the two histograms (dashboard style) as PNG pictures
@@ -1233,12 +1244,15 @@
       const box = $('#pptbox'); if (!box) return;
       const miss = DECKS.filter(([k]) => !tplFor(k));
       let inp; try { inp = await deckInputs(); } catch (e) { box.innerHTML = `<div class="card">${esc(e.message)}</div>`; return; }
-      if (!P.nar) { P.model = window.DeckReports.model(inp); const d = window.DeckReports.draft(P.model, inp), last = await lastNarrative(), sv = issDraft.get().nar || {}; P.nar = Object.fromEntries(NK.map(k => [k, applyLines(carryLines(d[k] || [], last[k]), sv[k])])); if (!$('#pptbox')) return; }
+      if (!P.nar) { P.model = window.DeckReports.model(inp); const d = window.DeckReports.events(P.model, inp), last = await lastNarrative(), sv = issDraft.get().nar || {}, lastSec = {}, sec0 = {}; [['pay', 'pay'], ['eng', 'eng'], ['con', 'con'], ['highlights', 'gen']].forEach(([k, s]) => (last[k] || []).forEach(x => { if (!lastSec[lkKey(x)]) lastSec[lkKey(x)] = s; })); d.forEach(x => sec0[lkKey(x.text)] = x.sec); P.nar = { ev: carryLines(d, [...new Set(['con', 'eng', 'pay', 'highlights'].flatMap(k => last[k] || []))].filter(x => !weekly || !(/^(Contract Value|Certified to date)/i.test(x) || /^(Adv|IPA|IPC)[^:]*:.*AED/i.test(x)))).map(x => ({ ...x, sec: sec0[lkKey(x.text)] || lastSec[lkKey(x.text)] || 'gen' })) }; applyLines(P.nar.ev, sv.ev); P.nar.ev.forEach(x => { if (!x.sec) x.sec = 'gen'; }); if (!$('#pptbox')) return; }
       // risks: open risks of the register were in the last report and come ticked (un-tick = not in this report, stays in the register); proposals come un-ticked
       if (!P.risk) { P.reg0 = inp.registers.risks || { rows: [] }; P.reg0.rows = P.reg0.rows || []; P.dec = issDraft.get().dec || [];
         const pr = window.Registers.proposeRisks({ calc, prog: IS.prog, cutoff: dd, log: inp.log, entries: inp.entries, issues: IS.issues, finance: IS.fin, rows: P.reg0.rows, declined: [...(P.reg0.declined || []), ...P.dec] });
         P.risk = applyLines([...P.reg0.rows.map((q, i) => [q, i]).filter(([q]) => q.status !== 'Closed').map(([q, i]) => ({ o: 'r' + (q.id ?? i), row: i, text: q.description, mit: q.mitigation || '', why: `P${q.prob} × I${q.impact} = ${q.prob * q.impact}`, on: !q.off, src: 'last' })),
-          ...pr.map(q => ({ o: q.key, key: q.key, p: q, text: q.description, mit: q.mitigation || '', why: `${q.why} · P${q.prob} × I${q.impact} = ${q.prob * q.impact}`, on: false, src: 'new' }))], issDraft.get().risk); }
+          ...pr.map(q => ({ o: q.key, key: q.key, p: q, text: q.description, mit: q.mitigation || '', why: `${q.why} · P${q.prob} × I${q.impact} = ${q.prob * q.impact}`, on: false, src: 'new' }))]);
+        P.risk.forEach(x => { const k = (P.reg0.rows[x.row] || {}).key || ''; if (!k.startsWith('sub:')) return; const its = (inp.log?.items || []).filter(i => (i.ref || i.description) === k.slice(4)); if (!its.length || its.some(i => ['C', 'D'].includes(i.status))) return; const v = (its[0].revisions || []).length - 1, r = (its[0].revisions || [])[v] || {}, d = s => s ? fmt(s).replace(/[⁦⁩]/g, '').replace(/-(\d\d)$/, '-20$1') : '';
+          if (its.every(i => ['A', 'B', 'NR'].includes(i.status))) { x.on = false; x.why = t('Approved since – no longer a risk'); } else if (r.submitted && !r.returned) { x.mit = `Rev.${String(v).padStart(2, '0')} resubmitted on ${d(r.submitted)}, under review`; x.why += ' · ' + t('updated from the log'); } });
+        applyLines(P.risk, issDraft.get().risk); }
       const noc = inp.registers.authority ? window.Registers.nocRows(inp.registers.authority, pfrom, dd) : [];
       const sec = (key, title) => `<div class="card"><b>${t(title)}</b><div data-tb="${key}"></div></div>`;
       // monthly report: the 6 dashboard photos + 2 more progress photos of the period (proposed, can be changed)
@@ -1257,13 +1271,13 @@
         ${miss.length ? `<div class="card"><b>${t('Template needed once')}</b><p class="small muted" style="margin:4px 0 8px">${t('Choose the last issued deck. After this, each issued deck becomes the template for the next one.')}</p>
           ${miss.map(([k, l]) => `<label class="drop" style="margin-top:6px"><div><b>${t(l)}</b> (.pptx)</div><input type="file" accept=".pptx" data-tpl="${k}" style="display:none"></label>`).join('')}</div>` :
           `<div class="card flat small">${DECKS.map(([k, l]) => `${t(l)}: ${t('template')} = ${t('report of')} ${fmt(tplFor(k).data_date)}`).join('<br>')}</div>`}
-        ${P.nolast ? `<div class="warnline">${t('The wording of the last report could not be read, so every line comes un-ticked.')}</div>` : ''}${sec('highlights', 'Reporting period highlights')}${sec('eng', 'Key activities – Engineering')}${sec('con', 'Key activities – Construction')}${sec('pay', 'Payment status – note')}
+        ${P.nolast ? `<div class="warnline">${t('The wording of the last report could not be read, so every line comes un-ticked.')}</div>` : ''}<div class="card"><b>${t('What happened this period')}</b><p class="small muted" style="margin:4px 0 0">${t('Tick each line once. The app puts it in the highlights and on its own slide.')}</p><div data-tb="ev"></div></div>
         <p class="small muted" style="margin:0 2px 10px">${t('Material and shop drawing counts are filled from the log (rejected not counted).')}</p><div class="card"><b>${t('Risks on the report')}</b><div data-tb="risk"></div></div>
         ${xph}<div class="card"><b>${t('HSE this period')}</b><p class="small muted" style="margin:4px 0 8px">${t('Manhours = man-days × 8 from Daily: {h}. Enter incidents if any.', { h: Math.round(P.model.manpower.hours).toLocaleString('en-US') })}</p>
           <div class="two">${H.map(([k, l]) => `<div class="field" style="margin:0 0 6px"><label class="small">${t(l)}</label><input class="input num" inputmode="numeric" data-hse="${k}" value="${P.hse[k] || 0}"></div>`).join('')}</div></div>
         <div class="card flat small">${t('NOC / permits on the report')}: ${noc.length} (${noc.filter(r => r.overdue).length} ${t('overdue')}) · <a href="#/authorities">${t('Authority Matrix')}</a></div>
         <button class="btn ghost block" id="pptdry" ${miss.length ? 'disabled' : ''}>${t('Download PowerPoint only (not issued)')}</button>`;
-      NK.forEach(k => tickBox($(`[data-tb="${k}"]`, box), P.nar[k], { change: () => issDraft.set({ nar: Object.fromEntries(NK.map(q => [q, packLines(P.nar[q])])) }) }));
+      tickBox($('[data-tb="ev"]', box), P.nar.ev, { secs: true, change: () => issDraft.set({ nar: { ev: packLines(P.nar.ev) } }) });
       tickBox($('[data-tb="risk"]', box), P.risk, { mit: true, change: () => issDraft.set({ risk: packLines(P.risk) }), decline: x => { P.dec.push(x.key); issDraft.set({ dec: P.dec }); } });
       $$('[data-xc]', box).forEach(c => c.oninput = () => { IS.extra[+c.dataset.xc].cap = c.value; });
       $$('[data-xp]', box).forEach(b => b.onclick = () => { const i = +b.dataset.xp, pool = (week.length ? week : IS.photos.slice(0, 60)).filter(p => !IS.pick.includes(p.id));
@@ -1305,8 +1319,9 @@
     $('#dry').onclick = async () => { const st = $('#isst'); $('#dry').disabled = true; st.textContent = t('Making the PDF…'); try { save(await makePdf(await build()), fileName('pdf')); st.textContent = ''; } catch (e) { toast(e.message, true); st.textContent = e.message; } $('#dry').disabled = false; };
     $('#iss').onclick = async () => {
       $('#iss').disabled = true; await pptReady; $('#iss').disabled = false;
+      if (P.nar) { const own = new Set(P.nar.ev.filter(x => x.on && (x.src === 'me' || x.text !== x.o || x.src === 'old')).map(x => x.text.trim())), two2 = window.DeckReports.overlaps(narOut().highlights).filter(([a, b]) => own.has(a) || own.has(b)), W = two2.map(([a, b]) => `${t('Two lines about the same thing:')}<br>1. ${esc(a)}<br>2. ${esc(b)}`); if (W.length && !await askCheck(W, ['Go back and correct', 'Keep both and continue'])) return; }
       if (!confirm(exists ? t('Issue again and replace {r}?', { r: fmt(dd).replace(/[⁦⁩]/g, '') }) : t('Issue the report now? It becomes the latest report for everyone.'))) return;
-      const none = P.nar ? [['highlights', 'Reporting period highlights'], ['eng', 'Key activities – Engineering'], ['con', 'Key activities – Construction']].filter(([k]) => !narOut()[k].length).map(x => t(x[1])) : [], noL = !IS.lk.some(x => x.on && x.text.trim());
+      const none = P.nar ? [['highlights', 'What happened this period'], ['con', 'Construction']].filter(([k]) => !narOut()[k].length).map(x => t(x[1])) : [], noL = !IS.lk.some(x => x.on && x.text.trim());
       if ((none.length || noL) && !confirm(t('Nothing is ticked in: {s}. Issue anyway?', { s: [...none, ...(noL ? [t('Look-ahead')] : [])].join(', ') }))) return;
       const st = $('#isst'), btn = $('#iss'); btn.disabled = true;
       try {

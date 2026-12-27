@@ -67,7 +67,7 @@
     // submittals (as at the cut-off): one per reference, latest revision
     const log = inp.log;
     const cnt = (name, kind) => {
-      const it = (log?.items || []).filter(i => i.log_name === name && i.status && i.status !== 'NS');
+      const it = (log?.items || []).filter(i => i.log_name === name && i.status && !['NS', 'NR'].includes(i.status));      // "Not required" is not a submittal
       const by = {}; it.forEach(i => { by[i.ref || i.description] = i; });
       const u = Object.values(by), c = k => u.filter(i => i.status === k).length;
       return { total: u.length, A: c('A'), B: c('B'), C: c('C'), D: c('D'), UR: c('UR') };
@@ -80,7 +80,7 @@
     // critical path (P6 longest path), next four not complete
     let cp = [];
     if (inp.T?.TASK) {
-      cp = inp.T.TASK.rows.filter(t => t.driving_path_flag === 'Y' && t.status_code !== 'TK_Complete' && !/LOE|WBS/.test(t.task_type) && !/^PRO-/.test(t.task_code))
+      cp = inp.T.TASK.rows.filter(t => t.driving_path_flag === 'Y' && t.status_code !== 'TK_Complete' && !/LOE|WBS/.test(t.task_type) && /^CON-/.test(t.task_code))      // construction only (Amer 27-Dec-2026)
         .map(t => ({ id: t.task_code, name: t.task_name, wbs: (prog.acts[t.task_code] || {}).wbs || '', es: (t.act_start_date || t.early_start_date || '').slice(0, 10), ef: (t.early_end_date || '').slice(0, 10), as: (t.act_start_date || '').slice(0, 10) }))
         .sort((x, y) => x.es.localeCompare(y.es) || x.ef.localeCompare(y.ef)).slice(0, 4)
         .map(r => { const b = B[r.id] || {}; const ar = areaOf(r.wbs); const late = b.blf && r.ef > b.blf ? Math.round(dn(r.ef) - dn(b.blf)) : 0;
@@ -136,6 +136,38 @@
     if (F) pay.push({ text: `Certified to date AED ${money(fs0.certified || 0)}; paid AED ${money(fs0.paid || 0)} (finance update ${d4(F.as_of)}).`, why: 'Finance update' });
     return { highlights: hl, eng, con: conL, pay };
   }
+
+  // one list of what happened in the period: each fact once, with its place in the report (con, eng, pay, gen). A ticked line goes to the highlights and to its own slide
+  function events(M, inp) {
+    const from = M.from, to = M.cutoff, inP = d => d && d >= from && d <= to, out = [], add = (sec, text, why) => out.push({ sec, text, why }), A = inp.prog.acts, acts = Object.values(A), area = a => areaOf(a.wbs) || '';
+    const by = {}; const put = (k, t, a, d) => { const g = by[k + t] = by[k + t] || { k, t, s: new Set(), d }; if (area(a)) g.s.add(area(a)); if (d && d > (g.d || '')) g.d = d; };
+    const base = a => a.name.replace(/ - (Mosque|Imam.*|Residence.*)$/i, '').replace(/ - /g, ' – ');
+    acts.filter(a => /^CON-/.test(a.id)).forEach(a => { if (inP(a.act_finish)) {
+        // curing takes 7 days: an activity closed earlier (so the next one can start) is not reported as cured
+        const cast = /curing/i.test(a.name) && acts.filter(b => b.wbs === a.wbs && /concrete casting|casting/i.test(b.name) && b.act_finish && b.act_finish <= a.act_finish).map(b => b.act_finish).sort().pop();
+        if (cast && (Date.parse(a.act_finish) - Date.parse(cast)) / 864e5 < 7) put('cure', base(a).replace(/ – [^–]*curing.*$/i, ''), a, cast); else put('done', base(a), a, a.act_finish); }
+      else if (a.act_start && a.status === 'TK_Active') put(inP(a.act_start) ? 'start' : 'go', base(a), a, a.act_start); });
+    const L = Object.values(by), where = g => g.s.size ? ', ' + [...g.s].join(' and ') : '';
+    const pours = (inp.pours || []).filter(p => inP(p.cast_date)), m3 = Math.round(pours.reduce((s, p) => s + (+p.qty || 0), 0) * 10) / 10, cast1 = L.filter(g => g.k === 'done' && /casting/i.test(g.t)).length === 1;
+    L.filter(g => g.k === 'done').forEach(g => { const cu = /casting/i.test(g.t) && L.find(x => x.k === 'cure' && g.t.startsWith(x.t)); if (cu) cu.used = true; add('con', `${g.t}${where(g)}: completed on ${d4(g.d)}${/casting/i.test(g.t) && cast1 && m3 ? ` (${m3} m³)` : ''}${cu ? '; deshuttering done, curing in progress' : ''}.`, 'P6' + (cu ? ' and casting register' : '')); });
+    L.filter(g => g.k === 'cure' && !g.used).forEach(g => add('con', `${g.t}${where(g)}: deshuttering done, curing in progress (cast ${d4(g.d)}).`, 'P6'));
+    L.filter(g => g.k === 'start').forEach(g => add('con', `${g.t}${where(g)}: started on ${d4(g.d)}.`, 'P6')); L.filter(g => g.k === 'go').forEach(g => add('con', `${g.t}${where(g)}: in progress.`, 'P6'));
+    // submittals: only the latest result of each reference, and one line for what went to the consultant and is still there
+    const kind = { 'Shop Drawing Log': 'shop drawings', 'Material Submittal Log': 'materials', 'Method Statement Log': 'method statement', 'PQ Log': 'pre-qualification', 'Document Submittal Log': 'documents', 'Samples & Mock-ups Log': 'samples' }, R = {};
+    (inp.log?.items || []).filter(i => kind[i.log_name]).forEach(i => { const v = (i.revisions || []).map((r, k) => ({ ...r, k })).filter(r => r.submitted).pop(); if (!v) return; const st = inP(v.returned) && v.code ? (v.code < 'C' ? 'ok' : 'back') : !v.returned && inP(v.submitted) ? 'sub' : null; if (!st) return; const n = String(i.description).replace(/\s+/g, ' ').trim() + (v.k && st !== 'ok' ? ` Rev.${two(v.k)}` : ''); const key = st + (st === 'back' ? v.code : '') + i.log_name; const g = R[key] = R[key] || { st, code: v.code, log: i.log_name, n: [] }; if (!g.n.includes(n)) g.n.push(n); });
+    const T = { ok: 'Approved', back: 'Returned', sub: 'Submitted, under review' }; ['ok', 'back', 'sub'].forEach(s => Object.values(R).filter(g => g.st === s).forEach(g => add('eng', `${T[s]}${s === 'back' ? (g.code === 'C' ? ', revise & resubmit (C)' : ', not approved (D)') : ''} – ${kind[g.log]}: ${g.n.join(', ')}.`, g.log)));
+    // authorities, bonds and payments
+    const AU = {}; (inp.registers?.authority?.items || []).forEach(i => [['drawings', 'drawings'], ['stage', 'inspection'], ['final', 'final inspection']].forEach(([k, n]) => { const s = i[k]; if (!s) return; const st = inP(s.app_act) ? 'approved' : !s.app_act && inP(s.sub_act) ? 'submitted' : null; if (st) { const d = st === 'approved' ? s.app_act : s.sub_act, h = `${i.authority.replace(/\s*-\s*.*$/, '').replace(/^Municipality$/, 'ADM')} ${n} ${st} on ${d4(d)}`; (AU[h] = AU[h] || []).push(i.item); } })); Object.entries(AU).forEach(([h, n]) => { const p = n[0].split(' - ')[0], same = n.length > 1 && n.every(x => x.startsWith(p + ' - ')); add('gen', `${h}: ${same ? p + ' (' + n.map(x => x.slice(p.length + 3)).join('; ') + ')' : n.join('; ')}.`, 'Authority Matrix'); });
+    const G = acts.filter(a => /^PRE-MPL-APP/.test(a.id) && inP(a.act_finish)), gd = {}; G.forEach(a => (gd[a.act_finish] = gd[a.act_finish] || []).push(a.name.replace(/ - Approval$/i, ''))); Object.entries(gd).forEach(([d, n]) => add('pay', `${n.join(' and ')} approved on ${d4(d)}.`, 'P6'));
+    (inp.finance?.register || []).forEach(r => { const n = r['Payment Type'] === 'Adv. Payment' ? 'Advance payment' : r['Payment Type']; if (inP(r['Paid On'])) add('pay', `${n} received on ${d4(r['Paid On'])}.`, 'Finance update'); else if (inP(r['Certified On'])) add('pay', `${n} certified on ${d4(r['Certified On'])}.`, 'Finance update'); else if (inP(r['Submitted On'])) add('pay', `${n} submitted on ${d4(r['Submitted On'])}.`, 'Finance update'); });
+    add('gen', `Overall progress: planned ${pc(M.planned)}, actual ${pc(M.actual)} (SPI ${M.spi.toFixed(2)}); forecast completion ${d4(M.forecast)}.`, 'Calculated');
+    if (!M.weekly) draft(M, inp).pay.forEach(x => add('pay', x.text, x.why));
+    return out;
+  }
+  // two lines about the same thing: [text, text]
+  const STOPW = new Set(['the', 'and', 'for', 'on', 'of', 'in', 'to', 'a', 'log', 'dec', 'jan', 'mosque', 'residence', 'completed', 'approved', 'progress', 'noted', 'as', 'returned', 'submitted', 'under', 'review', 'rev']);
+  const wset = s => new Set(String(s).toLowerCase().replace(/&/g, ' ').split(/[^a-z\u0600-\u06ff]+/).filter(w => w.length > 2 && !STOPW.has(w)));
+  function overlaps(lines) { const out = []; for (let i = 0; i < lines.length; i++) for (let j = i + 1; j < lines.length; j++) { const a = wset(lines[i]), b = wset(lines[j]); if (a.size < 2 || b.size < 2) continue; const n = [...a].filter(x => b.has(x)).length; if (n >= 2 && n / Math.min(a.size, b.size) >= 0.6) out.push([lines[i], lines[j]]); } return out; }
 
   // the narrative lines of an issued deck (Detailed weekly or Monthly): what was in the last report
   async function readNarrative(deck) {
@@ -248,7 +280,7 @@
     await deck.shape(1, s => /Report No/.test(D.textOf(s.xml)), sx => {
       const t = D.textOf(sx);
       const no = (/Report No :\s*([^\n]*)/.exec(t) || [])[1], co = (/Cut-off Date :\s*([^\n]*)/.exec(t) || [])[1], rp = (/Reporting Period :\s*([^\n]*)/.exec(t) || [])[1];
-      let o = sx; if (no) o = D.replaceInRuns(o, no.trim(), two(M.no)); if (co) o = D.replaceInRuns(o, co.trim(), d2(M.cutoff)); if (rp) o = D.replaceInRuns(o, rp.trim(), period); return o;
+      let o = sx; if (no) D.paras(o).filter(p => /Report No/.test(D.textOf(p))).forEach(p => { o = o.replace(p, () => D.replaceInRuns(p, no.trim(), two(M.no))); }); if (co) o = D.replaceInRuns(o, co.trim(), d2(M.cutoff)); if (rp) o = D.replaceInRuns(o, rp.trim(), period); return o;
     });
     // 2 overview – highlights
     const s2 = await slideOf(deck, /Project Overview/);
@@ -283,7 +315,7 @@
     }
     if (s4) {
       await deck.shape(s4, s => s.kind === 'graphicFrame', gx => gx.replace(/Date: \d{2}-[A-Za-z]{3}-\d{4}/, `Date: ${d4(M.cutoff)}`));
-      if (nar.pay && nar.pay.length) await deck.shape(s4, s => s.kind === 'sp' && /^Contract Value/.test(D.textOf(s.xml)), sx => { const ps = D.paras(sx); return D.setParas(sx, nar.pay.map((t, i) => ({ tpl: ps[Math.min(i, ps.length - 1)], text: t }))); }).catch(() => {});
+      if (nar.pay && nar.pay.length) await deck.shape(s4, s => s.kind === 'sp' && /^Contract Value|^Certified to date|^Performance bond|bond in process/i.test(D.textOf(s.xml)), sx => { const ps = D.paras(sx); return D.setParas(sx, nar.pay.map((t, i) => ({ tpl: ps[Math.min(i, ps.length - 1)], text: t }))); }).catch(() => {});
     }
     // 5 submittals
     const s5 = await slideOf(deck, /Status of Submittals/);
@@ -324,7 +356,7 @@
       const RG = root.Registers || (typeof Registers !== 'undefined' ? Registers : null);
       const rows = RG.nocRows(M.registers.authority, M.from, M.cutoff).slice(0, 10);
       await deck.shape(s7, s => s.kind === 'graphicFrame', gx => rows.length
-        ? D.setTable(gx, rows.map((r, i) => [String(i + 1), r.item, r.authority.replace(/\s*-\s*.*$/, '').replace(/^Municipality$/, 'ADM'), r.required.split(/[.;]/)[0].replace(/^(Drawings|Final)\s*→\s*/, '').replace(/^./, c => c.toUpperCase()), r.status, r.approved ? '' : r.overdue ? `Overdue – planned ${d4(r.plan)}` : `Planned ${d4(r.plan)}`]), { from: 1, sz: 1000 })
+        ? D.setTable(gx, rows.map((r, i) => [String(i + 1), r.item, r.authority.replace(/\s*-\s*.*$/, '').replace(/^Municipality$/, 'ADM'), r.required.split(/[.;]/)[0].replace(/^(Drawings|Final)\s*→\s*/, '').replace(/^./, c => c.toUpperCase()), r.status, r.approved ? '' : r.overdue ? `Overdue – planned ${d4(r.plan)}` : `Planned ${d4(r.plan)}`].map((x, k) => k === 4 ? x.replace(/\d{4}-\d{2}-\d{2}/g, d => d4(d)) : x)), { from: 1, sz: 1000 })
         : D.setTable(gx, [['–', 'No NOC / permit applications during the reporting period', '', '', '', '']], { from: 1 }));
     }
     // risks (register kept in the app; proposals approved by the planner)
@@ -403,7 +435,7 @@
     const D = DF();
     await deck.shape(1, s => /Report No/.test(D.textOf(s.xml)), sx => {
       const t = D.textOf(sx); const no = (/Report No :\s*([^\n]*)/.exec(t) || [])[1], co = (/Cut-off Date :\s*([^\n]*)/.exec(t) || [])[1];
-      let o = sx; if (no) o = D.replaceInRuns(o, no.trim(), two(M.no)); if (co) o = D.replaceInRuns(o, co.trim(), d2(M.cutoff)); return o;
+      let o = sx; if (no) D.paras(o).filter(p => /Report No/.test(D.textOf(p))).forEach(p => { o = o.replace(p, () => D.replaceInRuns(p, no.trim(), two(M.no))); }); if (co) o = D.replaceInRuns(o, co.trim(), d2(M.cutoff)); return o;
     });
     const s3 = await slideOf(deck, /Project Summary Status/);
     await deck.shape(s3, s => s.kind === 'graphicFrame', gx => setSummary(gx, M));
@@ -413,6 +445,6 @@
     await photos(deck, ps, ph);
   }
 
-  const api = { readNarrative, model, draft, fillDetailed, fillHM, readChart, histSvg, d4, d2 };
+  const api = { readNarrative, model, draft, events, overlaps, fillDetailed, fillHM, readChart, histSvg, d4, d2 };
   if (typeof module !== 'undefined') module.exports = api; else root.DeckReports = api;
 })(this);
