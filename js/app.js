@@ -244,8 +244,11 @@
     report: [I.donut, '{by} published the {no} report', '{by} published {n} reports'],
     issue: [I.info, '{by} raised {n} key issues', '{by} raised a key issue'],
     register: [I.doc, '{by} updated a project register'],
+    card: [I.users, ''], item: [I.cart, ''], authority: [I.doc, ''], risk: [I.info, ''],
   };
   function feedText(x) {
+    if (x.items?.length && window.FeedText) { const l = window.FeedText.lines(x, isAr()).map(esc), by = `<b>${esc(x.info?.by || t('System'))}</b>`;      // 2.50.3: the real events of the line
+      return l.length === 1 ? `${by}<div class="fev">${l[0]}</div>` : `${by}<ul class="fev">${l.slice(0, 6).map(s => `<li>${s}</li>`).join('')}</ul>${l.length > 6 ? `<details class="fev"><summary>${t('{n} more', { n: l.length - 6 })}</summary><ul>${l.slice(6).map(s => `<li>${s}</li>`).join('')}</ul></details>` : ''}`; }
     const f = FEED[x.kind] || [I.info, x.kind];
     const i = x.info || {}, n = x.n || 1;
     let tpl = f[1];

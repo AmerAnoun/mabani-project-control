@@ -372,7 +372,7 @@
       async savePushSub(sub) { const j = sub.toJSON(); chk(await sb.from('push_subscriptions').upsert({ endpoint: j.endpoint, keys: j.keys }, { onConflict: 'endpoint' })); },
       async deletePushSub(endpoint) { chk(await sb.from('push_subscriptions').delete().eq('endpoint', endpoint)); },
       async feedUnread(pid, since, me) {
-        const r = await sb.from('activity_feed').select('id', { count: 'exact', head: true }).eq('project_id', pid).gt('updated_at', since).or(`actor.is.null,actor.neq.${me}`);
+        const r = await sb.from('activity_feed').select('id', { count: 'exact', head: true }).eq('project_id', pid).gt('updated_at', since).eq('quiet', false).or(`actor.is.null,actor.neq.${me}`);
         if (r.error) throw r.error; return r.count || 0;
       },
       async hseReports(pid) { return chk(await sb.from('hse_reports').select('*').eq('project_id', pid).order('cutoff', { ascending: false })); },
