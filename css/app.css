@@ -736,3 +736,5 @@ details.m3-more > summary { justify-content: space-between; list-style: none; } 
 @media (max-width: 560px) { .seg4 button:nth-child(5):last-child { grid-column: 1 / -1; } }
 
 /* 2.50.1 */ .tks { display: flex; gap: 8px; align-items: center; margin: 2px 0 8px 34px; } .tks select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+
+/* 2.50.2 */ .isort { align-items: center; margin: 0 0 6px; }
