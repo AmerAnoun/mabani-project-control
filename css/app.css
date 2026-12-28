@@ -738,3 +738,4 @@ details.m3-more > summary { justify-content: space-between; list-style: none; } 
 /* 2.50.1 */ .tks { display: flex; gap: 8px; align-items: center; margin: 2px 0 8px 34px; } .tks select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
 
 /* 2.50.2 */ .isort { align-items: center; margin: 0 0 6px; }
+/* 2.50.3 */ .fev { font-weight: 400; margin: 2px 0 0; line-height: 1.4; } ul.fev, .fev ul { padding-inline-start: 18px; } .fev li { margin: 2px 0; } details.fev summary { cursor: pointer; color: var(--teal-d, #4b7f88); padding: 6px 0; }
