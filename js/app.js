@@ -299,7 +299,7 @@
   // which "new" kinds each Home tile and page stands for; pages in AUTO count as seen once opened
   const NEWK = { '#/procurement': ['lpo', 'dn', 'item', 'sup'], '#/engineering': ['sub', 'log'], '#/photos': ['photo'], '#/gallery': ['photo'], '#/daily': ['daily'], '#/issues': ['issue'], '#/makereports': ['hse'], '#/dsr': ['dsr'],
     '#/payments': ['fin'], '#/reports': ['report'], '#/authorities': ['reg'], '#/review': ['prog'] };
-  const AUTO = ['#/photos', '#/gallery', '#/daily', '#/makereports', '#/payments', '#/reports', '#/authorities', '#/review'];
+  const AUTO = ['#/photos', '#/gallery', '#/daily', '#/dsr', '#/makereports', '#/payments', '#/reports', '#/authorities', '#/review'];
   // opened from a notification or the Activity list: bring the first new thing into view
   function goToNew() { const x = $('main .ndot'); if (!x) return; const row = x.closest('.item, .pib, details, .tile') || x; row.scrollIntoView({ block: 'center', behavior: 'smooth' }); row.classList.add('flash'); setTimeout(() => row.classList.remove('flash'), 2600); }
   const newBar = (kinds, onlyKey) => { const n = newCount(kinds); return n ? `<div class="newbar"><span>${ndot(true)} ${t('{n} new since you last looked', { n })}</span>${onlyKey ? `<button class="chip ${S[onlyKey] ? 'on' : ''}" id="nonly">${t('Show only new')}</button>` : ''}<button class="chip" id="nall">${t('Mark all as seen')}</button></div>` : ''; };
@@ -1987,6 +1987,8 @@
     shell('Daily site report', `<div class="empty">${t('Loading…')}</div>`, { back: true });
     const [list, M, acts] = await Promise.all([api.dailyReports(S.project.id), dsrModel(DSR.day), ed && (can('site_progress') || can('view_progress')) ? loadActs().catch(() => []) : []]);
     const C = await siteCal(), off = !calWd(C, DSR.day); M.reportDate = DSR.day === today() ? today() : nextWd(C, DSR.day);   // same-day report after work: dated today
+    // 2.52.1: the new reports are named at the top and marked in the list while the page is open; the count on Home clears once the page has been opened
+    DSR.fresh = DSR.fresh || new Set(); list.forEach(r => { if (isNew('dsr', r.id)) DSR.fresh.add(r.id); }); const fresh = list.filter(r => DSR.fresh.has(r.id));
     const issued = list.find(r => r.day === DSR.day), no = off ? '' : dsrNo(list, DSR.day, C);
     DSR.pick = DSR.pickDay === DSR.day ? DSR.pick : M.photos.filter(p => purposeOf(p) === 'progress').slice(0, 6).map(p => p.id).concat(M.photos.filter(p => purposeOf(p) !== 'progress').slice(0, 2).map(p => p.id)).slice(0, 6);
     DSR.pickDay = DSR.day; DSR.rem = DSR.remDay === DSR.day ? DSR.rem : (issued?.content?.remarks || ''); DSR.plan = DSR.remDay === DSR.day ? DSR.plan : (issued?.content?.plan || ''); DSR.wi = DSR.remDay === DSR.day && DSR.wi ? DSR.wi : { impact: '', hours: '', acts: '', ...(issued?.content?.weather_impact || {}) }; DSR.remDay = DSR.day;
@@ -1994,6 +1996,7 @@
     const wx = M.weather, wfl = wxFlags(wx);
     const statusBadge = r => r.status === 'signed' ? `<span class="badge ok">${t('Signed by both')}</span>` : `<span class="badge warn">${t('Awaiting consultant')}</span>`;
     shell('Daily site report', `
+      ${fresh.length ? `<div class="newbar" style="display:block"><div>${ndot(true)} ${t('{n} new since you last looked', { n: fresh.length })}</div><div style="display:flex;gap:6px;overflow-x:auto;margin-top:6px;padding-bottom:2px">${fresh.map(r => `<button class="chip" style="flex:none" data-ds="${r.day}" title="${esc(r.report_no)}">${fmt(r.day)}</button>`).join('')}</div></div>` : ''}
       <div class="two" style="margin-bottom:10px"><div class="field" style="margin:0"><label>${t('Data date (cut-off)')}</label><input class="input" type="date" id="dsd" value="${DSR.day}" min="${dsrStart()}" max="${dsrMax()}">${ed && !dayOver() ? `<div class="small muted" style="margin-top:4px">${overnight() ? t('The report of {d} can be issued from {t} the next morning, when the shift is over.', { d: fmt(workDay()), t: dsrDayEnd() }) : t('Today’s report can be issued from {t}, when the working day is over.', { t: dsrDayEnd() })}</div>` : ''}</div><div class="small muted" style="align-self:end;padding-bottom:8px"><b dir="ltr">${esc(no)}</b>${off ? '' : ' · ' + t('Report date {d}', { d: fmt(issued ? repDate(C, issued) : M.reportDate) })}${issued ? ' · ' + statusBadge(issued) : ''}</div></div>
       ${issued ? `<div class="card flat"><div class="kvrow"><span>${t('Issued')}</span><b>${fmt(issued.day)} · ${esc(issued.contractor?.name || '')}</b></div>
         <div class="kvrow"><span>${t('Consultant')}</span><b>${issued.consultant?.name ? esc(issued.consultant.name) + ' · ' + fmt(String(issued.consultant.at).slice(0, 10)) : t('Not signed yet')}</b></div>
@@ -2029,11 +2032,12 @@
         <p class="small muted" id="dsst">${t('One tap: the app makes the PDF with your signature. Print it for the consultant to sign, then upload the signed copy here.')}</p>` : ''}
       <div class="section-h"><h2>${t('Issued daily reports')}</h2><span class="muted small">${list.length}</span></div>
       ${list.some(r => r.status !== 'signed' && r.file_path) ? `<button class="btn ghost block" id="dsall" style="margin-bottom:8px">${I.doc} ${t('Download all awaiting the consultant ({n}) – to print', { n: list.filter(r => r.status !== 'signed' && r.file_path).length })}</button><button class="btn block" id="dsmail" style="margin-bottom:8px">${I.mail || ''} ${t('Email them to the consultant for signature')}</button>` : ''}
-      <div class="list">${list.length ? (DSR.all ? list : list.slice(0, 30)).map(r => `<div class="item" data-ds="${r.day}" style="cursor:pointer"><div class="main"><div class="nm"><span dir="ltr">${esc(r.report_no)}</span> · ${t('Data {d}', { d: fmt(r.day) })}</div><div class="meta">${t('Report date {d}', { d: fmt(repDate(C, r)) })} · ${statusBadge(r)}</div></div><span class="chev">›</span></div>`).join('') : `<div class="empty">${t('No daily report issued yet.')}</div>`}</div>
+      <div class="list">${list.length ? (DSR.all ? list : list.slice(0, 30)).map(r => `<div class="item" data-ds="${r.day}" style="cursor:pointer"><div class="main"><div class="nm">${nbadge(DSR.fresh.has(r.id))}<span dir="ltr">${esc(r.report_no)}</span> · ${t('Data {d}', { d: fmt(r.day) })}</div><div class="meta">${t('Report date {d}', { d: fmt(repDate(C, r)) })} · ${statusBadge(r)}</div></div><span class="chev">›</span></div>`).join('') : `<div class="empty">${t('No daily report issued yet.')}</div>`}</div>
       ${list.length > 30 && !DSR.all ? `<button class="btn ghost block" id="dsmore" style="margin-top:10px">${t('Show all {n} reports', { n: list.length })}</button>` : ''}`, { back: true });
+    if (!S.quiet) scrollTo(0, 0);
     $('#dsd').onchange = e => { DSR.day = e.target.value; try { sessionStorage.setItem('pc-dsr-day', DSR.day); } catch (e) {} quiet(renderDsr); };
     // 2.16.9: open the chosen report at the top of the page (quiet() used to restore the old list position)
-    $$('[data-ds]').forEach(x => x.onclick = async () => { DSR.day = x.dataset.ds; try { sessionStorage.setItem('pc-dsr-day', DSR.day); } catch (e) {} await quiet(renderDsr); scrollTo(0, 0); });
+    $$('[data-ds]').forEach(x => x.onclick = async () => { DSR.day = x.dataset.ds; { const f = list.find(r => r.day === DSR.day); if (f) { markSeen([['dsr', f.id]]); DSR.fresh.delete(f.id); } } try { sessionStorage.setItem('pc-dsr-day', DSR.day); } catch (e) {} await quiet(renderDsr); scrollTo(0, 0); });
     if ($('#dsmore')) $('#dsmore').onclick = () => { DSR.all = true; quiet(renderDsr); };
     // 2.16.5: every report still awaiting the consultant, oldest first, in one PDF for printing and signing
     // pending reports joined into PDFs of up to `lim` bytes each (2.16.7 / 2.16.11)
@@ -6000,6 +6004,7 @@ dayAcc(byD, dd => `${PURPOSES.filter(([k]) => byD[dd].some(p => purposeOf(p) ===
     const h = location.hash.split('?')[0] || '#/overview';
     if (h !== '#/model' && S.m3v) { try { S.m3v.dispose(); } catch (e) {} S.m3v = null; if (S.m3play) { clearInterval(S.m3play); S.m3play = null; } }
     if (/[?&]n=1/.test(location.search)) { S.goNew = true; history.replaceState(null, '', location.pathname + location.hash); }   // opened from a phone notification
+    if (h !== '#/dsr') DSR.fresh = null;
     const lp = loadNew().catch(() => {}); if (S.project && S.hasProg == null) S.hasProg = await api.programmeStatus(S.project.id).then(x => x.activities > 0).catch(() => true); await lp;
     try { if (!SNAP.includes(h)) await heavy(); await (NEEDS_BASE[h] && S.hasProg === false ? () => renderNoBase(h) : routes[h] || renderHome)();
       if (S.goNew && (location.hash.split('?')[0] || '#/overview') === h) { S.goNew = false; setTimeout(goToNew, 300); }
