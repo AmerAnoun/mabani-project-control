@@ -54,6 +54,16 @@
         if (!id && copyFrom) { const r = chk(await sb.from('resources').select('code,name,kind,sort_order').eq('project_id', copyFrom)); if (r.length) chk(await sb.from('resources').upsert(r.map(x => ({ ...x, project_id: p.id })), { onConflict: 'project_id,code' })); }
         return p;
       },
+      // 2.51.0: correspondence register, entries accepted as correct
+      async letters(pid) { return chk(await sb.from('letters').select('*').eq('project_id', pid).order('letter_date', { ascending: false }).order('id', { ascending: false })); },
+      async saveLetter(pid, id, f, blob, old) {
+        let path = null; if (blob) { path = `${pid}/letters/${f.letter_date}-${Date.now()}.pdf`; chk(await sb.storage.from('reports').upload(path, blob, { contentType: 'application/pdf' })); f = { ...f, file_path: path }; }
+        const r = id ? await sb.from('letters').update(f).eq('id', id).select().single() : await sb.from('letters').insert({ project_id: pid, ...f }).select().single();
+        if (r.error && path) await this.rmFiles('reports', [path]); const row = chk(r); if (path && old?.file_path) await this.rmFiles('reports', [old.file_path]); return row; },
+      async delLetter(x) { await this.delRow('letters', x.id); await this.rmFiles('reports', [x.file_path]); },
+      async accepted(pid) { return chk(await sb.from('checks_accepted').select('*').eq('project_id', pid).order('at', { ascending: false })); },
+      async acceptCheck(pid, key, msg, note) { return chk(await sb.from('checks_accepted').insert({ project_id: pid, key, msg, note }).select().single()); },
+      async names() { return Object.fromEntries(chk(await sb.from('profiles').select('id, full_name')).map(x => [x.id, x.full_name])); },
       async pours(pid) { return chk(await sb.from('concrete_pours').select('*').eq('project_id', pid).order('cast_date', { ascending: false }).order('id', { ascending: false })); },
       async savePour(pid, id, f) { return chk(id ? await sb.from('concrete_pours').update(f).eq('id', id).select().single() : await sb.from('concrete_pours').insert({ project_id: pid, ...f }).select().single()); },
       async delPour(id) { chk(await sb.from('concrete_pours').delete().eq('id', id)); },

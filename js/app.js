@@ -189,7 +189,7 @@
     const A = [];  const a = (ok, h, ic, l, sel) => { if (ok) A.push([h, ic, l, sel]); };
     a(can('daily') || isAdmin(), '#/daily', I.crew, 'Daily manpower'); a(can('site_progress') || isAdmin(), '#/progress', I.prog, 'Progress of an activity'); a(can('photos') || isAdmin(), '#/photos', I.cam, 'Site photos');
     a(can('daily') || isAdmin(), '#/pours', I.check, 'Concrete pour', '#padd'); a(can('po_dates') || canPlan(), '#/procurement', I.truck, 'Supplier', '#addsup'); a(can('po_dates') || canPlan(), '#/procurement', I.users, 'Subcontractor', '#addsub'); a(can('po_dates') || isAdmin(), '#/procurement', I.cart, 'LPO', '#addlpo'); a(can('delivery_notes') || isAdmin(), '#/procurement', I.doc, 'Delivery note', '#adddn');
-    a(can('site_progress') || isAdmin(), '#/issues', I.info, 'Key issue', '#ni'); a(can('daily') || isAdmin(), '#/hselog', I.check, 'HSE record'); a(can('submittal_upload'), '#/engineering', I.doc, 'Submittal log'); a(can('payments') && !isAdmin(), '#/payments', I.money, 'Finance update');
+    a(can('site_progress') || isAdmin(), '#/issues', I.info, 'Key issue', '#ni'); a(can('daily') || isAdmin(), '#/hselog', I.check, 'HSE record'); a(can('submittal_upload'), '#/engineering', I.doc, 'Submittal log'); a(canLetters(), '#/letters', I.mail, 'Letter', '#ladd'); a(can('payments') && !isAdmin(), '#/payments', I.money, 'Finance update');
     sheet(`<h2 style="margin:0 0 10px">${t('What do you want to add?')}</h2><div class="addgrid">${A.map(([h, ic, l], n) => `<button data-am="${n}"><span class="ic">${ic}</span>${t(l)}</button>`).join('')}</div>`, el => $$('[data-am]', el).forEach(b => b.onclick = () => { const [h, , , sel] = A[+b.dataset.am]; $$('.sheet-bg').forEach(x => x.remove());
       location.hash = h; if (sel) { let n = 0; const iv = setInterval(() => { const x = $('main ' + sel) || $(sel); if (x || ++n > 60) { clearInterval(iv); if (x) x.tagName === 'TEXTAREA' ? x.focus() : x.click(); } }, 100); } }));
   }
@@ -244,7 +244,7 @@
     report: [I.donut, '{by} published the {no} report', '{by} published {n} reports'],
     issue: [I.info, '{by} raised {n} key issues', '{by} raised a key issue'],
     register: [I.doc, '{by} updated a project register'],
-    card: [I.users, ''], item: [I.cart, ''], authority: [I.doc, ''], risk: [I.info, ''],
+    card: [I.users, ''], item: [I.cart, ''], authority: [I.doc, ''], letter: [I.mail, ''], risk: [I.info, ''],
   };
   function feedText(x) {
     if (x.items?.length && window.FeedText) { const l = window.FeedText.lines(x, isAr()).map(esc), by = `<b>${esc(x.info?.by || t('System'))}</b>`;      // 2.50.3: the real events of the line
@@ -428,6 +428,8 @@
         live.qaOpen = ['ncr', 'sor'].reduce((n, k) => n + (u.data?.qa?.[k] || []).filter(x => x.open).length, 0); live.engOverdue = new Set(items.filter(i => (i.extra?.kind || 'submittal') !== 'inspection' && i.status === 'NS' && !d.has(i.sub_activity_id) && i.extra?.planned_submission && i.extra.planned_submission < asAt).map(i => i.log_name + '|' + (i.ref || '#' + i.sn))).size; }).catch(() => {}) : null,
       can('daily') || isAdmin() ? api.dailyReports(pid0).then(async l => { const C = await siteCal().catch(() => null), pd = C ? prevWd(C, today()) : null; live.dsrToday = l.some(r => r.content?.report_date === today() || r.day === pd || r.day === today()); }).catch(() => {}) : null,
       api.pours ? api.pours(pid0).then(l => { live.cubes = l.filter(x => cubeDue(x).some(c => c.late)).length; }).catch(() => {}) : null,
+      api.letters(pid0).then(l => { live.letters = l.filter(x => { const z = letterState(x, l); return z.s === 'wait' && (z.us || z.late); }).length; live.letOk = true; }).catch(() => {}),
+      loadChecks().then(r => { live.checks = r.open.length; }).catch(() => {}),
       api.registers(pid0).then(R => { if (R.authority && window.Registers) live.nocOverdue = window.Registers.nocRows(R.authority.data, addDays(today(), -7), today()).filter(r => r.overdue).length; }).catch(() => {}) ]);
     if (can('daily') || seeProg) [acts, days] = await Promise.all([seeProg ? loadActs() : [], (can('daily') || seeProg) ? api.dailyDays(S.project.id).catch(() => []) : []]);
     await liveP;
@@ -447,6 +449,8 @@
     if (can('daily') || isAdmin()) T('site', '#/makereports', I.rep, 'HSE reports', ns('Weekly HSE report'), mine('daily'));
     else if (can('view_reports')) T('site', '#/makereports', I.rep, 'HSE reports', ns('Issued weekly HSE reports'));
     if (can('submittal_upload') || can('view_status')) T('doc', '#/engineering', I.doc, 'Engineering', cnt(live.engOverdue, '{n} not submitted by the baseline date') || ns(mine('submittal_upload') ? 'Upload the updated log' : 'Submittals and approvals'), mine('submittal_upload'));
+    if (live.letOk) T('doc', '#/letters', I.mail, 'Correspondence', cnt(live.letters, '{n} waiting for a reply') || ns('Letters in and out, and who has not replied'), can('submittal_upload') && !isAdmin() && live.letters > 0);
+    if (live.checks) T('doc', '#/checks', I.check, 'Entries to check', cnt(live.checks, '{n} to check'), true);
     T('com', '#/boq', I.doc, 'BOQ', ns('Bills, quantities, rates – linked to procurement'));
     if (can('submittal_upload') || can('view_status')) T('doc', '#/qaqc', I.check, 'QA/QC', cnt(live.qaOpen, '{n} NCR / SOR open') || ns('WIR, MIR, NCR and SOR'));
     if (can('po_dates') || can('delivery_notes') || can('view_status')) T('com', '#/procurement', I.cart, 'Procurement', ns(mine('po_dates') || mine('delivery_notes') ? 'LPOs and delivery notes' : 'LPOs and deliveries'), mine('po_dates') || mine('delivery_notes'));
@@ -3884,7 +3888,8 @@ Document Controller – MABANI`;
         if (!item) return toast(t('Choose the item delivered – or add it with “+ Item not in the list”.'), true);
         const r = byId[item];
         if (r && !r.po && !confirm(t('No PO is recorded for {m}. Save the delivery note anyway?', { m: r.material }))) return;
-        if (!await askCheck(dnCheck($('#dno', el).value.trim(), $('#dsu', el).value.trim(), dt, D))) return;
+        { const nw = { id: Infinity, procurement_item_id: item, dn_number: $('#dno', el).value.trim() || null, supplier: $('#dsu', el).value.trim() || null, order_ref: $('#dor', el).value.trim() || null, received_date: dt, printed_date: $('#dpd', el).value || null, qty: numF($('#dqty', el).value), unit: $('#dunit', el).value.trim() };
+          const x1 = crossCheck({ dns: [...D.dns, nw], lpos: D.lpos.filter(l => !isSC(l)), items: D.rows, pours: [], work: [], wir: [] }).filter(x => x.key.startsWith('dn|Infinity|') && !x.key.includes('|dup|')).map(x => x.msg); if (!await askCheck([...dnCheck($('#dno', el).value.trim(), $('#dsu', el).value.trim(), dt, D), ...x1])) return; }
         const b = $('#dgo', el); b.disabled = true; b.textContent = t('Saving…');
         try { const doc = await docFromFiles(files);
           await api.saveDn(S.project.id, doc, { procurement_item_id: item, record_only: false, dn_number: $('#dno', el).value.trim() || null, supplier: $('#dsu', el).value.trim() || null, order_ref: $('#dor', el).value.trim() || null, received_date: dt, printed_date: $('#dpd', el).value || null, ...(numF($('#dqty', el).value) != null ? { qty: numF($('#dqty', el).value), unit: $('#dunit', el).value.trim() || null } : {}) });
@@ -4705,6 +4710,132 @@ Document Controller – MABANI`;
     });
   }
 
+  // ------------------------------------------------------------ 2.51.0 (Amer 27-Dec): correspondence register – who has not replied, and for how many days
+  const dGap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5), daysT = n => t(n === 1 ? '1 day' : '{n} days', { n: ltr(n) });
+  // state of one letter: nr (no reply needed), done (replied in n days), wait (n days without reply; late = past the reply date)
+  function letterState(x, L) {
+    if (!x.reply_needed) return { s: 'nr' };
+    const from = (x.dir === 'in' && x.received_date) || x.letter_date, r = L.filter(y => y.answers_id === x.id).sort((a, b) => a.letter_date < b.letter_date ? -1 : 1)[0], on = r ? (r.dir === 'in' && r.received_date) || r.letter_date : x.replied_on;
+    if (on) return { s: 'done', n: Math.max(0, dGap(from, on)), on, by: r || null, late: !!x.reply_due && on > x.reply_due };
+    return { s: 'wait', n: Math.max(0, dGap(from, today())), us: x.dir === 'in', late: !!x.reply_due && x.reply_due < today(), over: x.reply_due && x.reply_due < today() ? dGap(x.reply_due, today()) : 0 };
+  }
+  const nextLetterRef = L => { const o = L.filter(x => x.dir === 'out' && /\d+\D*$/.test(x.ref || '')).sort((a, b) => a.letter_date === b.letter_date ? b.id - a.id : a.letter_date < b.letter_date ? 1 : -1)[0]; return o ? o.ref.replace(/(\d+)(\D*)$/, (m, n, z) => String(+n + 1).padStart(n.length, '0') + z) : ''; };
+  const canLetters = () => can('submittal_upload') || isAdmin();
+  async function renderLetters() {
+    shell('Correspondence', `<div class="empty">${t('Loading…')}</div>`, { back: true });
+    let L; try { L = await api.letters(S.project.id); } catch (e) { if (!/letters/.test(e.message)) throw e; shell('Correspondence', `<div class="card">${t('The register is not ready yet. The administrator must run the database update.')}</div>`, { back: true }); return; }
+    const F = S.letF = S.letF && S.letF.pid === S.project.id ? S.letF : { pid: S.project.id, k: 'all', q: '', ev: '' }, X = L.map(x => ({ x, z: letterState(x, L) })), avg = d => { const a = X.filter(q => q.z.s === 'done' && q.x.dir === d).map(q => q.z.n); return a.length ? ltr((a.reduce((s, n) => s + n, 0) / a.length).toFixed(1)) : '–'; };
+    const K = { all: () => true, us: q => q.z.s === 'wait' && q.z.us, them: q => q.z.s === 'wait' && !q.z.us, late: q => q.z.s === 'wait' && q.z.late, done: q => q.z.s === 'done', nr: q => q.z.s === 'nr' }, n = k => X.filter(K[k]).length, evs = [...new Set(L.map(x => x.event).filter(Boolean))].sort();
+    const q = F.q.toLowerCase(), V = X.filter(K[F.k] || K.all).filter(({ x }) => (!F.ev || x.event === F.ev) && (!q || [x.ref, x.their_ref, x.subject, x.party, x.event, x.remarks].join(' ').toLowerCase().includes(q)))
+      .sort((a, b) => (b.z.s === 'wait') - (a.z.s === 'wait') || (a.z.s === 'wait' ? (!!b.z.late - !!a.z.late) || b.z.n - a.z.n : a.x.letter_date < b.x.letter_date ? 1 : -1));
+    const tile = (k, l, bad) => `<button class="lk ${F.k === k ? 'on' : ''} ${bad && n(k) ? 'bad' : ''}" data-lk="${k}"><b>${ltr(n(k))}</b><span>${t(l)}</span></button>`, longest = Math.max(0, ...X.filter(a => a.z.s === 'wait').map(a => a.z.n));
+    const right = z => z.s === 'wait' ? `<div class="ld ${z.late ? 'bad' : ''}"><b>${ltr(z.n)}</b><span>${t(z.n === 1 ? 'day without reply' : 'days without reply')}</span></div>` : z.s === 'done' ? `<div class="ld ok"><b>${ltr(z.n)}</b><span>${t(z.n === 1 ? 'day to reply' : 'days to reply')}</span></div>` : '';
+    shell('Correspondence', `${canLetters() ? `<button class="btn block mb" id="ladd">+ ${t('Add letter')}</button>` : ''}
+      <div class="lks">${tile('us', 'We must reply', true)}${tile('them', 'They must reply')}${tile('late', 'Reply overdue', true)}${tile('done', 'Replied')}</div>
+      ${L.length ? `<div class="card"><div class="kv"><span>${t('Letters in / out')}</span><b>${ltr(L.filter(x => x.dir === 'in').length + ' / ' + L.filter(x => x.dir === 'out').length)}</b><span>${t('Longest without reply')}</span><b>${longest ? daysT(longest) : '–'}</b><span>${t('Our average reply (days)')}</span><b>${avg('in')}</b><span>${t('Their average reply (days)')}</span><b>${avg('out')}</b></div></div>
+      <input class="input" id="lq" type="search" data-nodraft placeholder="${t('Search reference, subject, party')}" value="${esc(F.q)}" style="margin-bottom:8px">
+      ${evs.length ? `<label class="dd" style="display:block;margin-bottom:12px"><span>${t('Topic / delay event')}</span><select id="lev"><option value="">${t('All')}</option>${evs.map(e => `<option ${F.ev === e ? 'selected' : ''}>${esc(e)}</option>`).join('')}</select></label>` : ''}
+      <div class="chips" style="margin:0 0 10px"><button class="chip ${F.k === 'all' ? 'on' : ''}" data-lk="all">${t('All')} ${ltr(L.length)}</button><button class="chip ${F.k === 'nr' ? 'on' : ''}" data-lk="nr">${t('No reply needed')} ${ltr(n('nr'))}</button></div>` : ''}
+      ${V.length ? `<div class="list">${V.map(({ x, z }) => `<div class="item" data-let="${x.id}"><div class="main"><div class="nm">${esc(x.subject)}</div>
+        <div class="meta"><span class="badge">${t(x.dir === 'in' ? 'Received' : 'Sent')}</span> <span dir="ltr">${esc(x.ref || '–')}</span> · ${esc(x.party)} · ${fmt((x.dir === 'in' && x.received_date) || x.letter_date)}</div>
+        <div class="meta">${z.s === 'wait' ? `<span class="badge ${z.late ? 'late' : 'warn'}">${t(z.us ? 'We must reply' : 'Waiting for their reply')}</span> ${z.late ? `<span style="color:var(--late)">${t('{n} overdue', { n: daysT(z.over) })}</span>` : x.reply_due ? t('reply by {d}', { d: fmt(x.reply_due) }) : ''}` : z.s === 'done' ? `<span class="badge ok">${t('Replied')}</span> ${fmt(z.on)}${z.by?.ref ? ` · <span dir="ltr">${esc(z.by.ref)}</span>` : ''}${z.late ? ` · ${t('after the due date')}` : ''}` : `<span class="small muted">${t('No reply needed')}</span>`}${x.event ? ` · ${esc(x.event)}` : ''}</div></div>${right(z)}</div>`).join('')}</div>
+        <button class="btn ghost block" id="lxl" style="margin-top:12px">${t('Download Excel')}</button>` : `<div class="empty">${t(L.length ? 'Nothing in this filter' : 'No letters recorded yet.')}</div>`}`, { back: true });
+    if ($('#ladd')) $('#ladd').onclick = () => letterSheet(null, L);
+    $$('[data-lk]').forEach(b => b.onclick = () => { F.k = F.k === b.dataset.lk && b.dataset.lk !== 'all' ? 'all' : b.dataset.lk; soft(renderLetters); });
+    if ($('#lev')) $('#lev').onchange = e => { F.ev = e.target.value; soft(renderLetters); };
+    if ($('#lq')) $('#lq').onchange = e => { F.q = e.target.value.trim(); soft(renderLetters); };
+    $$('[data-let]').forEach(r => r.onclick = () => letterCard(L.find(x => String(x.id) === r.dataset.let), L));
+    if ($('#lxl')) $('#lxl').onclick = async () => { try { const X2 = await loadXLSX(), dn = d => d ? Date.parse(d + 'T00:00:00Z') / 864e5 + 25569 : null;
+      const H = ['S/N', 'In / Out', 'Our / letter ref.', 'Their ref.', 'Date', 'Received', 'Party', 'Subject', 'Topic / delay event', 'Reply needed', 'Reply by', 'Status', 'Replied on', 'Reply ref.', 'Days without reply', 'Days to reply', 'Days overdue', 'Remarks'];
+      const rows = V.map(({ x, z }, i) => [i + 1, x.dir === 'in' ? 'In' : 'Out', x.ref || '', x.their_ref || '', dn(x.letter_date), dn(x.received_date), x.party, x.subject, x.event || '', x.reply_needed ? 'Yes' : 'No', dn(x.reply_due), z.s === 'wait' ? (z.us ? 'We must reply' : 'Waiting for their reply') : z.s === 'done' ? 'Replied' : 'No reply needed', dn(z.on), z.by?.ref || '', z.s === 'wait' ? z.n : null, z.s === 'done' ? z.n : null, z.s === 'wait' && z.over ? z.over : null, x.remarks || '']);
+      const ws = X2.utils.aoa_to_sheet([[`${S.project.code} – ${S.project.name}`], [`Correspondence Register – as at ${fmt(today()).replace(/[⁦⁩]/g, '')}`], [], H, ...rows]);
+      for (let i = 0; i < rows.length; i++) for (const c of ['E', 'F', 'K', 'M']) { const y = ws[c + (5 + i)]; if (y && y.v != null) y.z = 'dd-mmm-yy'; }
+      ws['!cols'] = [5, 8, 24, 20, 11, 11, 26, 46, 28, 9, 11, 22, 11, 22, 11, 10, 10, 36].map(w => ({ wch: w })); ws['!autofilter'] = { ref: `A4:R${4 + rows.length}` };
+      const wb = X2.utils.book_new(); X2.utils.book_append_sheet(wb, ws, 'Correspondence'); X2.writeFile(wb, `${S.project.code} - Correspondence Register.xlsx`); } catch (e) { toast(e.message, true); } };
+  }
+  function letterCard(x, L) {
+    const z = letterState(x, L), ed = canLetters(), prev = x.answers_id && L.find(y => y.id === x.answers_id), kv = (a, b) => b ? `<span>${t(a)}</span><b>${b}</b>` : '';
+    sheet(`<h2 style="margin:0 0 4px" dir="auto">${esc(x.subject)}</h2><div class="small muted">${t(x.dir === 'in' ? 'Received' : 'Sent')} · <span dir="ltr">${esc(x.ref || '–')}</span></div>
+      ${z.s === 'wait' ? `<div class="lbig ${z.late ? 'bad' : ''}"><b>${ltr(z.n)}</b> ${t(z.n === 1 ? 'day without reply' : 'days without reply')}<div class="small">${t(z.us ? 'We must reply' : 'Waiting for their reply')}${x.reply_due ? ` · ${t('reply by {d}', { d: fmt(x.reply_due) })}` : ''}${z.over ? ` · ${t('{n} overdue', { n: daysT(z.over) })}` : ''}</div></div>` : z.s === 'done' ? `<div class="lbig ok"><b>${ltr(z.n)}</b> ${t(z.n === 1 ? 'day to reply' : 'days to reply')}<div class="small">${t('Replied')} ${fmt(z.on)}${z.by ? ` · <span dir="ltr">${esc(z.by.ref || '')}</span>` : ''}</div></div>` : ''}
+      <div class="kv" style="margin-top:10px">${kv('Party', esc(x.party))}${kv('Their reference', esc(x.their_ref || ''))}${kv('Letter date', fmt(x.letter_date))}${kv('Received on', x.received_date ? fmt(x.received_date) : '')}${kv('Topic / delay event', esc(x.event || ''))}${kv('Reply to', prev ? `<span dir="ltr">${esc(prev.ref || prev.subject)}</span>` : '')}${kv('Remarks', esc(x.remarks || ''))}</div>
+      ${x.file_path ? `<button class="btn block" id="lfo" style="margin-top:12px">${I.doc} ${t('Open the file')}</button>` : ''}
+      ${ed && z.s === 'wait' ? `<button class="btn ${x.file_path ? 'ghost ' : ''}block" id="lrp" style="margin-top:8px">${t(z.us ? 'Record our reply' : 'Record their reply')}</button><button class="btn ghost block" id="lrd" style="margin-top:8px">${t('Answered without a letter')}</button>` : ''}
+      ${ed ? `<button class="btn ghost block" id="led" style="margin-top:8px">${t('Edit')}</button>` : ''}`, (el, close) => {
+      if ($('#lfo', el)) $('#lfo', el).onclick = () => openFile('reports', x.file_path, x.ref || x.subject);
+      if ($('#lrp', el)) $('#lrp', el).onclick = () => { close(); letterSheet(null, L, x); };
+      if ($('#led', el)) $('#led', el).onclick = () => { close(); letterSheet(x, L); };
+      if ($('#lrd', el)) $('#lrd', el).onclick = () => { close(); sheet(`<h2 style="margin:0 0 10px">${t('Answered without a letter')}</h2><div class="field"><label>${t('Answered on')}</label><input class="input" type="date" id="lro" max="${today()}" min="${esc(x.letter_date)}" value="${today()}"></div><div class="field"><label>${t('How (call, meeting, email)')}</label><input class="input" id="lrh" maxlength="200"></div><button class="btn block" id="lrs">${t('Save')}</button>`, (e2, c2) => { $('#lrs', e2).onclick = async () => { const d = $('#lro', e2).value, h = $('#lrh', e2).value.trim(); if (!d || d > today() || d < x.letter_date) return toast(t('Check the date.'), true); if (!h) return toast(t('Write how it was answered.'), true);
+        try { await api.saveLetter(S.project.id, x.id, { replied_on: d, remarks: [x.remarks, h].filter(Boolean).join(' · ').slice(0, 400) }); c2(); toast(t('Saved')); quiet(renderLetters); } catch (e) { toast(e.message, true); } }; }); };
+    });
+  }
+  function letterSheet(x, L, ans) {
+    const isNew = !x, dir0 = x?.dir || (ans ? (ans.dir === 'in' ? 'out' : 'in') : 'in'), info = S.project.info || {}, parties = [...new Set([info.consultant, info.employer, ...L.map(y => y.party)].filter(Boolean))], evs = [...new Set(L.map(y => y.event).filter(Boolean))], sug = nextLetterRef(L), prev = ans || (x?.answers_id && L.find(y => y.id === x.answers_id));
+    const f = (n, l, v, a = '') => `<div class="field"><label>${t(l)}</label><input class="input" name="${n}" value="${esc(v ?? '')}" ${a}></div>`;
+    sheet(`<h2>${t(isNew ? (ans ? (dir0 === 'out' ? 'Our reply' : 'Their reply') : 'Add letter') : 'Edit letter')}</h2>${prev ? `<p class="small muted" style="margin:4px 0 0">${t('Reply to')} <span dir="ltr">${esc(prev.ref || '')}</span> – ${esc(prev.subject)}</p>` : ''}<form id="lef" style="margin-top:12px">
+      <div class="field"><label>${t('Received or sent')}</label><select class="input" name="dir" ${ans ? 'disabled' : ''}><option value="in" ${dir0 === 'in' ? 'selected' : ''}>${t('Received')}</option><option value="out" ${dir0 === 'out' ? 'selected' : ''}>${t('Sent')}</option></select></div>
+      ${f('ref', 'Letter reference', x?.ref || (isNew && dir0 === 'out' ? sug : ''), 'required maxlength="80" dir="ltr"')}${f('party', 'Party', x?.party || ans?.party, 'required maxlength="120" list="lpa"')}<datalist id="lpa">${parties.map(p => `<option value="${esc(p)}">`).join('')}</datalist>
+      ${f('subject', 'Subject', x?.subject || (ans ? ans.subject : ''), 'required maxlength="240"')}
+      <div class="two">${f('letter_date', 'Letter date', x?.letter_date || today(), `type="date" required max="${today()}"`)}<div id="lrw">${f('received_date', 'Received on', x?.received_date || (dir0 === 'in' && isNew ? today() : ''), `type="date" max="${today()}"`)}</div></div>
+      <label class="lpi" style="margin:4px 0 10px"><input type="checkbox" name="reply_needed" ${x ? (x.reply_needed ? 'checked' : '') : ans ? '' : 'checked'}><span>${t('A reply is needed')}</span></label>
+      <div id="ldw">${f('reply_due', 'Reply by (if the letter gives a date)', x?.reply_due, 'type="date"')}</div>
+      ${f('event', 'Topic / delay event', x?.event || ans?.event, `maxlength="120" list="lev2" placeholder="${t('optional')}"`)}<datalist id="lev2">${evs.map(e => `<option value="${esc(e)}">`).join('')}</datalist>
+      <div class="field"><label>${t('Remarks')}</label><textarea class="input" name="remarks" rows="2" maxlength="400">${esc(x?.remarks || '')}</textarea></div>
+      <label class="drop" for="lfi">${I.upload}<div><b id="lfn">${t(x?.file_path ? 'Replace the file' : 'Attach the letter (PDF or photos)')}</b></div></label><input type="file" id="lfi" accept="application/pdf,image/*" multiple class="hidden">
+      <div class="err" id="lee"></div><button class="btn block">${t('Save')}</button>${x && mine(x.entered_by) ? `<button type="button" class="btn ghost block" id="led2" style="margin-top:8px;color:var(--late)">${t('Delete')}</button>` : ''}</form>`, (el, close) => { el.guard = true; const F = $('#lef', el); let files = [];
+      const sync = () => { $('#lrw', el).style.display = F.dir.value === 'in' ? '' : 'none'; $('#ldw', el).style.display = F.reply_needed.checked ? '' : 'none'; }; sync(); F.reply_needed.onchange = sync;
+      F.dir.onchange = () => { sync(); if (isNew && F.dir.value === 'out' && !F.ref.value) F.ref.value = sug; if (F.dir.value === 'in' && F.ref.value === sug) F.ref.value = ''; if (F.dir.value === 'in' && !F.received_date.value) F.received_date.value = today(); };
+      $('#lfi', el).onchange = e => { files = [...e.target.files]; if (files.length) $('#lfn', el).textContent = files.length === 1 ? files[0].name : t('{n} pages / photos', { n: files.length }); };
+      if ($('#led2', el)) $('#led2', el).onclick = async () => { if (!confirm(t('Delete this letter from the register?'))) return; try { await api.delLetter(x); close(); toast(t('Deleted')); quiet(renderLetters); } catch (e) { toast(e.message, true); } };
+      F.onsubmit = async ev => { ev.preventDefault(); const v = k => F[k].value.trim(), dir = F.dir.value, err = m => { $('#lee', el).textContent = m; }, need = F.reply_needed.checked, rd = dir === 'in' ? v('received_date') || null : null;
+        if (v('letter_date') > today() || (rd && rd > today())) return err(t('The date cannot be in the future.')); if (rd && rd < v('letter_date')) return err(t('The received date is before the letter date.')); if (need && v('reply_due') && v('reply_due') < v('letter_date')) return err(t('The reply date is before the letter date.'));
+        if (ans && v('letter_date') < ans.letter_date) return err(t('The reply is dated before the letter it answers.'));
+        const w = []; if (L.some(y => y.id !== x?.id && y.dir === dir && squashRef(y.ref) === squashRef(v('ref')))) w.push(t('This reference is already in the register.')); if (!files.length && !x?.file_path) w.push(t('No file is attached.')); if (!await askCheck(w, ['Go back and correct', 'Save anyway'])) return;
+        const b = $('button.btn.block', F); b.disabled = true; b.textContent = t('Saving…');
+        try { const blob = files.length ? await docFromFiles(files) : null; await api.saveLetter(S.project.id, x?.id || null, { dir, ref: v('ref'), party: v('party'), subject: v('subject'), letter_date: v('letter_date'), received_date: rd, reply_needed: need, reply_due: need ? v('reply_due') || null : null, event: v('event') || null, remarks: v('remarks') || null, ...(ans ? { answers_id: ans.id } : {}) }, blob, x); close(); toast(t('Saved')); quiet(renderLetters); }
+        catch (e) { b.disabled = false; b.textContent = t('Save'); err(e.message); } }; });
+  }
+
+  // ------------------------------------------------------------ 2.51.0 (Amer 27-Dec): entries checked against each other
+  // returns { key, bad, by, day, what, msg, h, sel }: key is stable, so a line accepted once stays away until the entry changes
+  function crossCheck(D) {
+    const O = [], sk = supKey, first = s => sk(String(s || '').split(/\s+/)[0]), refs = Object.fromEntries(D.lpos.map(l => [squashRef(l.po_number).replace(/^PO/, ''), l])), lpoOf = r => refs[squashRef(r).replace(/^PO/, '')], it = Object.fromEntries(D.items.map(i => [i.id, i])), mix = d => /ready.?mix|concrete/i.test(it[d.procurement_item_id]?.material || '') && /m/i.test(d.unit || '');
+    const add = (k, e, bad, what, msg, h, sel) => O.push({ key: k, by: e.entered_by, day: e.received_date || e.cast_date, bad, what, msg, h, sel });
+    D.dns.forEach(d => { const w = `${t('Delivery note')} ${d.dn_number ? ltr(d.dn_number) : ''} · ${d.supplier || '–'}`, l = lpoOf(d.order_ref), A = (c, bad, m) => add(`dn|${d.id}|${c}`, d, bad, w, m, '#/procurement'), own = D.lpos.filter(x => sk(x.supplier) === sk(d.supplier) || (first(d.supplier).length > 3 && first(x.supplier) === first(d.supplier)));
+      if (l && d.supplier && first(l.supplier) !== first(d.supplier)) A('lpo|' + squashRef(d.order_ref), true, t('LPO {n} belongs to {s}.', { n: ltr(esc(l.po_number)), s: esc(l.supplier) }));
+      else if (!d.order_ref && own.length) A('noref', false, t('No LPO reference. This supplier has LPO {n}.', { n: ltr(esc(own[0].po_number)) }));
+      else if (d.order_ref && !l) A('unk|' + squashRef(d.order_ref), false, t('LPO {n} is not in the app.', { n: ltr(esc(d.order_ref)) }));
+      if (l && first(l.supplier) === first(d.supplier) && (l.item_ids || []).length && d.procurement_item_id && !l.item_ids.includes(d.procurement_item_id)) A('item|' + d.procurement_item_id, false, t('“{m}” is not on this LPO.', { m: esc(it[d.procurement_item_id]?.material || '–') }));
+      if (!l && !d.order_ref && own.length && d.procurement_item_id && !own.some(x => (x.item_ids || []).includes(d.procurement_item_id))) A('item|' + d.procurement_item_id, false, t('“{m}” is not on any LPO of this supplier.', { m: esc(it[d.procurement_item_id]?.material || '–') }));
+      if (d.printed_date && d.printed_date > d.received_date) A('date|' + d.printed_date, true, t('Printed {a}, received {b}.', { a: fmt(d.printed_date), b: fmt(d.received_date) })); else if (d.printed_date && dGap(d.printed_date, d.received_date) > 7) A('date|' + d.printed_date, true, t('Printed {a}, received {b}.', { a: fmt(d.printed_date), b: fmt(d.received_date) }));
+      if (!d.dn_number) A('nodn', false, t('The delivery note number is empty.')); if (d.qty == null) A('noqty', false, t('The quantity is empty.'));
+      const nm = own.find(x => sk(x.supplier) !== sk(d.supplier)); if (nm && !own.some(x => sk(x.supplier) === sk(d.supplier))) A('name|' + sk(d.supplier), false, t('The supplier is “{s}” on the LPO.', { s: esc(nm.supplier) }));
+      const tw = d.dn_number && D.dns.find(y => y.id < d.id && squashRef(y.dn_number) === squashRef(d.dn_number) && first(y.supplier) === first(d.supplier)); if (tw) A('dup|' + tw.id, true, t('The same number is already entered on {d}.', { d: fmt(tw.received_date) })); });
+    const days = {}; D.pours.forEach(p => (days[p.cast_date] = days[p.cast_date] || []).push(p));
+    Object.entries(days).forEach(([day, P]) => { const N = D.dns.filter(d => mix(d) && d.received_date === day), q = P.reduce((s, p) => s + (+p.qty || 0), 0), n = N.reduce((s, d) => s + (+d.qty || 0), 0), w = `${t('Concrete')}`;
+      if (!N.length) { if (dGap(day, today()) >= 1) add(`day|${day}|nodn`, P[0], true, w, t('{q} m³ cast, no ready-mix delivery note.', { q: ltr(q) }), '#/procurement'); } else if (q && Math.abs(q - n) >= 0.5) add(`day|${day}|${q}|${n}`, N[0], true, w, t('Casting register {a} m³, delivery notes {b} m³.', { a: ltr(q), b: ltr(n) }), '#/pours');
+      const k = (D.work || []).filter(x => x.day === day && /concret|cast|pour/i.test(x.description || '') && /m3|m³/i.test(x.unit || '')), s = k.reduce((a, x) => a + (+x.qty || 0), 0); if (k.length && q && Math.abs(s - q) >= 0.5) add(`dsr|${day}|${s}|${q}`, P[0], true, w, t('Casting register {a} m³, daily report {b} m³.', { a: ltr(q), b: ltr(s) }), '#/dsr');
+      const cu = P.some(p => +p.details?.cubes > 0); if (!cu) add(`day|${day}|cubes`, P[0], true, w, t('No cubes are recorded for this day.'), '#/pours');
+      if (!P.some(p => p.details?.wir) && !D.wir.some(x => x.d && dGap(x.d, day) >= 0 && dGap(x.d, day) <= 10 && /reinforc|formwork|cast|concret|pour|steel/i.test(x.t))) add(`day|${day}|wir`, P[0], true, w, t('No inspection request (WIR) before casting in the log.'), '#/qaqc'); });
+    D.pours.forEach(p => { const w = `${t('Concrete pour')} · ${p.element}${p.area ? ' · ' + t(window.PC_AREAS[p.area] || p.area) : ''}`, sl = p.details?.slump; if (sl != null && (+sl < 40 || +sl > 280)) add(`pour|${p.id}|slump|${sl}`, p, false, w, t('Slump {n} mm. Was it entered in cm?', { n: ltr(sl) }), '#/pours'); if (!p.activity_id) add(`pour|${p.id}|act`, p, false, w, t('No P6 activity is chosen.'), '#/pours'); });
+    return O.sort((a, b) => a.day === b.day ? (b.bad - a.bad) : a.day < b.day ? 1 : -1);
+  }
+  async function loadChecks() {
+    const pid = S.project.id, from = addDays(today(), -30), [dns, lpos, items, pours, subs, ok] = await Promise.all([api.dns(pid), api.lpos(pid), api.procItems(pid), api.pours(pid), api.subItems(pid).catch(() => []), api.accepted(pid).catch(() => [])]);
+    const P = pours.filter(p => p.cast_date >= from), work = (await Promise.all([...new Set(P.map(p => p.cast_date))].slice(0, 12).map(d => api.dailyWork(pid, d).then(l => l.map(x => ({ ...x, day: d }))).catch(() => [])))).flat(), done = new Set(ok.map(x => x.key));
+    // earlier delivery notes are kept for the duplicate check, only the last 30 days are listed
+    const all = crossCheck({ dns, lpos: lpos.filter(l => !isSC(l)), items, pours: P, work, wir: subs.filter(s => /^WIR/i.test(s.log_name || '')).map(s => ({ t: s.description || '', d: (s.revisions || []).map(r => r.submitted).filter(Boolean).sort()[0] || null })) }).filter(x => x.day >= from);
+    return { open: all.filter(x => !done.has(x.key)).filter(x => isAdmin() || x.by === S.me.id), ok };
+  }
+  async function renderChecks() {
+    shell('Entries to check', `<div class="empty">${t('Loading…')}</div>`, { back: true });
+    const [{ open, ok }, who] = await Promise.all([loadChecks(), api.names ? api.names(S.project.id).catch(() => ({})) : {}]), G = {}; open.forEach(x => (G[x.what] = G[x.what] || []).push(x));
+    shell('Entries to check', `<p class="small muted" style="margin:0 2px 10px">${t('The app compares delivery notes, LPOs, the casting register, the daily report and the inspection log of the last 30 days.')}</p>
+      ${open.length ? Object.entries(G).map(([w, A]) => `<div class="card"><div class="nm" style="font-weight:700" dir="auto">${esc(w)}</div><div class="small muted">${fmt(A[0].day)}${isAdmin() && who[A[0].by] ? ' · ' + t('entered by {n}', { n: esc(who[A[0].by]) }) : ''}</div>${A.map(x => `<div class="xck"><span class="xcd ${x.bad ? 'bad' : ''}"></span><div>${x.msg}<div class="xca"><button class="linkbtn" data-cg="${esc(x.h)}">${t('Open and correct')}</button><button class="linkbtn" data-cok="${esc(x.key)}">${t('It is correct')}</button></div></div></div>`).join('')}</div>`).join('') : `<div class="empty">${t('All entries agree. Nothing to check.')}</div>`}
+      ${isAdmin() && ok.length ? `<details class="card"><summary>${t('Accepted as correct ({n})', { n: ltr(ok.length) })}</summary>${ok.slice(0, 40).map(x => `<div class="small" style="margin-top:8px">${esc(x.msg || x.key)}<br><span class="muted">${esc(x.note || '')} · ${esc(who[x.by_user] || '')} · ${fmt(String(x.at).slice(0, 10))}</span></div>`).join('')}</details>` : ''}`, { back: true });
+    $$('[data-cg]').forEach(b => b.onclick = () => { location.hash = b.dataset.cg; });
+    $$('[data-cok]').forEach(b => b.onclick = () => { const x = open.find(y => y.key === b.dataset.cok); sheet(`<h2 style="margin:0 0 6px">${t('It is correct')}</h2><p style="margin:0 0 10px">${x.msg}</p><div class="field"><label>${t('Reason')}</label><input class="input" id="ckn" maxlength="200"></div><button class="btn block" id="cks">${t('Save')}</button>`, (el, close) => { $('#cks', el).onclick = async () => { const n = $('#ckn', el).value.trim(); if (!n) return toast(t('Write the reason.'), true); try { const d = document.createElement('div'); d.innerHTML = x.msg; await api.acceptCheck(S.project.id, x.key, `${x.what}: ${d.textContent}`.slice(0, 300), n); close(); toast(t('Saved')); quiet(renderChecks); } catch (e) { toast(e.message, true); } }; }); });
+  }
+
   // ------------------------------------------------------------ PAYMENTS (Finance Manager uploads the Finance Update workbook)
   async function loadXLSX() { if (!window.XLSX) await new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'js/vendor/xlsx.mini.min.js'; sc.onload = ok; sc.onerror = () => no(new Error('Could not load the Excel reader.')); document.head.appendChild(sc); }); return window.XLSX; }
   const FIN_ROWS = [['vo_approved_no', 'Approved variations – number', 'n'], ['vo_approved_value', 'Approved variations – value', 'a'], ['vo_pending_no', 'Pending variations – number', 'n'],
@@ -5446,6 +5577,7 @@ dayAcc(byD, dd => `${PURPOSES.filter(([k]) => byD[dd].some(p => purposeOf(p) ===
     if (f.qty && f.qty_plan && Math.abs(f.qty - f.qty_plan) / f.qty_plan > 0.2) o.push(t('Actual quantity {a} m³, planned {b} m³.', { a: ltr(f.qty), b: ltr(f.qty_plan) }));
     if (L.some(x => x.id !== id && x.cast_date === f.cast_date && x.area === f.area && x.element === f.element && (x.location || '') === (f.location || ''))) o.push(t('The same pour is already in the register for this day.'));
     if (f.qty && d.trucks && f.qty / d.trucks > 12) o.push(t('{q} m³ in {n} trucks is more than 12 m³ per truck.', { q: ltr(f.qty), n: ltr(d.trucks) }));
+    if (d.slump != null && (d.slump < 40 || d.slump > 280)) o.push(t('Slump {n} mm. Was it entered in cm?', { n: ltr(d.slump) }));
     if (!f.qty) o.push(t('The actual quantity is empty.')); return o; }
   function progCheck(a, v, as, af) { const o = [], days = as && af ? Math.round((Date.parse(af) - Date.parse(as)) / 864e5) + 1 : null, od = +a.orig_dur || 0;
     if (v === 100 && days && od >= 4 && days < od * 0.5) o.push(t('This activity is planned for {a} days and is entered as finished in {b}.', { a: ltr(od), b: ltr(days) }));
@@ -5658,7 +5790,7 @@ dayAcc(byD, dd => `${PURPOSES.filter(([k]) => byD[dd].some(p => purposeOf(p) ===
   }
 
   // ------------------------------------------------------------ ROUTER / BOOT
-  const routes = { '#/closeday': renderCloseDay, '#/pours': renderPours, '#/model': renderModel, '#/boq': renderBoq, '#/dsr': renderDsr, '#/weekly': renderWeekly, '#/email': renderEmail, '#/weather': renderWeather, '#/hselog': renderHseLog, '#/home': renderHome, '#/progress': renderProgress, '#/daily': renderDaily, '#/photos': renderPhotos, '#/account': renderAccount,
+  const routes = { '#/closeday': renderCloseDay, '#/pours': renderPours, '#/letters': renderLetters, '#/checks': renderChecks, '#/model': renderModel, '#/boq': renderBoq, '#/dsr': renderDsr, '#/weekly': renderWeekly, '#/email': renderEmail, '#/weather': renderWeather, '#/hselog': renderHseLog, '#/home': renderHome, '#/progress': renderProgress, '#/daily': renderDaily, '#/photos': renderPhotos, '#/account': renderAccount,
     '#/settings': renderSettings, '#/overview': renderOverview, '#/reports': renderReports, '#/compare': renderCompare, '#/engineering': renderEngineering, '#/qaqc': renderQAQC, '#/procurement': renderProcurement, '#/delivery': renderDelivery, '#/project': renderProject, '#/payments': renderPayments, '#/gallery': renderGallery, '#/reportphotos': renderReportPhotos, '#/safety': renderSafety, '#/makereports': renderMakeReports, '#/review': renderReview, '#/activity': renderActivity, '#/issues': renderIssues, '#/issue': renderIssue, '#/registers': renderIssues, '#/authorities': renderAuthorities, '#/admin/import': renderImport, '#/admin/users': renderUsers };
   // 2.47.0 (Amer 27-Dec: "make the user feel the application faster without losing anything")
   // (1) the last Home / Overview is shown at once, marked with its time, while the new figures load; kept on this device only, deleted at sign-out
@@ -5678,7 +5810,7 @@ dayAcc(byD, dd => `${PURPOSES.filter(([k]) => byD[dd].some(p => purposeOf(p) ===
     let s = lsGet('pc-snap'); if (!s || s.u !== S.me.id || s.p !== S.project.id || s.v !== window.PC_CONFIG.version || s.l !== window.I18N.lang) s = { u: S.me.id, p: S.project.id, v: window.PC_CONFIG.version, l: window.I18N.lang, h: {} };
     s.h[h] = { t: Date.now(), b }; lsSet('pc-snap', s); if (api.mode === 'demo') lsSet('pc-demo-u', S.me.id); }, 1200); }
   // (2) the page's data is asked for together at the start: the app remembers which reads each page made last time (names only, no data)
-  const READS = ['calendars', 'activities', 'progressEntries', 'pours', 'registers', 'dailyDays', 'subLatest', 'subItems', 'subsDoneInP6', 'periods', 'issues', 'changes', 'seen', 'dailyReports', 'reports', 'programmeStatus', 'planCurve', 'procItems', 'dns'], WARM = {}; let REC = null;
+  const READS = ['calendars', 'activities', 'progressEntries', 'pours', 'letters', 'accepted', 'registers', 'dailyDays', 'subLatest', 'subItems', 'subsDoneInP6', 'periods', 'issues', 'changes', 'seen', 'dailyReports', 'reports', 'programmeStatus', 'planCurve', 'procItems', 'dns'], WARM = {}; let REC = null;
   READS.forEach(n => { const f = api[n]; if (typeof f !== 'function') return; api[n] = function (...a) { const k = n + JSON.stringify(a), w = WARM[k]; if (REC && a[0] === REC.pid && !/\d{4}-\d\d-\d\d/.test(k) && !REC.m.has(k)) REC.m.set(k, [n, ...a.slice(1)]);
     if (w) { delete WARM[k]; if (Date.now() - w.at < 12000) return w.p; } return f.apply(api, a); }; });
   function warmUp(uid) { let pid = null; try { pid = localStorage.getItem('pc-project'); } catch (e) {} const h = curH(), w = lsGet('pc-warm'); if (!pid || !w || w.u !== uid || w.p !== pid || !w.h[h]) return;
