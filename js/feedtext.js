@@ -69,6 +69,8 @@
       case 'aut0': return L(ar, 'Authority Matrix saved, no change in dates or status', 'حُفظت مصفوفة الجهات الرسمية بدون تغيير في التواريخ أو الحالات');
       case 'letter': case 'letterdel': case 'letteredit': { const inn = x.dir === 'in', verb = { letter: '', letterdel: L(ar, ' (deleted)', ' (حُذف)'), letteredit: L(ar, ' (corrected)', ' (صُحّح)') }[x.a];
         return L(ar, `Letter ${inn ? 'received' : 'sent'}${x.d ? ' ' + day(x.d) : ''}${verb}: ${x.m || ''} (${v(x.no)})${i(x.party, `, ${inn ? 'from' : 'to'} ${x.party}`)}`, `خطاب ${inn ? 'وارد' : 'صادر'}${x.d ? ' ' + d(x.d) : ''}${verb}: ${v(x.m)} (${v(x.no)})${i(x.party, `، ${inn ? 'من' : 'إلى'} ${v(x.party)}`)}`) + i(x.ans, L(ar, `. Answers ${x.ans}`, `. رد على ${v(x.ans)}`)) + i(x.need, L(ar, `. Reply needed${i(x.due, ' by ' + day(x.due))}`, `. يحتاج إلى رد${i(x.due, ' قبل ' + d(x.due))}`)); }
+      case 'delay': return L(ar, `Delay event opened: ${x.m}`, `فُتح حدث تأخير: ${v(x.m)}`);
+      case 'delayst': { const w = { open: ['open', 'مفتوح'], notice: ['notice sent', 'أُرسل الإشعار'], claimed: ['claim submitted', 'قُدّمت المطالبة'], closed: ['closed', 'مغلق'] }[x.st] || [x.st, x.st]; return L(ar, `Delay event, ${w[0]}: ${x.m}`, `حدث تأخير، ${w[1]}: ${v(x.m)}`); }
       case 'risk': return L(ar, `New risk: ${x.m}`, `خطر جديد: ${v(x.m)}`);
       case 'riskx': return L(ar, `Risk closed: ${x.m}`, `أُغلق الخطر: ${v(x.m)}`);
       case 'riske': return L(ar, `Risk changed: ${x.m}`, `عُدّل الخطر: ${v(x.m)}`);

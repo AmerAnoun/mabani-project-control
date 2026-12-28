@@ -55,6 +55,15 @@
         return p;
       },
       // 2.51.0: correspondence register, entries accepted as correct
+      // 2.52.0: early warning, rates, delay events
+      async ahead(pid) { return chk(await sb.from('programme_ahead').select('*').eq('project_id', pid).maybeSingle()); },
+      async saveAhead(pid, source, data) { return chk(await sb.from('programme_ahead').upsert({ project_id: pid, source, data, at: new Date().toISOString() }).select().single()); },
+      async latestP6Name(pid) { const r = chk(await sb.from('reports').select('file_path').eq('project_id', pid).eq('kind', 'P6 export').order('issued_at', { ascending: false }).limit(1))[0]; return r ? r.file_path.split('/').pop() : null; },
+      async activitiesBy(pid, ids) { return chk(await sb.from('activities').select('activity_id, name, bl_start, bl_finish, act_start, act_finish, status').eq('project_id', pid).in('activity_id', ids)); },
+      async workRates(pid) { return chk(await sb.from('daily_work').select('day, description, qty, unit, workers').eq('project_id', pid).not('workers', 'is', null)); },
+      async delays(pid) { return chk(await sb.from('delay_events').select('*').eq('project_id', pid).order('id')); },
+      async saveDelay(pid, id, f) { return chk(id ? await sb.from('delay_events').update(f).eq('id', id).select().single() : await sb.from('delay_events').insert({ project_id: pid, ...f }).select().single()); },
+      async delDelay(id) { await this.delRow('delay_events', id); },
       async letters(pid) { return chk(await sb.from('letters').select('*').eq('project_id', pid).order('letter_date', { ascending: false }).order('id', { ascending: false })); },
       async saveLetter(pid, id, f, blob, old) {
         let path = null; if (blob) { path = `${pid}/letters/${f.letter_date}-${Date.now()}.pdf`; chk(await sb.storage.from('reports').upload(path, blob, { contentType: 'application/pdf' })); f = { ...f, file_path: path }; }
