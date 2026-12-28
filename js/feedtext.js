@@ -57,6 +57,7 @@
       case 'finance': return L(ar, `Finance update as of ${day(x.d)}, no new payment or variation`, `التحديث المالي حتى ${d(x.d)}، بدون دفعات أو أوامر تغيير جديدة`);
       case 'hse': return L(ar, `Weekly HSE report ${x.no} issued (cut-off ${day(x.d)})`, `صدر تقرير السلامة الأسبوعي ${v(x.no)} (تاريخ القطع ${d(x.d)})`);
       case 'dsr': return L(ar, `Daily site report ${x.no} issued for ${day(x.d)}`, `صدر التقرير اليومي ${v(x.no)} ليوم ${d(x.d)}`);
+      case 'dsrback': return L(ar, `Daily site report ${x.no} (${day(x.d)}) returned by the consultant: ${x.why}`, `أعاد الاستشاري التقرير اليومي ${v(x.no)} (${d(x.d)}): ${v(x.why)}`);
       case 'dsrsigned': return L(ar, `Daily site report ${x.no} signed by the consultant (${day(x.d)})`, `وقّع الاستشاري التقرير اليومي ${v(x.no)} (${d(x.d)})`);
       case 'report': case 'report2': return L(ar, `${x.ty || 'Weekly'} report ${x.no} issued${x.a === 'report2' ? ' again' : ''} (cut-off ${day(x.d)})`, `${x.a === 'report2' ? 'أُعيد إصدار' : 'صدر'} التقرير ${x.ty === 'Monthly' ? 'الشهري' : 'الأسبوعي'} ${v(x.no)} (تاريخ القطع ${d(x.d)})`);
       case 'issue': return L(ar, `Key issue raised: ${x.m}`, `مسألة رئيسية جديدة: ${v(x.m)}`);

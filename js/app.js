@@ -240,7 +240,7 @@
     dn: [I.truck, '{by} added {n} delivery notes', '{by} added 1 delivery note'],
     finance: [I.money, '{by} uploaded the finance update (as of {d})'],
     hse: [I.rep, '{by} issued HSE report {no}'],
-    dsr: [I.rep, '{by} issued daily site report {no}'], dsrsigned: [I.check, 'Daily site report {no} signed by the consultant'],
+    dsr: [I.rep, '{by} issued daily site report {no}'], dsrsigned: [I.check, 'Daily site report {no} signed by the consultant'], dsrback: [I.info, ''],
     report: [I.donut, '{by} published the {no} report', '{by} published {n} reports'],
     issue: [I.info, '{by} raised {n} key issues', '{by} raised a key issue'],
     register: [I.doc, '{by} updated a project register'],
@@ -1891,6 +1891,23 @@
     });
   }
 
+  // ------------------------------------------------------------ 2.53.0 (Amer 28-Dec): one fixed signing link for the consultant, alerts and reminders
+  const clinkUrl = tk => new URL('consultant.html#k=' + tk, location.href).href, consOf = () => (S.project.info?.contacts || []).find(x => /consult/i.test(x.company || '')) || {};
+  async function clinkCard(host) {
+    let L, Z; try { [L, Z] = await Promise.all([api.clinks(S.project.id).then(x => x[0]), api.clinkStatus(S.project.id)]); } catch (e) { return; }      // database not updated yet: nothing is shown
+    const on = L && L.status === 'active', lock = on && L.locked_until && Date.parse(L.locked_until) > Date.now(); if (!isAdmin() && !on) return;
+    host.innerHTML = `<div class="ov-h">${t('Signing link for the consultant')}</div>${on ? `<div class="kvrow"><span>${esc(L.name)}</span><b>${t(lock ? 'Locked: too many wrong codes' : 'Active')}</b></div><div class="kvrow"><span>${t('Last opened')}</span><b>${L.last_open ? fmt(new Date(L.last_open).toLocaleDateString('en-CA')) : t('Not opened yet')}</b></div><div class="kvrow"><span>${t('Alerts on his phone')}</span><b style="color:var(${Z.devices ? '--ok' : '--warn'})">${t(Z.devices ? 'On' : 'Not turned on yet')}</b></div><div class="kvrow"><span>${t('Waiting for him')}</span><b>${t('{a} reports, {b} submittals', { a: ltr(Z.reports), b: ltr(Z.subs) })}</b></div>` : `<p class="small muted" style="margin:0">${t('One fixed link and code for the consultant. He reads each report, then signs it, uploads the paper copy, or returns it with comments. No app account is needed.')}</p>`}
+      ${on ? `<button class="btn block" id="clr" style="margin-top:10px">${t('Remind him')}</button>` : ''}${isAdmin() ? on ? `<div class="two" style="margin-top:8px"><button class="btn ghost" id="clg">${t('Show link and code')}</button><button class="btn ghost" id="clx">${t('Change or stop')}</button></div>` : `<button class="btn block" id="cln" style="margin-top:10px">${t('Make the link')}</button>` : ''}`;
+    host.classList.remove('hidden');
+    const show = async () => { try { const r = await api.clinkShow(S.project.id); sheet(`<h2 style="margin:0 0 6px">${t('Link and code')}</h2><p class="small" style="margin:0 0 12px">${t('The link and the code stay the same. You need to send them only once.')}</p><div class="field"><label>${t('Link')}</label><div class="card flat" dir="ltr" style="word-break:break-all;margin:0 0 8px;font-size:14px">${esc(clinkUrl(r.token))}</div><button class="btn block" data-cp="${esc(clinkUrl(r.token))}">${t('Copy the link')}</button></div><div class="field" style="margin-top:16px"><label>${t('Code')}</label><div dir="ltr" style="font-size:30px;font-weight:700;letter-spacing:.2em;margin-bottom:8px">${esc(r.code)}</div><button class="btn block" data-cp="${esc(r.code)}">${t('Copy the code')}</button></div>`, el => $$('[data-cp]', el).forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.cp); } catch (e) { const x = document.createElement('textarea'); x.value = b.dataset.cp; el.append(x); x.select(); document.execCommand('copy'); x.remove(); } toast(t('Copied')); })); } catch (e) { toast(e.message, true); } };
+    const make = async renew => { const c = consOf(); try { await api.clinkNew(S.project.id, { name: c.name || L?.name || t('Consultant'), title: c.title || '', email: c.email || '', renew }); clinkCard(host); show(); } catch (e) { toast(e.message, true); } };
+    if ($('#cln', host)) $('#cln', host).onclick = () => make(false); if ($('#clg', host)) $('#clg', host).onclick = show;
+    if ($('#clx', host)) $('#clx', host).onclick = () => sheet(`<h2 style="margin:0 0 6px">${t('Change or stop')}</h2><p class="small" style="margin:0 0 12px">${t('Use this if the link reached someone else, or the engineer changes. The present link stops at once, and his alerts too.')}</p><button class="btn block" id="cl1">${t('New link and code')}</button><button class="btn ghost block" id="cl2" style="margin-top:8px;color:var(--late)">${t('Stop the link')}</button>`, (el, close) => { $('#cl1', el).onclick = () => { close(); make(true); }; $('#cl2', el).onclick = async () => { try { await api.clinkStop(L.id); close(); toast(t('Link stopped')); clinkCard(host); } catch (e) { toast(e.message, true); } }; });
+    if ($('#clr', host)) $('#clr', host).onclick = () => {
+      sheet(`<h2 style="margin:0 0 6px">${t('Remind him')}</h2><div class="field"><label>${t('He reads (in English or Arabic, as he uses the page)')}</label><p class="card flat" style="margin:0;font-size:14px">${t('Reminder: your action is kindly requested on the pending items. Daily reports for signature: {a}, submittals under review: {b}', { a: ltr(Z.reports), b: ltr(Z.subs) })}</p></div><div class="field"><label>${t('Add a note (optional)')}</label><textarea class="input" id="crt" rows="3" maxlength="300" dir="auto"></textarea></div><p class="small muted" style="margin:0 0 10px">${t(Z.devices ? 'He gets an alert on his phone, and the reminder stands on his page.' : 'His phone alerts are not on yet. The reminder stands on his page only.')}</p><button class="btn block" id="cr1">${t('Send the reminder')}</button>`, (el, close) => {
+        $('#cr1', el).onclick = async () => { const b = $('#cr1', el); b.disabled = true; try { await api.clinkRemind(S.project.id, $('#crt', el).value.trim()); close(); toast(t('Reminder sent')); } catch (e) { toast(e.message, true); b.disabled = false; } }; }); };
+  }
+
   // ============================================================ 2.12.0 – DAILY SITE REPORT (DSR) ===================================
   const DSR = { day: null };
   // 2.12.1: numbered by date – DSR-001 = the first day of the period (P241: 10-Oct-2026), so back-dated reports take their own number
@@ -1985,6 +2002,7 @@
     const C0 = await siteCal(); if (DSR.day && DSR.day > dsrMax()) DSR.day = '';
     { const M0 = dsrMax(), L0 = calWd(C0, M0) ? M0 : prevWd(C0, M0); DSR.day = DSR.day || (L0 < dsrStart() ? dsrStart() : L0); }
     shell('Daily site report', `<div class="empty">${t('Loading…')}</div>`, { back: true });
+    const back = new Map(); (await (api.cbacks ? api.cbacks(S.project.id).catch(() => []) : [])).forEach(b => { if (!back.has(b.daily_id)) back.set(b.daily_id, b); });
     const [list, M, acts] = await Promise.all([api.dailyReports(S.project.id), dsrModel(DSR.day), ed && (can('site_progress') || can('view_progress')) ? loadActs().catch(() => []) : []]);
     const C = await siteCal(), off = !calWd(C, DSR.day); M.reportDate = DSR.day === today() ? today() : nextWd(C, DSR.day);   // same-day report after work: dated today
     // 2.52.1: the new reports are named at the top and marked in the list while the page is open; the count on Home clears once the page has been opened
@@ -1994,12 +2012,14 @@
     DSR.pickDay = DSR.day; DSR.rem = DSR.remDay === DSR.day ? DSR.rem : (issued?.content?.remarks || ''); DSR.plan = DSR.remDay === DSR.day ? DSR.plan : (issued?.content?.plan || ''); DSR.wi = DSR.remDay === DSR.day && DSR.wi ? DSR.wi : { impact: '', hours: '', acts: '', ...(issued?.content?.weather_impact || {}) }; DSR.remDay = DSR.day;
     const ok = (b, txt, link, linkTxt) => `<div class="ckl ${b ? 'ok' : ''}"><i>${b ? '✓' : '!'}</i><span>${txt}</span>${link && ed ? `<a href="${link}">${t(linkTxt)}</a>` : ''}</div>`;
     const wx = M.weather, wfl = wxFlags(wx);
-    const statusBadge = r => r.status === 'signed' ? `<span class="badge ok">${t('Signed by both')}</span>` : `<span class="badge warn">${t('Awaiting consultant')}</span>`;
+    const backOf = r => { const b = back.get(r.id); return r.status !== 'signed' && b && Date.parse(b.at) >= Date.parse(r.issued_at) ? b : null; };
+    const statusBadge = r => backOf(r) ? `<span class="badge late">${t('Returned by the consultant')}</span>` : r.status === 'signed' ? `<span class="badge ok">${t('Signed by both')}</span>` : `<span class="badge warn">${t('Awaiting consultant')}</span>`;
     shell('Daily site report', `
       ${fresh.length ? `<div class="newbar" style="display:block"><div>${ndot(true)} ${t('{n} new since you last looked', { n: fresh.length })}</div><div style="display:flex;gap:6px;overflow-x:auto;margin-top:6px;padding-bottom:2px">${fresh.map(r => `<button class="chip" style="flex:none" data-ds="${r.day}" title="${esc(r.report_no)}">${fmt(r.day)}</button>`).join('')}</div></div>` : ''}
       <div class="two" style="margin-bottom:10px"><div class="field" style="margin:0"><label>${t('Data date (cut-off)')}</label><input class="input" type="date" id="dsd" value="${DSR.day}" min="${dsrStart()}" max="${dsrMax()}">${ed && !dayOver() ? `<div class="small muted" style="margin-top:4px">${overnight() ? t('The report of {d} can be issued from {t} the next morning, when the shift is over.', { d: fmt(workDay()), t: dsrDayEnd() }) : t('Today’s report can be issued from {t}, when the working day is over.', { t: dsrDayEnd() })}</div>` : ''}</div><div class="small muted" style="align-self:end;padding-bottom:8px"><b dir="ltr">${esc(no)}</b>${off ? '' : ' · ' + t('Report date {d}', { d: fmt(issued ? repDate(C, issued) : M.reportDate) })}${issued ? ' · ' + statusBadge(issued) : ''}</div></div>
       ${issued ? `<div class="card flat"><div class="kvrow"><span>${t('Issued')}</span><b>${fmt(issued.day)} · ${esc(issued.contractor?.name || '')}</b></div>
         <div class="kvrow"><span>${t('Consultant')}</span><b>${issued.consultant?.name ? esc(issued.consultant.name) + ' · ' + fmt(String(issued.consultant.at).slice(0, 10)) : t('Not signed yet')}</b></div>
+        ${backOf(issued) ? `<div class="lbig bad" style="font-size:15px"><b style="font-size:15px">${t('{n} returned this report on {d}', { n: esc(backOf(issued).name), d: fmt(new Date(backOf(issued).at).toLocaleDateString('en-CA')) })}</b><div style="margin:4px 0" dir="auto">${esc(backOf(issued).comment)}</div><div class="small">${t('Correct it and issue it again.')}</div></div>` : issued.consultant?.via === 'link' ? `<p class="small muted" style="margin:6px 0 0">${t('Signed electronically on the link')}</p>` : ''}
         <div class="two" style="margin-top:10px"><button class="btn ghost" id="dso">${I.doc} ${t('Open PDF')}</button>${ed && issued.status !== 'signed' && phoneSign() ? `<button class="btn" id="dsc">${t('Consultant signs')}</button>` : issued.status !== 'signed' && issued.file_path ? `<button class="btn ghost" id="dsm1">${I.mail || ''} ${t('Email to the consultant')}</button>` : `<span></span>`}</div>
         ${ed && issued.status !== 'signed' && phoneSign() && issued.file_path ? `<button class="btn ghost block" id="dsm1" style="margin-top:10px">${I.mail || ''} ${t('Email to the consultant')}</button>` : ''}
         ${ed && issued.status !== 'signed' ? `<label class="drop" for="dsu" style="margin-top:10px">${I.upload}<div><b>${t(phoneSign() ? 'Or upload the copy signed on paper' : 'Upload the copy signed by the consultant')}</b></div><div class="small muted">${t('PDF or photo of the signed report')}</div></label><input type="file" id="dsu" accept="application/pdf,image/*" class="hidden">` : ''}
@@ -2030,11 +2050,13 @@
         <div class="field" style="margin-bottom:0"><label>${t('Plan for tomorrow')}</label><textarea class="input" id="dsrp" rows="2" ${ed ? '' : 'disabled'}>${esc(DSR.plan)}</textarea></div></div>
       ${ed && !off ? `<button class="btn ghost block" id="dsv" style="margin-bottom:8px">${t('Preview PDF (not issued)')}</button><button class="btn block" id="dsi" ${M.mTot + M.sTot || M.isFri ? '' : 'disabled'}>${issued ? t('Re-issue {n} (replaces the issued copy)', { n: esc(no) }) : t('Sign and issue {n}', { n: esc(no) })}</button>
         <p class="small muted" id="dsst">${t('One tap: the app makes the PDF with your signature. Print it for the consultant to sign, then upload the signed copy here.')}</p>` : ''}
+      ${isAdmin() || can('submittal_upload') ? '<div class="card hidden" id="clk"></div>' : ''}
       <div class="section-h"><h2>${t('Issued daily reports')}</h2><span class="muted small">${list.length}</span></div>
       ${list.some(r => r.status !== 'signed' && r.file_path) ? `<button class="btn ghost block" id="dsall" style="margin-bottom:8px">${I.doc} ${t('Download all awaiting the consultant ({n}) – to print', { n: list.filter(r => r.status !== 'signed' && r.file_path).length })}</button><button class="btn block" id="dsmail" style="margin-bottom:8px">${I.mail || ''} ${t('Email them to the consultant for signature')}</button>` : ''}
       <div class="list">${list.length ? (DSR.all ? list : list.slice(0, 30)).map(r => `<div class="item" data-ds="${r.day}" style="cursor:pointer"><div class="main"><div class="nm">${nbadge(DSR.fresh.has(r.id))}<span dir="ltr">${esc(r.report_no)}</span> · ${t('Data {d}', { d: fmt(r.day) })}</div><div class="meta">${t('Report date {d}', { d: fmt(repDate(C, r)) })} · ${statusBadge(r)}</div></div><span class="chev">›</span></div>`).join('') : `<div class="empty">${t('No daily report issued yet.')}</div>`}</div>
       ${list.length > 30 && !DSR.all ? `<button class="btn ghost block" id="dsmore" style="margin-top:10px">${t('Show all {n} reports', { n: list.length })}</button>` : ''}`, { back: true });
     if (!S.quiet) scrollTo(0, 0);
+    if ($('#clk') && api.clinks) clinkCard($('#clk'));
     $('#dsd').onchange = e => { DSR.day = e.target.value; try { sessionStorage.setItem('pc-dsr-day', DSR.day); } catch (e) {} quiet(renderDsr); };
     // 2.16.9: open the chosen report at the top of the page (quiet() used to restore the old list position)
     $$('[data-ds]').forEach(x => x.onclick = async () => { DSR.day = x.dataset.ds; { const f = list.find(r => r.day === DSR.day); if (f) { markSeen([['dsr', f.id]]); DSR.fresh.delete(f.id); } } try { sessionStorage.setItem('pc-dsr-day', DSR.day); } catch (e) {} await quiet(renderDsr); scrollTo(0, 0); });
@@ -2177,7 +2199,7 @@ Kindly sign and return the signed copies at your earliest convenience.
         try { const content = { ...dsrContent(M, no), prepared: base.name || issued?.content?.prepared };
           const contractor = { ...base, at: new Date().toISOString(), reissued_by: S.me.id };
           const blob = await dsrPdf(content, contractor, null), path = await api.putDailyPdf(S.project.id, DSR.day, blob), old = issued?.file_path;
-          await api.issueDaily(S.project.id, { day: DSR.day, report_no: no, content, file_path: path, contractor, consultant: null, status: 'issued' });
+          await api.issueDaily(S.project.id, { day: DSR.day, report_no: no, content: { ...content, sigbox: blob.sigbox || null }, file_path: path, contractor, consultant: null, status: 'issued' });
           if (old) api.rmFiles('reports', [old]).catch(() => {}); toast(t('{n} issued', { n: no })); quiet(renderDsr); }
         catch (err) { toast(err.message, true); btn.disabled = false; $('#dsst').textContent = ''; }
         return;
@@ -2193,7 +2215,7 @@ Kindly sign and return the signed copies at your earliest convenience.
         const blob = await dsrPdf(content, contractor, null);
         const path = await api.putDailyPdf(S.project.id, DSR.day, blob);
         const old = issued?.file_path;
-        await api.issueDaily(S.project.id, { day: DSR.day, report_no: no, content, file_path: path, contractor, consultant: null, status: 'issued' });
+        await api.issueDaily(S.project.id, { day: DSR.day, report_no: no, content: { ...content, sigbox: blob.sigbox || null }, file_path: path, contractor, consultant: null, status: 'issued' });
         if (old) api.rmFiles('reports', [old]).catch(() => {});
         toast(t('{n} issued', { n: no })); quiet(renderDsr);
       } catch (err) { toast(err.message, true); btn.disabled = false; $('#dsst').textContent = ''; }
@@ -2281,7 +2303,9 @@ Kindly sign and return the signed copies at your earliest convenience.
       const doc = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
       for (const [i, pg] of pages.entries()) { const cv = await window.html2canvas(pg, { scale: 2, backgroundColor: '#ffffff', logging: false, width: 794, height: 1123, windowWidth: 794 });
         if (i) doc.addPage(); doc.addImage(cv.toDataURL('image/jpeg', 0.88), 'JPEG', 0, 0, 210, 297); }
-      return doc.output('blob');
+      const out = doc.output('blob'), bx = host.querySelector('.sig td:last-child'), pi = bx ? pages.findIndex(p => p.contains(bx)) : -1;      // 2.53.0: place of the consultant's signature (mm)
+      if (pi >= 0) { const a = pages[pi].getBoundingClientRect(), r = bx.getBoundingClientRect(), k = 210 / a.width; out.sigbox = { page: pi, x: +((r.left - a.left) * k).toFixed(1), y: +((r.top - a.top) * k).toFixed(1), w: +(r.width * k).toFixed(1), h: +(r.height * k).toFixed(1) }; }
+      return out;
     } finally { host.remove(); }
   }
   // weekly HSE report as PDF – same content as the workbook (model read back from it)

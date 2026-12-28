@@ -1,0 +1,17 @@
+/* connection of the consultant's page: the link key stays after # (never sent to the web server); all requests go to the Edge Function "consultant". */
+(function () {
+  const C = window.PC_CONFIG, LIB = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/'; let lib = null;
+  const load = () => lib || (lib = new Promise((res, rej) => { const s = document.createElement('script'); s.src = LIB + 'pdf.min.js'; s.integrity = 'sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e'; s.crossOrigin = 'anonymous'; s.onload = async () => { try { const w = await fetch(LIB + 'pdf.worker.min.js', { integrity: 'sha384-SnzOobpRMLXZ52iJvZm/C0fYw0OQemTXzTjIsdsfMcrCtCEe9qgzxTd3RSklO5x2' }).then(r => r.text()); window.pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([w], { type: 'text/javascript' })); res(window.pdfjsLib); } catch (e) { rej(e); } }; s.onerror = rej; document.head.appendChild(s); }).catch(e => { lib = null; throw e; }));
+  window.CL = {
+    token: () => { const h = (/^#k=([0-9a-f]{64})$/.exec(location.hash) || [])[1]; try { if (h) { if (localStorage.getItem('cl-k') !== h) { localStorage.setItem('cl-k', h); localStorage.removeItem('cl-s'); } return h; } return localStorage.getItem('cl-k') || ''; } catch (e) { return h || ''; } },
+    api: async b => { const r = await fetch(C.url + '/functions/v1/consultant', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: C.key }, body: JSON.stringify(b) }); return await r.json(); },
+    pages: async url => { const L = await load(), d = await L.getDocument({ url, isEvalSupported: false }).promise, out = []; for (let i = 1; i <= Math.min(d.numPages, 40); i++) { const p = await d.getPage(i), v0 = p.getViewport({ scale: 1 }), v = p.getViewport({ scale: 1240 / v0.width }), c = document.createElement('canvas'); c.width = v.width; c.height = v.height; await p.render({ canvasContext: c.getContext('2d'), viewport: v }).promise; out.push(c); } return out; },
+    // phone alerts through this page's own small worker
+    push: {
+      reg: () => navigator.serviceWorker.register('consultant-sw.js', { scope: 'consultant.html' }),
+      state: async () => { const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1), alone = matchMedia('(display-mode: standalone)').matches || navigator.standalone; if (!('serviceWorker' in navigator)) return 'no'; if (!('PushManager' in window) || !('Notification' in window)) return ios && !alone ? 'ios' : 'no'; if (Notification.permission === 'denied') return 'denied'; const r = await navigator.serviceWorker.getRegistration('consultant.html'); return r && /consultant-sw/.test((r.active || r.installing || r.waiting || {}).scriptURL || '') && await r.pushManager.getSubscription() ? 'on' : 'off'; },
+      on: async getKey => { if (await Notification.requestPermission() !== 'granted') throw new Error('denied'); const r = await window.CL.push.reg(); for (let i = 0; i < 50 && !r.active; i++) await new Promise(x => setTimeout(x, 100)); const k = await getKey(), b = atob(k.replace(/-/g, '+').replace(/_/g, '/')), s = await r.pushManager.getSubscription() || await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(b, c => c.charCodeAt(0)) }); return s.toJSON(); }
+    },
+    save: async (url, name) => { const b = await (await fetch(url)).blob(), a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+  };
+})();
