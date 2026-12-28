@@ -215,7 +215,7 @@
         const path = `${pid}/${String(rec.po_number).replace(/[^\w.-]+/g, '_')}-${Date.now()}.${ext}`;
         chk(await sb.storage.from('lpos').upload(path, blob, { contentType: blob.type || 'application/pdf' }));
         const l = chk(await sb.from('lpos').insert({ project_id: pid, file_path: path, item_ids: itemIds, ...rec }).select().single());
-        if (['subcontract', 'supplier'].includes(rec.doc_type)) chk(await sb.from('procurement_items').update({ subcontract_id: l.id }).in('id', itemIds));   // items move under the subcontract
+        if (['subcontract', 'supplier'].includes(rec.doc_type)) { chk(await sb.from('procurement_items').update({ subcontract_id: l.id }).in('id', itemIds)); await this.leaveCards(pid, itemIds, l.id); }   // items move under the subcontract
         else await this.firstPo(pid, itemIds);
         return l;
       },
@@ -247,9 +247,12 @@
       async subItemStatus(id, f) { return chk(await sb.from('procurement_items').update(f).eq('id', id).select().single()); },
       async updateLpo(id, f) { return chk(await sb.from('lpos').update(f).eq('id', id).select().single()); },
       // 2.14.0: planned supplier / subcontractor card – no agreement yet; its items are linked now
+      // 2.50.2: an item is listed on one card only – moved items leave the list of their old card
+      async leaveCards(pid, itemIds, keep) { if (!itemIds.length) return; const L = chk(await sb.from('lpos').select('id, item_ids').eq('project_id', pid).in('doc_type', ['subcontract', 'supplier']).overlaps('item_ids', itemIds));
+        for (const l of L) if (l.id !== keep) chk(await sb.from('lpos').update({ item_ids: l.item_ids.filter(x => !itemIds.includes(x)) }).eq('id', l.id)); },
       async addPlannedCard(pid, rec, itemIds) {
         const l = chk(await sb.from('lpos').insert({ project_id: pid, planned: true, item_ids: itemIds, ...rec }).select().single());
-        if (itemIds.length) chk(await sb.from('procurement_items').update({ subcontract_id: l.id }).in('id', itemIds));
+        if (itemIds.length) { chk(await sb.from('procurement_items').update({ subcontract_id: l.id }).in('id', itemIds)); await this.leaveCards(pid, itemIds, l.id); }
         return l;
       },
       async activateCard(l, blob, ext, f) {
@@ -267,7 +270,7 @@
       async organiseSubcontract(l, itemIds, lpoIds) {
         chk(await sb.from('lpos').update({ item_ids: itemIds }).eq('id', l.id));
         chk(await sb.from('procurement_items').update({ subcontract_id: null }).eq('subcontract_id', l.id));
-        if (itemIds.length) chk(await sb.from('procurement_items').update({ subcontract_id: l.id }).in('id', itemIds));
+        if (itemIds.length) { chk(await sb.from('procurement_items').update({ subcontract_id: l.id }).in('id', itemIds)); await this.leaveCards(l.project_id, itemIds, l.id); }
         chk(await sb.from('lpos').update({ parent_id: null }).eq('parent_id', l.id));
         if (lpoIds.length) chk(await sb.from('lpos').update({ parent_id: l.id }).in('id', lpoIds));
       },

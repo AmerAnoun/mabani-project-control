@@ -2819,7 +2819,7 @@ Kindly sign and return the signed copies at your earliest convenience.
         ${can('po_dates') ? `<button class="btn block" id="scu" style="margin-top:8px">${t(isSup(r.sc) ? 'Update status from the supplier' : 'Update status from the subcontractor')}</button><button class="btn ghost block" id="scl" style="margin-top:8px">${t(isSup(r.sc) ? 'Add the supplier’s LPO / order for this item' : 'Add the subcontractor’s LPO for this item')}</button>` : ''}</div>` : ''}
       ${r.lpos.map((l, k) => `<button class="btn ghost block" style="margin-top:${k ? 8 : 10}px" data-view="lpos|${esc(l.file_path)}|LPO ${esc(l.po_number)}">${t('View LPO')} <span dir="ltr">${esc(l.po_number)}</span> · ${fmt(l.po_date)}${lpoQ(l, r.id) ? ' · ' + fq(lpoQ(l, r.id).q, lpoQ(l, r.id).u) : ''}${k === 0 && r.lpos.length > 1 ? ' · ' + t('first LPO – used in reports') : ''}</button>${lpoNote(l, lpoQ(l, r.id)) ? `<div class="small muted" style="margin:4px 4px 0">${lpoNote(l, lpoQ(l, r.id))}</div>` : ''}`).join('')}
       ${r.psc ? `<div class="card flat" style="margin-top:10px"><div class="small muted">${t(noAg(r.psc) ? 'Active supplier' : isSup(r.psc) ? 'Planned supplier' : 'Planned subcontractor')}</div><b>${esc(r.psc.supplier || '')}</b><p class="small muted" style="margin:6px 0 0">${t('Agreement not signed yet – the item keeps its normal status until the signed agreement is uploaded on the card.')}</p></div>` : ''}
-      ${can('po_dates') && D.lpos.some(x => isSC(x)) && (!r.psc || canPlan()) ? `<div class="field" style="margin-top:12px"><label>${t('Under subcontract / supplier')}</label><select class="input" id="scmv"><option value="">${t('Not under a subcontract')}</option>${D.lpos.filter(x => isSC(x) && (!x.planned || canPlan())).map(x => `<option value="${x.id}" ${cardOf(r)?.id === x.id ? 'selected' : ''}>${esc(x.supplier || '')} · ${x.planned ? t('Planned') : esc(x.po_number)}</option>`).join('')}</select></div>` : ''}
+      ${can('po_dates') && D.lpos.some(x => isSC(x)) && (!r.psc || canPlan()) ? `<div class="field" style="margin-top:12px"><label>${t('Under subcontract / supplier')}</label><select class="input" id="scmv"><option value="">${t('Not under a subcontract')}</option>${D.lpos.filter(x => isSC(x) && (!x.planned || canPlan())).sort((a, b) => byName(a.supplier, b.supplier)).map(x => `<option value="${x.id}" ${cardOf(r)?.id === x.id ? 'selected' : ''}>${esc(x.supplier || '')} · ${x.planned ? t('Planned') : esc(x.po_number)}</option>`).join('')}</select></div>` : ''}
       ${r.added_by ? `<p class="small muted" style="margin-top:10px">${t('Added from the LPO form (not in the baseline list).')}</p>${mine(r.added_by) && !r.lpos.length ? `<button class="btn ghost block" id="pdel" style="color:var(--late)">${t('Delete this item')}</button>` : ''}` : ''}
       ${dn.length ? `<div class="small muted" style="margin:12px 2px 4px">${t('Delivery notes')}</div><div class="list">${dn.slice().sort((a, b) => a.received_date < b.received_date ? -1 : 1).map((d, k) => dnRow(d, D.rows, k === 0 && dn.length > 1)).join('')}</div>` : ''}
       ${can('delivery_notes') ? `<button class="btn ghost block" style="margin-top:8px" id="pdn">${I.truck} ${t('Add delivery note for this item')}</button>` : ''}`,
@@ -2891,10 +2891,10 @@ Kindly sign and return the signed copies at your earliest convenience.
     let groups = [...G.values()].map(g => { g.sc = g.rows.find(l => isSC(l)); g.lp = g.rows.filter(l => !isSC(l)).sort((a, b) => a.po_date < b.po_date ? -1 : 1);
       g.name = (g.sc || g.lp[0]).supplier || t('No supplier'); g.last = g.rows.reduce((m, l) => l.po_date > m ? l.po_date : m, '');
       g.items = g.sc ? R.filter(r => cardOf(r)?.id === g.sc.id || (noAg(g.sc) && g.lp.some(l => (l.item_ids || []).includes(r.id)))) : R.filter(r => g.lp.some(l => (l.item_ids || []).includes(r.id))); g.dn = []; return g; });
-    groups = dnAttach(groups, D); groups.forEach(g => { g.items = g.items.map(r => partyRow(r, D, g.k)).sort(byUrgency); }); D.groups = groups;
+    groups = dnAttach(groups, D); groups.forEach(g => { g.items = g.items.map(r => partyRow(r, D, g.k)).sort((P.ci || 'az') === 'az' ? byMat : byUrgency); }); D.groups = groups;
     const gs = P.gs || 'att';
     groups.sort(gs === 'az' ? (a, b) => a.name.localeCompare(b.name) : gs === 'last' ? (a, b) => (a.last < b.last ? 1 : a.last > b.last ? -1 : 0) : (a, b) => (grpScore(b) - grpScore(a)) || !!b.sc - !!a.sc || (a.last < b.last ? 1 : -1));
-    const sortRow = `<div class="chips" style="margin:0 0 10px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Sort:')}</span>${[['att', 'Needs attention first'], ['last', 'Latest activity'], ['az', 'A–Z']].map(([k, l]) => `<button class="chip ${gs === k ? 'on' : ''}" data-gs="${k}">${t(l)}</button>`).join('')}</div>`;
+    const sortRow = `<div class="chips" style="margin:0 0 10px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Sort:')}</span>${[['att', 'Needs attention first'], ['last', 'Latest activity'], ['az', 'A–Z']].map(([k, l]) => `<button class="chip ${gs === k ? 'on' : ''}" data-gs="${k}">${t(l)}</button>`).join('')}</div><div class="chips" style="margin:0 0 10px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Items in a card:')}</span>${[['az', 'A–Z'], ['urg', 'Priority']].map(([k, l]) => `<button class="chip ${(P.ci || 'az') === k ? 'on' : ''}" data-ci="${k}">${t(l)}</button>`).join('')}</div>`;
     const docRow = (l, first) => `<div class="item" data-lpo="${l.id}" style="cursor:pointer"><div class="main"><div class="nm">${ndot(isNew('lpo', l.id))}${noAg(l) ? `<span class="badge ok">${t('Active')}</span> ${t('No agreement')}` : l.planned ? `<span class="badge warn">${t('Planned')}</span> ${t('Agreement not uploaded yet')}` : `<span dir="ltr">${esc(l.po_number)}</span>`} <span class="badge">${t(DOCT[l.doc_type || 'lpo'])}</span>${first ? ` <span class="badge">${t('first')}</span>` : ''}</div>
       <div class="meta">${fmt(l.po_date)}${isSC(l) ? '' : ' · ' + ((l.item_ids || []).map(id => R.find(r => r.id === id)?.material).filter(Boolean).map(esc).join(', ') || '–')}</div></div><span class="chev">›</span></div>`;
     return sortRow + groups.map(g => { const open = P.open?.[g.k] ?? false, pend = g.items.filter(r => !r.po && !r.del).length, stale = g.items.filter(r => r.stale).length;
@@ -3036,7 +3036,7 @@ Kindly sign and return the signed copies at your earliest convenience.
           catch (err) { toast(err.message, true); bs.disabled = false; } }; }
       if (!ed) { $$('[data-r]', el).forEach(x => x.onclick = () => { close(); procSheet(D.rows.find(r => String(r.id) === x.dataset.r), D); }); return; }
       el.guard = true;
-      $('#blq', el).oninput = e => { const q = e.target.value.toLowerCase(); $$('#bli .lpi', el).forEach(x => x.classList.toggle('hidden', !!q && !x.dataset.m.includes(q))); };
+      itemSort(el, '#bli', D); $('#blq', el).oninput = e => { const q = e.target.value.toLowerCase(); $$('#bli .lpi', el).forEach(x => x.classList.toggle('hidden', !!q && !x.dataset.m.includes(q))); };
       $('#blgo', el).onclick = async () => { const ids = $$('#bli input:checked', el).map(x => +x.value), bt = $('#blgo', el); bt.disabled = true;
         try { await api.setBoqLineItems(S.project.id, b.id, ids); toast(t('BOQ links saved')); close(); S.memo.proc = null; S.boqD = null; quiet(renderBoq); } catch (err) { toast(err.message, true); bt.disabled = false; } };
     });
@@ -3259,9 +3259,22 @@ Kindly sign and return the signed copies at your earliest convenience.
     M.forEach(([id, , , f]) => { const b = document.createElement('button'); b.id = id; b.hidden = true; b.onclick = f; $('main').appendChild(b); });
     if ($('#padd1')) $('#padd1').onclick = () => sheet(`<h2 style="margin:0 0 10px">${t('What do you want to add?')}</h2><div class="addgrid">${M.map(([id, ic, l]) => `<button data-am="${id}"><span class="ic">${ic}</span>${t(l)}</button>`).join('')}</div>`, el => $$('[data-am]', el).forEach(b => b.onclick = () => { $$('.sheet-bg').forEach(x => x.remove()); $('#' + b.dataset.am).click(); }));
   }
+  // 2.50.2 (Gerly, 28-Dec-2026): every list of items can be sorted; ticked items stay on top. The choice is kept on the device
+  const ISORT = [['az', 'A–Z'], ['disc', 'Discipline'], ['urg', 'Priority']], isortGet = () => { try { const v = localStorage.getItem('pc-isort'); return ISORT.some(([k]) => k === v) ? v : 'az'; } catch (e) { return 'az'; } };
+  const byName = (a, b) => String(a || '').trim().localeCompare(String(b || '').trim(), 'en', { sensitivity: 'base', numeric: true }), byMat = (a, b) => byName(a.material, b.material);
+  const IRANK = { polate: 0, podue: 1, sub: 2, appr: 2, await: 3, po: 4, dlate: 4, delivered: 5 };
+  const ICMP = { az: byMat, disc: (a, b) => byName(a.discipline, b.discipline) || byMat(a, b), urg: (a, b) => (IRANK[a.state] ?? 9) - (IRANK[b.state] ?? 9) || byMat(a, b) };
+  function itemSort(el, sel, D) {
+    const box = $(sel, el); if (!box) return; const bar = document.createElement('div'); bar.className = 'chips isort';
+    const go = m => { const m0 = new Map(D.rows.map(r => [r.id, r])); $$('.lpi', box).map(x => { const c = $('input', x); return { x, on: c.checked, r: m0.get(+c.value) || {} }; }).sort((p, q) => (q.on - p.on) || ICMP[m](p.r, q.r)).forEach(o => box.appendChild(o.x)); box.scrollTop = 0; $$('button', bar).forEach(b => b.classList.toggle('on', b.dataset.is === m)); };
+    bar.innerHTML = `<span class="small muted">${t('Sort:')}</span>` + ISORT.map(([k, l]) => `<button type="button" class="chip" data-is="${k}">${t(l)}</button>`).join(''); box.before(bar);
+    $$('button', bar).forEach(b => b.onclick = () => { try { localStorage.setItem('pc-isort', b.dataset.is); } catch (e) {} go(b.dataset.is); }); go(isortGet());
+  }
+  // items that leave another signed agreement: always asked, never silent
+  const askMove = (rows, name) => !rows.length || confirm([...rows.reduce((m, r) => m.set(r.sc.id, [...(m.get(r.sc.id) || []), r]), new Map()).values()].map(g => t('{m}: now under the signed agreement of {n}.', { m: g.map(r => r.material).join(', '), n: g[0].sc.supplier || g[0].sc.po_number })).join('\n') + '\n\n' + t('Move to {n}?', { n: name }));
   function planForm(D, ty0, act) {
     const pick = new Set(), names = [...new Set(D.lpos.map(l => l.supplier).filter(Boolean))].sort();
-    const lpi = r => `<label class="lpi" data-m="${esc((r.material + ' ' + (r.discipline || '')).toLowerCase())}"><input type="checkbox" value="${r.id}" ${r.sc ? 'disabled' : ''}><span>${esc(r.material)}<em>#${r.sn} · ${esc(r.discipline || '')} · ${t(pst(r)[1])}${r.sc ? ' · ' + t('under signed {n}', { n: esc(r.sc.supplier || '') }) : r.psc ? ' · ' + t(noAg(r.psc) ? 'Supplier: {n}' : 'Planned: {n}', { n: esc(r.psc.supplier || '') }) : ''}</em></span></label>`;
+    const lpi = r => `<label class="lpi" data-m="${esc((r.material + ' ' + (r.discipline || '')).toLowerCase())}"><input type="checkbox" value="${r.id}"><span>${esc(r.material)}<em>#${r.sn} · ${esc(r.discipline || '')} · ${t(pst(r)[1])}${r.sc ? ' · ' + t('under signed {n}', { n: esc(r.sc.supplier || '') }) : r.psc ? ' · ' + t(noAg(r.psc) ? 'Supplier: {n}' : 'Planned: {n}', { n: esc(r.psc.supplier || '') }) : ''}</em></span></label>`;
     sheet(`<h2 style="margin:0 0 4px">${t(act ? 'Active supplier' : ty0 === 'supplier' ? 'Planned supplier' : ty0 ? 'Planned subcontractor' : 'New supplier / subcontractor card')}</h2><div class="small muted">${t(act ? 'No agreement needed. Add his LPOs and delivery notes as usual.' : 'For an agreement that is not signed yet. Link its items now; upload the signed agreement on the card later.')}</div>${act ? `<button type="button" class="btn ghost block" id="plag" style="margin:12px 0">${t('I have a signed agreement')}</button>` : ''}
       <div class="field" style="margin-top:12px" ${ty0 ? 'hidden' : ''}><label>${t('Type')}</label><div class="chips" id="plt"><button class="chip on" data-t="subcontract">${t('Subcontract')}</button><button class="chip" data-t="supplier">${t('Supplier')}</button></div></div>
       <div class="field"><label>${t('Name')}</label><input class="input" id="pln" list="plnl" placeholder="${t('Company name')}"><datalist id="plnl">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>
@@ -3270,12 +3283,13 @@ Kindly sign and return the signed copies at your earliest convenience.
       <div class="field"><label>${t('Items')} <span class="muted small" id="plk"></span></label><input class="input sm" id="plq" data-nodraft placeholder="${t('Search material')}" style="margin-bottom:6px">
         <div class="lpo-items" id="pli">${D.rows.slice().sort((a, b) => (a.sn || 0) - (b.sn || 0)).map(lpi).join('')}</div></div>
       <button class="btn block" id="plgo">${t('Create the card')}</button>`, (el, close) => { el.guard = true; let type = ty0 || 'subcontract'; if ($('#plag', el)) $('#plag', el).onclick = () => { close(); lpoForm(D, { type: 'supplier' }); };
-      const cnt = () => { $('#plk', el).textContent = t('{n} selected', { n: pick.size }); }; cnt();
+      itemSort(el, '#pli', D); const cnt = () => { $('#plk', el).textContent = t('{n} selected', { n: pick.size }); }; cnt();
       $$('#plt [data-t]', el).forEach(c => c.onclick = () => { type = c.dataset.t; $$('#plt [data-t]', el).forEach(x => x.classList.toggle('on', x === c)); });
       $$('#pli input', el).forEach(c => c.onchange = () => { c.checked ? pick.add(+c.value) : pick.delete(+c.value); cnt(); el.touch(); });
       $('#plq', el).oninput = e => { const q = e.target.value.toLowerCase(); $$('#pli .lpi', el).forEach(x => x.classList.toggle('hidden', !!q && !x.dataset.m.includes(q))); };
       $('#plgo', el).onclick = async () => { const nm = $('#pln', el).value.trim(); if (!nm) return toast(t('Enter the name.'), true);
         const ex = D.lpos.find(x => x.planned && supKey(x.supplier) === supKey(nm)); if (ex && !confirm(t('{n} already has a card without an agreement. Create another one?', { n: nm }))) return;
+        if (!askMove(D.rows.filter(r => pick.has(r.id) && r.sc), nm)) return;
         const det = { scope: $('#pls', el).value.trim() || undefined, contact: $('#plc', el).value.trim() || undefined, phone: $('#plm', el).value.trim() || undefined, active: act ? true : undefined };
         const b = $('#plgo', el); b.disabled = true;
         try { const l = await api.addPlannedCard(S.project.id, { doc_type: type, supplier: nm, details: JSON.parse(JSON.stringify(det)) }, [...pick]);
@@ -3351,7 +3365,7 @@ Kindly sign and return the signed copies at your earliest convenience.
   // Gerly sets up a subcontract: which items are under it and which LPOs belong to it
   function scOrganise(l, D) {
     const items = D.rows.slice().sort((a, b) => (cardOf(b)?.id === l.id) - (cardOf(a)?.id === l.id) || (a.sn || 0) - (b.sn || 0));
-    const lpos = D.lpos.filter(x => !isSC(x));
+    const lpos = D.lpos.filter(x => !isSC(x)).sort((a, b) => (b.parent_id === l.id) - (a.parent_id === l.id) || byName(a.supplier, b.supplier) || (a.po_date < b.po_date ? 1 : -1));
     const nm = id => D.lpos.find(x => x.id === id)?.supplier || '';
     sheet(`<h2 style="margin:0 0 4px">${t(isSup(l) ? 'Organise supplier' : 'Organise subcontract')}</h2><div class="small muted">${esc(l.supplier || '')} · ${noAg(l) ? t('Active') : l.planned ? t('Planned') : `<span dir="ltr">${esc(l.po_number)}</span>`}</div>
       <div class="field" style="margin-top:12px"><label>${t('Items under this subcontract')} <span class="muted small" id="oic"></span></label><input class="input sm" id="oq" placeholder="${t('Search material')}" style="margin-bottom:6px">
@@ -3359,10 +3373,11 @@ Kindly sign and return the signed copies at your earliest convenience.
       <div class="field"><label>${t('LPOs of this subcontractor')}</label>
         <div class="lpo-items" id="olp">${lpos.length ? lpos.map(x => `<label class="lpi"><input type="checkbox" value="${x.id}" ${x.parent_id === l.id ? 'checked' : ''}><span dir="ltr">${esc(x.po_number)}<em>${esc(x.supplier || '')} · ${fmt(x.po_date)}${x.parent_id && x.parent_id !== l.id ? ' · ' + t('now under {n}', { n: esc(nm(x.parent_id)) }) : ''}</em></span></label>`).join('') : `<p class="small muted">${t('No LPOs yet.')}</p>`}</div></div>
       <button class="btn block" id="ogo">${t('Save')}</button>`, (el, close) => { el.guard = true;
-      const cnt = () => { $('#oic', el).textContent = t('{n} selected', { n: $$('#oit input:checked', el).length }); }; cnt();
+      itemSort(el, '#oit', D); const cnt = () => { $('#oic', el).textContent = t('{n} selected', { n: $$('#oit input:checked', el).length }); }; cnt();
       $$('#oit input', el).forEach(c => c.onchange = cnt);
       $('#oq', el).oninput = e => { const q = e.target.value.toLowerCase(); $$('#oit .lpi', el).forEach(x => x.classList.toggle('hidden', !!q && !x.dataset.m.includes(q))); };
       $('#ogo', el).onclick = async () => {
+        if (!askMove(D.rows.filter(r => r.sc && r.sc.id !== l.id && $(`#oit input[value="${r.id}"]`, el)?.checked), l.supplier || l.po_number || '')) return;
         const b = $('#ogo', el); b.disabled = true;
         try { await api.organiseSubcontract(l, $$('#oit input:checked', el).map(c => +c.value), $$('#olp input:checked', el).map(c => +c.value));
           toast(t('Saved')); close(); quiet(renderProcurement); } catch (err) { toast(err.message, true); b.disabled = false; }
@@ -3567,6 +3582,7 @@ Document Controller – MABANI`;
     $$('[data-pdc]').forEach(b => b.onclick = () => { S.pnew = false; P.dc = msel(P.dc, b.dataset.pdc); soft(renderProcurement); });
     $$('[data-sort]').forEach(b => b.onclick = () => { P.sort = b.dataset.sort; soft(renderProcurement); });
     $$('[data-gs]').forEach(b => b.onclick = () => { P.gs = b.dataset.gs; soft(renderProcurement); });
+    $$('[data-ci]').forEach(b => b.onclick = () => { P.ci = b.dataset.ci; renderProcurement(); });
     if ($('#pq')) $('#pq').oninput = e => { S.pnew = false; P.q = e.target.value; clearTimeout(P.tq); P.tq = setTimeout(() => soft(renderProcurement).then(() => { const q = $('#pq'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }), 350); };
     $$('[data-r]').forEach(el => el.onclick = () => procSheet(R.find(r => String(r.id) === el.dataset.r), D));
     $$('[data-org]').forEach(b => b.onclick = () => scOrganise(D.lpos.find(x => String(x.id) === b.dataset.org), D));
@@ -3596,7 +3612,7 @@ Document Controller – MABANI`;
         const rs = D.rows.filter(r => pick.has(r.id)); $('#ecnt', el).textContent = t('{n} selected', { n: rs.length });
         $('#eqty', el).innerHTML = rs.length ? rs.map(r => `<div class="qrow"><div class="small" style="flex:1;min-width:0">${esc(r.material)}</div><input class="input sm" data-iq="${r.id}" data-k="q" inputmode="decimal" dir="ltr" placeholder="${t('Qty')}" value="${esc(Q[r.id]?.q ?? '')}" style="width:96px"><input class="input sm" data-iq="${r.id}" data-k="u" list="unitl" placeholder="${t('Unit')}" value="${esc(Q[r.id]?.u || '')}" style="width:76px"></div>${shareRow(Q[r.id], k => `data-iq="${r.id}" data-k="${k}"`)}`).join('')
           : `<p class="small muted" style="margin:0">${t('Tick the items first.')}</p>`; };
-      rows();
+      itemSort(el, '#eit', D); rows();
       $$('#eit input', el).forEach(c => c.onchange = () => { c.checked ? pick.add(+c.value) : pick.delete(+c.value); rows(); });
       $('#eq', el).oninput = e => { const q = e.target.value.toLowerCase(); $$('#eit .lpi', el).forEach(x => x.classList.toggle('hidden', !!q && !x.dataset.m.includes(q))); };
       $('#ego', el).onclick = async () => {
@@ -3641,7 +3657,7 @@ Document Controller – MABANI`;
         setFiles: fs => { files = fs; $('#lfn', el).textContent = files.length === 1 ? files[0].name : t('{n} photos', { n: files.length }); },
         setExtra: o => { if (o.type && o.type !== type) $(`#ltype [data-t="${o.type}"]`, el)?.click(); } };
       if (pre.item) { const c = $(`#lit input[value="${pre.item}"]`, el); if (c) { c.checked = true; c.closest('.lpi').parentNode.prepend(c.closest('.lpi')); } $('#lcnt', el).textContent = t('{n} selected', { n: 1 }); }
-      setTimeout(() => qtyRows(), 0);
+      itemSort(el, '#lit', D); setTimeout(() => qtyRows(), 0);
       $$('#ltype [data-t]', el).forEach(b => b.onclick = () => { if (type !== b.dataset.t) el.touch?.(); type = b.dataset.t; $$('#ltype [data-t]', el).forEach(x => x.classList.toggle('on', x === b));
         const sc = isSC(type), sp = isSup(type);
         $('#lnol', el).textContent = t(sp ? 'Agreement / reference no.' : sc ? 'Subcontract no.' : 'LPO number'); $('#ldtl', el).textContent = t(sp ? 'Agreement date' : sc ? 'Award date' : 'LPO date');
@@ -3695,7 +3711,7 @@ Document Controller – MABANI`;
         if (!files.length) return toast(t('Attach the file.'), true);
         if (!no || !dt) return toast(t('Enter the number and date.'), true);
         if (dt > today()) return toast(t('The date cannot be in the future.'), true);
-        if (isSC(type)) { const other = D.rows.filter(r => pick.has(r.id) && r.sc); if (other.length && !confirm(t('{m} is already under a subcontract. Move it to this one?', { m: other.map(r => r.material).join(', ') }))) return; }
+        if (isSC(type) && !askMove(D.rows.filter(r => pick.has(r.id) && r.sc), su || no)) return;
         if (!pick.size) return toast(t('Tick at least one item.'), true);
         if (!isSC(type) && badShare()) return toast(t('The quantity on the LPO cannot be less than this project’s quantity.'), true);
         if (D.lpos.some(l => (l.po_number || '').toLowerCase() === no.toLowerCase()) && !confirm(t('LPO {n} was already entered. Add it again?', { n: no }))) return;
@@ -3776,7 +3792,7 @@ Document Controller – MABANI`;
   }
   // correct a saved delivery note (number, dates, supplier, item, quantity, LPO reference) – the procurement team, like "Edit LPO"
   function dnEdit(d, D) {
-    const rows = D.rows.slice().sort((a, b) => ((b.id === d.procurement_item_id) - (a.id === d.procurement_item_id)) || a.sn - b.sn);
+    const rows = D.rows.slice().sort((a, b) => ((b.id === d.procurement_item_id) - (a.id === d.procurement_item_id)) || byMat(a, b));
     sheet(`<h2 style="margin:0 0 4px">${t('Edit delivery note')}</h2><div class="small muted">${t('Correct the details, the item and the quantity. The file stays the same.')}</div>
       <div class="two" style="margin-top:10px"><div class="field"><label>${t('DN number')}</label><input class="input" id="xno" dir="ltr" value="${esc(d.dn_number || '')}"></div><div class="field"><label>${t('DN date (printed)')}</label><input class="input" type="date" id="xpd" max="${today()}" value="${esc(d.printed_date || '')}"></div></div>
       <div class="field"><label>${t('Received on site')}</label><input class="input" type="date" id="xdt" max="${today()}" value="${esc(d.received_date || '')}"></div>
@@ -3801,7 +3817,7 @@ Document Controller – MABANI`;
   const squashRef = x => String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   function dnForm(D, pre = {}) {
     const byId = {}; D.rows.forEach(r => byId[r.id] = r);
-    const open = D.rows.filter(r => r.po && !r.del), rest = D.rows.filter(r => !(r.po && !r.del));
+    const open = D.rows.filter(r => r.po && !r.del).sort(byMat), rest = D.rows.filter(r => !(r.po && !r.del)).sort(byMat);
     sheet(`<h2 style="margin:0 0 10px">${t('Add delivery note')}</h2>
         <button type="button" class="btn block" id="dscan">${I.cam} ${t('Scan document')}</button>
         <label class="drop" for="df2" style="margin-top:8px;padding:12px"><div><b id="dfn">${t('…or choose a PDF / photos')}</b></div><div class="small muted">${t('Several photos become one PDF')}</div></label>
