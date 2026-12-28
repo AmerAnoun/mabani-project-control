@@ -744,3 +744,4 @@ details.m3-more > summary { justify-content: space-between; list-style: none; } 
 
 /* 2.50.2 */ .isort { align-items: center; margin: 0 0 6px; }
 /* 2.50.3 */ .fev { font-weight: 400; margin: 2px 0 0; line-height: 1.4; } ul.fev, .fev ul { padding-inline-start: 18px; } .fev li { margin: 2px 0; } details.fev summary { cursor: pointer; color: var(--teal-d, #4b7f88); padding: 6px 0; }
+/* 2.52.0 */ .ahb { position: relative; height: 10px; margin: 6px 0; border-radius: 5px; background: repeating-linear-gradient(90deg, var(--lteal) 0 calc(16.667% - 1px), var(--white) calc(16.667% - 1px) 16.667%); overflow: hidden; } .ahb i { position: absolute; top: 0; bottom: 0; border-radius: 5px; background: var(--ok); } .ahb i.bad { background: var(--late); } .ahb i.warn { background: #E0A63A; } .ahb i.run { background: var(--slate); }
