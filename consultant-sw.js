@@ -1,0 +1,4 @@
+/* phone alerts of the consultant's page only (scope consultant.html). Nothing is cached. */
+self.addEventListener('install', () => self.skipWaiting()); self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+self.addEventListener('push', e => { let d = {}; try { d = e.data.json(); } catch (x) {} e.waitUntil(self.registration.showNotification(d.title || 'MABANI', { body: d.body || '', icon: 'img/icon-192.png', badge: 'img/icon-192.png', tag: d.tag, renotify: !!d.tag, data: { url: /^consultant\.html#k=[0-9a-f]{64}$/.test(d.url || '') ? d.url : 'consultant.html' } })); });
+self.addEventListener('notificationclick', e => { e.notification.close(); const u = new URL(e.notification.data.url, self.location.href).href; e.waitUntil(self.clients.matchAll({ type: 'window' }).then(cs => { const c = cs.find(x => x.url.split('#')[0] === u.split('#')[0]); if (c) { c.postMessage('refresh'); return c.focus(); } return self.clients.openWindow(u); })); });
