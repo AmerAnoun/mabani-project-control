@@ -23,10 +23,12 @@
   }
   const PARTY = /propert|estate|developments?|rapid building|mabani|consultan|property management|municipality|ministry|authority|government|police|university|hospital|school|bank|insurance/i, CERT = /bureau veritas|lloyd|t[üu]v|sgs|intertek|exova|dnv|ul llc|certif|accredit|laborator|testing|inspection/i;
   const party = s => PARTY.test(s) || !!(root.FormReader.skip && root.FormReader.skip.test(s));      // skip: the parties of the open project
+  // a neighbouring label is not a value ("Supplier:  Discipline:")
+  const LABEL = /^(?:discipline|suppliers?|sub-?contractors?|manufacturers?|brand|model|items?|material|description|dates?|project|client|consultant|contractor|country|origin|location|scope|quantity|qty|units?|remarks?|comments?|type|size|reference|ref|code|name|status|signature|title|approved|submitted|page|rev|revision|n\/?a|nil|none|tbc|tba)\b[\s\w.\/]{0,10}$/i;
   const CO = /\b((?:[A-Z][\w&.'’-]*|&|and|for|of|the)(?:\s+(?:[A-Z][\w&.'’-]*|&|and|for|of)){0,6}?)\s*,?\s*(?:-\s*)?(?:Sole Proprietorship\s*)?\(?(L\.?\s?L\.?\s?C\.?|FZCO|FZE|FZ-LLC|W\.?L\.?L\.?|P\.?J\.?S\.?C\.?|Ltd\.?|Limited|GmbH|S\.?p\.?A\.?|Est\.)\)?(?![a-z])/g;
   // the supplier's own pages
   async function propose(pdf, name, first, need) {
-    const got = {}, co = new Map(), tm = new Map(), div = [], N = Math.min(pdf.numPages, 80), set = (n, v, p, w) => { v = cl(v).replace(/^M\/?s\.?\s*/i, ''); if (v.length < 2 || v.length > 90 || party(v) && n !== 'item') return; if (!got[n] || got[n].w < w) got[n] = { v, p, w }; };
+    const got = {}, co = new Map(), tm = new Map(), div = [], N = Math.min(pdf.numPages, 80), set = (n, v, p, w) => { v = cl(v).replace(/^M\/?s\.?\s*/i, ''); if (n !== 'item' && LABEL.test(v)) return; if (v.length < 2 || v.length > 90 || party(v) && n !== 'item') return; if (!got[n] || got[n].w < w) got[n] = { v, p, w }; };
     for (let p = first; p <= N; p++) {
       const g = await pdf.getPage(p), R = rows((await g.getTextContent()).items); g.cleanup(); const t = R.map(r => r.t).join('\n'), n = t.replace(/\s/g, '').length; if (n && n < 70) div.push([p, t]); if (!n) continue;
       const val = (r, i, re) => { let s = r.c[i].s; if (!s.includes(':') && r.c[i + 1] && /^:/.test(r.raw[i + 1])) s += ' :'; const m = s.match(re); if (!m) return null; const v = cl(s.slice(m[0].length)); if (v) return v; const nx = r.c.slice(i + 1).map(c => c.s).find(x => x && x !== ':'); return nx || ''; };
