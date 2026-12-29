@@ -58,7 +58,7 @@
       case 'hse': return L(ar, `Weekly HSE report ${x.no} issued (cut-off ${day(x.d)})`, `صدر تقرير السلامة الأسبوعي ${v(x.no)} (تاريخ القطع ${d(x.d)})`);
       case 'dsr': return L(ar, `Daily site report ${x.no} issued for ${day(x.d)}`, `صدر التقرير اليومي ${v(x.no)} ليوم ${d(x.d)}`);
       case 'dsrback': return L(ar, `Daily site report ${x.no} (${day(x.d)}) returned by the consultant: ${x.why}`, `أعاد الاستشاري التقرير اليومي ${v(x.no)} (${d(x.d)}): ${v(x.why)}`);
-      case 'subdl': return L(ar, `Submittal documents downloaded: ${x.m} (${ref(x.ref)}${i(x.rev, ` Rev.0${x.rev}`)})`, `تم تنزيل مستندات التقديم: ${v(x.m)} (${v(ref(x.ref) + i(x.rev, ` Rev.0${x.rev}`))})`);
+      case 'subdl': return x.who ? L(ar, `${x.who} downloaded: ${x.m} (${ref(x.ref)}${i(x.rev, ` Rev.0${x.rev}`)})`, `${v(x.who)}: تم تنزيل ${v(x.m)} (${v(ref(x.ref) + i(x.rev, ` Rev.0${x.rev}`))})`) : L(ar, `Submittal documents downloaded: ${x.m} (${ref(x.ref)}${i(x.rev, ` Rev.0${x.rev}`)})`, `تم تنزيل مستندات التقديم: ${v(x.m)} (${v(ref(x.ref) + i(x.rev, ` Rev.0${x.rev}`))})`);
       case 'subdue': return L(ar, `Revised submittal is late: ${x.m} (${ref(x.ref)} Rev.0${x.rev}), needed by ${day(x.d)}`, `تأخّر التقديم المعدّل: ${v(x.m)} (${v(ref(x.ref) + ' Rev.0' + x.rev)})، مطلوب في ${d(x.d)}`);
       case 'dsrsigned': return L(ar, `Daily site report ${x.no} signed by the consultant (${day(x.d)})`, `وقّع الاستشاري التقرير اليومي ${v(x.no)} (${d(x.d)})`);
       case 'report': case 'report2': return L(ar, `${x.ty || 'Weekly'} report ${x.no} issued${x.a === 'report2' ? ' again' : ''} (cut-off ${day(x.d)})`, `${x.a === 'report2' ? 'أُعيد إصدار' : 'صدر'} التقرير ${x.ty === 'Monthly' ? 'الشهري' : 'الأسبوعي'} ${v(x.no)} (تاريخ القطع ${d(x.d)})`);
@@ -67,6 +67,7 @@
       case 'issuex': return L(ar, `Key issue closed: ${x.m}`, `أُغلقت مسألة رئيسية: ${v(x.m)}`);
       case 'aut': { const S = STG[x.s] || [x.s, x.s], w = String(x.st || ''), nm = v(J([x.m]) || x.ref), dt = J([i(x.sub, L(ar, `submitted ${day(x.sub)}`, `التقديم ${d(x.sub)}`)), i(x.app, L(ar, `approved ${day(x.app)}`, `الاعتماد ${d(x.app)}`))]);
         const only = !ar && dt && new RegExp('^' + w + '$', 'i').test(x.app ? 'approved' : 'submitted'); return L(ar, `Authority, ${nm} – ${S[0]}: ${only ? dt : w + i(dt, ` (${dt})`)}`, `الجهات الرسمية، ${nm} – ${S[1]}: ${AST[w] || v(w)}${i(dt, ` (${dt})`)}`) + i(x.au, `. ${v(x.au)}`); }
+      case 'autrem': return L(ar, x.st ? `Authority, ${x.m}: remarks: ${x.st}` : `Authority, ${x.m}: remarks removed`, x.st ? `الجهات الرسمية، ${v(x.m)}: ملاحظات: ${v(x.st)}` : `الجهات الرسمية، ${v(x.m)}: حُذفت الملاحظات`);
       case 'autval': return L(ar, `Authority, ${x.m}: valid until ${x.st}`, `الجهات الرسمية، ${v(x.m)}: صالح حتى ${v(x.st)}`);
       case 'autnew': return L(ar, `Authority item added: ${x.m} (${x.ref})`, `أُضيف بند في الجهات الرسمية: ${v(x.m)} (${v(x.ref)})`);
       case 'aut0': return L(ar, 'Authority Matrix saved, no change in dates or status', 'حُفظت مصفوفة الجهات الرسمية بدون تغيير في التواريخ أو الحالات');

@@ -16,6 +16,9 @@
   const na = v => /^[–-]$/.test(txt(v));
   const rowsOf = (XLSX, ws) => XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null });
 
+  // column T "Remarks / Gate": the gate (from the programme) first, the remarks after it, on a new line or after the first full stop
+  const splitGate = v => { const s = v === null || v === undefined ? '' : String(v).replace(/\r\n?/g, '\n').trim(); if (!/^Gate:/i.test(s)) return { gate: null, remarks: s || null }; const m = /^(.*?)(?:\n|\. +| (?=Consultant approval))([\s\S]+)$/.exec(s); return m ? { gate: txt(m[1]), remarks: m[2].trim() || null } : { gate: txt(s).replace(/\.$/, ''), remarks: null }; };
+
   function authority(XLSX, wb) {
     const ws = wb.Sheets['Authority Matrix'] || wb.Sheets[wb.SheetNames[0]];
     const R = rowsOf(XLSX, ws);
@@ -28,7 +31,7 @@
       const a = txt(r[0]);
       if (/^Notes:?$/i.test(a)) break;
       if (!/^P\d+-AUT-\d+/.test(a)) { if (a) group = a; continue; }
-      items.push({ ref: a, authority: group, item: txt(r[1]), drawings: stage(r, 2), stage: stage(r, 7), final: stage(r, 12), validity: txt(r[17]) || null, responsible: txt(r[18]) || null, gate: txt(r[19]) || null });
+      items.push({ ref: a, authority: group, item: txt(r[1]), drawings: stage(r, 2), stage: stage(r, 7), final: stage(r, 12), validity: txt(r[17]) || null, responsible: txt(r[18]) || null, ...splitGate(r[19]) });
     }
     if (!items.length) throw new Error('No authority items found (Ref. No. like ' + window.PC_CODE + '-AUT-01).');
     return { title: txt(R[0] && R[0].find(v => v)) || 'Authority Matrix', items };
@@ -105,7 +108,7 @@
       const active = inPeriod(s.sub_act) || inPeriod(s.app_act) || (s.sub_act && !approved) || overdue || (!approved && (due(s.sub_plan) || due(s.app_plan)));
       if (!active) continue;
       const status = approved ? `Approved${s.app_act ? ' ' + s.app_act : ''}` : s.sub_act ? `Submitted ${s.sub_act} – under review` : overdue ? 'Overdue' : 'Not started';
-      out.push({ ref: it.ref, item: `${it.item} – ${NAMES[k]}`, authority: it.authority, required: (it.gate || '').replace(/^Gate:\s*/, ''), status, plan: s.app_plan || s.sub_plan, overdue, approved, sub_plan: s.sub_plan, app_plan: s.app_plan });
+      out.push({ ref: it.ref, item: `${it.item} – ${NAMES[k]}`, authority: it.authority, required: (splitGate(it.gate).gate || it.gate || '').replace(/^Gate:\s*/, ''), status, plan: s.app_plan || s.sub_plan, overdue, approved, sub_plan: s.sub_plan, app_plan: s.app_plan });
     }
     return out.sort((a, b) => (a.plan || '').localeCompare(b.plan || ''));
   }
@@ -194,6 +197,6 @@
     return out.filter(p => !known.has(p.key));
   }
 
-  const api = { authority, pcps, equipmentPlan, pcpsStatus, nocRows, linkAuthority, syncAuthority, p6Feed, proposeRisks };
+  const api = { splitGate, authority, pcps, equipmentPlan, pcpsStatus, nocRows, linkAuthority, syncAuthority, p6Feed, proposeRisks };
   if (typeof module !== 'undefined') module.exports = api; else root.Registers = api;
 })(this);
