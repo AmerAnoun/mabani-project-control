@@ -65,10 +65,11 @@
       async saveDelay(pid, id, f) { return chk(id ? await sb.from('delay_events').update(f).eq('id', id).select().single() : await sb.from('delay_events').insert({ project_id: pid, ...f }).select().single()); },
       async delDelay(id) { await this.delRow('delay_events', id); },
       // 2.53.0: signing link for the consultant
-      async clinks(pid) { return chk(await sb.from('consultant_links').select('id, name, title, status, stop_reason, locked_until, last_open, created_at').eq('project_id', pid).order('created_at', { ascending: false }).limit(20)); },
+      async clinks(pid) { return chk(await sb.from('consultant_links').select('id, name, title, status, stop_reason, locked_until, last_open, created_at, pin_at, reset_at').eq('project_id', pid).order('created_at', { ascending: false }).limit(20)); },
       async clinkStatus(pid) { return chk(await sb.rpc('consultant_status', { p: pid })); },
       async clinkNew(pid, f) { return chk(await sb.rpc('consultant_link_create', { p: pid, who: f.name, job: f.title, mail: f.email, renew: !!f.renew, l: f.link || null })); },
       async clinkShow(pid, id) { return chk(await sb.rpc('consultant_link_show', { p: pid, l: id || null })); },
+      async clinkReset(l) { return chk(await sb.rpc('consultant_link_reset', { l })); },
       async clinkStop(id) { return chk(await sb.rpc('consultant_link_stop', { l: id })); },
       async clinkRemind(pid, note) { return chk(await sb.rpc('consultant_remind', { p: pid, note })); },
       async cbacks(pid) { return chk(await sb.from('consultant_actions').select('daily_id, name, comment, at').eq('project_id', pid).eq('kind', 'return').order('at', { ascending: false }).limit(200)); },
