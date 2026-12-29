@@ -2,7 +2,7 @@
 (function () {
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';'), u64 = s => btoa(unescape(encodeURIComponent(s))).replace(/.{76}/g, '$&\r\n'), enc = s => /^[\x20-\x7e]*$/.test(s) ? s : '=?UTF-8?B?' + btoa(unescape(encodeURIComponent(s))) + '?=', safe = s => String(s).replace(/[^\w .()-]+/g, ' ').replace(/\s+/g, ' ').trim();
   const b64 = async bytes => { const s = await new Promise((r, j) => { const f = new FileReader(); f.onload = () => r(String(f.result).split(',')[1] || ''); f.onerror = j; f.readAsDataURL(new Blob([bytes])); }); return s.replace(/.{76}/g, '$&\r\n'); };
-  const html = o => `<html><body style="font-family:Calibri,Arial,sans-serif;font-size:11pt">${esc(o.body).replace(/\n/g, '<br>').replace(/\[\[(.+?)\|(https:.+?)\]\]/g, (m, a, u) => `<a href="${u}">${a}</a>`)}${o.sig ? '<br><img src="cid:pmcs-sig" alt="" style="max-width:624px">' : ''}</body></html>`;
+  const html = o => `<html><body style="font-family:${o.font || "Calibri,Arial,sans-serif"};font-size:${o.size || "11pt"}">${esc(o.body).replace(/\n/g, '<br>').replace(/\[\[(.+?)\|(https:.+?)\]\]/g, (m, a, u) => `<a href="${u}">${a}</a>`)}${o.sig ? '<br><img src="cid:pmcs-sig" alt="" style="max-width:624px">' : ''}</body></html>`;
   // o: { to: [], cc: [], subject, body (links as [[text|https://…]]), sig: data URL, file: { name, bytes } }
   async function eml(o) {
     const bd = '----=_PMCS_' + Math.random().toString(36).slice(2), b2 = bd + '_r', g = /^data:image\/(png|jpeg);base64,/.exec(o.sig || ''), h = html({ ...o, sig: !!g }), P = ['Content-Type: text/html; charset="utf-8"', 'Content-Transfer-Encoding: base64', '', u64(h), ''], L = [];
