@@ -1,13 +1,13 @@
 /* Offline shell: the app opens without signal (and at once, from the saved copy); data needs a connection. */
-const CACHE = 'pc-shell-v2.53.0';
-const SHELL = ['./', 'index.html', 'css/app.css', 'js/config.js', 'js/vendor/supabase.js', 'js/i18n.js', 'js/xer.js', 'js/dashlog.js', 'js/finance.js', 'js/feedtext.js', 'js/api.js', 'js/app.js', 'js/xlsxmedia.js', 'js/hsereport.js', 'js/sublog.js', 'js/rules.js', 'js/dashcalc.js', 'js/dashxlsx.js', 'js/dashpage.js', 'js/registers.js', 'js/deckfill.js', 'js/deckreports.js', 'js/logpdf.js', 'js/logedit.js', 'js/offline.js', 'js/backup.js', 'js/scan.js', 'js/model3d.js',
+const CACHE = 'pc-shell-v2.54.0';
+const SHELL = ['./', 'index.html', 'css/app.css', 'js/config.js', 'js/vendor/supabase.js', 'js/i18n.js', 'js/xer.js', 'js/dashlog.js', 'js/finance.js', 'js/feedtext.js', 'js/api.js', 'js/app.js', 'js/xlsxmedia.js', 'js/hsereport.js', 'js/sublog.js', 'js/rules.js', 'js/dashcalc.js', 'js/dashxlsx.js', 'js/dashpage.js', 'js/registers.js', 'js/deckfill.js', 'js/deckreports.js', 'js/logpdf.js', 'js/logedit.js', 'js/submit.js', 'js/subform.js', 'js/subcheck.js', 'js/subreader.js', 'js/mailer.js', 'js/offline.js', 'js/backup.js', 'js/scan.js', 'js/model3d.js',
   'fonts/Cairo.ttf', 'img/logo-light.svg', 'img/logo-dark.svg', 'img/chevrons.svg', 'img/icon-192.png', 'img/icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== 'pc-files').map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;   // never cache data calls
-  if (u.pathname.endsWith('/consultant.html')) return;      // 2.53.0: the consultant's page is not the app
+  if (/\/(consultant|file)\.html$/.test(u.pathname)) return;      // the consultant's pages are not the app
   // 2.47.0: the app opens from the copy saved on the device. A new version is downloaded as one complete set when sw.js changes, so old and new files are never mixed.
   e.respondWith(caches.open(CACHE).then(async c => (await (e.request.mode === 'navigate' ? c.match('index.html') : c.match(e.request, { ignoreSearch: true }))) || fetch(e.request)));
 });
