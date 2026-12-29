@@ -25,8 +25,8 @@
       case 'returned': return L(ar, `Progress entry returned to ${x.to}: ${x.m || x.id}`, `أُعيد إدخال الإنجاز إلى ${v(x.to)}: ${v(x.m || x.id)}`) + i(x.why, ` – ${v(x.why)}`);
       case 'approved': return L(ar, `P6 update ${x.no} approved (cut-off ${day(x.d)})`, `اعتُمد تحديث P6 ${v(x.no)} (تاريخ القطع ${d(x.d)})`);
       case 'log': { const T = LOG[x.log] || [String(x.log || '').replace(/ Log$/, ''), v(x.log), 0], f = T[2], nm = v(`${x.m}${i(x.rev != null, ` Rev.0${x.rev}`)}${i(x.ref, ` (${ref(x.ref)})`)}`);
-        if (x.t === 'appr') return L(ar, `${T[0]} ${x.code === 'A' ? 'approved (A)' : 'approved as noted (B)'}: ${nm}`, `${T[1]}: ${st(x.code, 1)} – ${nm}`);
-        if (x.t === 'ret') return L(ar, `${T[0]} ${x.code === 'D' ? 'rejected (D)' : 'returned, revise and resubmit (C)'}: ${nm}`, `${T[1]}: ${st(x.code, 1)} – ${nm}`);
+        if (x.t === 'appr') return L(ar, `${T[0]} ${x.code === 'A' ? 'approved (A)' : 'approved as noted (B)'}: ${nm}`, `${T[1]}: ${st(x.code, 1)} – ${nm}`) + i(x.lpo, L(ar, '. Ready for LPO', '. جاهز لأمر الشراء'));
+        if (x.t === 'ret') return L(ar, `${T[0]} ${x.code === 'D' ? 'rejected (D)' : x.log === 'MIR Log' ? 'rejected (C)' : 'returned, revise and resubmit (C)'}: ${nm}`, `${T[1]}: ${x.log === 'MIR Log' && x.code === 'C' ? 'مرفوض (C)' : st(x.code, 1)} – ${nm}`);
         if (x.t === 'sub') return L(ar, `${T[0]} submitted to the consultant: ${nm}`, `${T[1]}: ${f ? 'قُدّمت' : 'قُدّم'} إلى الاستشاري – ${nm}`);
         if (x.t === 'added') return L(ar, `${T[0]} added to the log: ${nm}`, `${T[1]}: ${f ? 'أُضيفت' : 'أُضيف'} إلى السجل – ${nm}`) + i(x.st && x.st !== 'NS', `, ${st(x.st, ar)}`);
         if (x.t === 'removed') return L(ar, `${T[0]} removed from the log: ${nm}`, `${T[1]}: ${f ? 'حُذفت' : 'حُذف'} من السجل – ${nm}`);
@@ -58,6 +58,8 @@
       case 'hse': return L(ar, `Weekly HSE report ${x.no} issued (cut-off ${day(x.d)})`, `صدر تقرير السلامة الأسبوعي ${v(x.no)} (تاريخ القطع ${d(x.d)})`);
       case 'dsr': return L(ar, `Daily site report ${x.no} issued for ${day(x.d)}`, `صدر التقرير اليومي ${v(x.no)} ليوم ${d(x.d)}`);
       case 'dsrback': return L(ar, `Daily site report ${x.no} (${day(x.d)}) returned by the consultant: ${x.why}`, `أعاد الاستشاري التقرير اليومي ${v(x.no)} (${d(x.d)}): ${v(x.why)}`);
+      case 'subdl': return L(ar, `Submittal documents downloaded: ${x.m} (${ref(x.ref)}${i(x.rev, ` Rev.0${x.rev}`)})`, `تم تنزيل مستندات التقديم: ${v(x.m)} (${v(ref(x.ref) + i(x.rev, ` Rev.0${x.rev}`))})`);
+      case 'subdue': return L(ar, `Revised submittal is late: ${x.m} (${ref(x.ref)} Rev.0${x.rev}), needed by ${day(x.d)}`, `تأخّر التقديم المعدّل: ${v(x.m)} (${v(ref(x.ref) + ' Rev.0' + x.rev)})، مطلوب في ${d(x.d)}`);
       case 'dsrsigned': return L(ar, `Daily site report ${x.no} signed by the consultant (${day(x.d)})`, `وقّع الاستشاري التقرير اليومي ${v(x.no)} (${d(x.d)})`);
       case 'report': case 'report2': return L(ar, `${x.ty || 'Weekly'} report ${x.no} issued${x.a === 'report2' ? ' again' : ''} (cut-off ${day(x.d)})`, `${x.a === 'report2' ? 'أُعيد إصدار' : 'صدر'} التقرير ${x.ty === 'Monthly' ? 'الشهري' : 'الأسبوعي'} ${v(x.no)} (تاريخ القطع ${d(x.d)})`);
       case 'issue': return L(ar, `Key issue raised: ${x.m}`, `مسألة رئيسية جديدة: ${v(x.m)}`);

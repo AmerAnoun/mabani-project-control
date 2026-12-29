@@ -12,6 +12,9 @@
   const unq = sh => sh.slice(0, -1).replace(/^'|'$/g, '').replace(/''/g, "'").trim(), dn = (r, at) => r >= at && r < MAXR ? r + 1 : r;
   const shiftF = (f, own, target, at) => refs(f, (x, m) => (x.sh ? unq(x.sh) === target : own) ? x.sh + x.c1 + x.d1 + dn(x.r1, at) + (x.r2 ? ':' + x.c2 + x.d2 + dn(x.r2, at) : '') : m);
   const shiftA = (a, at) => a.split(/\s+/).map(q => q.replace(/(\$?[A-Z]+\$?)(\d+)/g, (m, c, r) => c + dn(+r, at))).join(' ');
+  // one row less: a reference to a row below moves up, a range that holds the row gets shorter; `hit` tells when a formula points to that row alone
+  const upF = (f, own, target, at, hit) => refs(f, (x, m) => { if (!(x.sh ? unq(x.sh) === target : own)) return m; if (!x.r2) { if (x.r1 === at) hit && hit(); return x.sh + x.c1 + x.d1 + (x.r1 > at && x.r1 < MAXR ? x.r1 - 1 : x.r1); } if (x.r1 === at && x.r2 === at) hit && hit(); return x.sh + x.c1 + x.d1 + (x.r1 > at ? x.r1 - 1 : x.r1) + ':' + x.c2 + x.d2 + (x.r2 >= at && x.r2 < MAXR ? x.r2 - 1 : x.r2); });
+  const upA = (a, at) => a.split(/\s+/).map(q => { const [p, z] = q.split(':'), n = s => +s.replace(/\D+/g, ''), c = s => s.replace(/\d+/g, ''); if (z === undefined) return n(p) === at ? '' : c(p) + (n(p) > at ? n(p) - 1 : n(p)); if (n(p) === at && n(z) === at) return ''; return c(p) + (n(p) > at ? n(p) - 1 : n(p)) + ':' + c(z) + (n(z) >= at && n(z) < MAXR ? n(z) - 1 : n(z)); }).filter(Boolean).join(' ');
   const colS = n => { let t = ''; while (n > 0) { t = String.fromCharCode(65 + (n - 1) % 26) + t; n = Math.floor((n - 1) / 26); } return t; }, mvC = (c, dc) => c[0] === '$' ? c : colS(colN(c) + dc);
   const moveF = (f, dr, dc) => refs(f, x => x.sh + mvC(x.c1, dc) + x.d1 + (x.d1 ? x.r1 : x.r1 + dr) + (x.r2 ? ':' + mvC(x.c2, dc) + x.d2 + (x.d2 ? x.r2 : x.r2 + dr) : ''));
   // a workbook opened for changes: only the cells that are set are touched
@@ -47,8 +50,23 @@
       ['mergeCell', 'autoFilter', 'hyperlink', 'dimension'].forEach(n => tag(n).forEach(e => e.setAttribute('ref', shiftA(e.getAttribute('ref'), at)))); ['conditionalFormatting', 'dataValidation'].forEach(n => tag(n).forEach(e => e.setAttribute('sqref', shiftA(e.getAttribute('sqref'), at))));
       ['formula', 'formula1', 'formula2'].forEach(n => tag(n).forEach(e => { e.textContent = shiftF(e.textContent, true, name, at); })); const rb = kid(D, 'rowBreaks'); kids(rb, 'brk').forEach(b => { if (+b.getAttribute('id') >= at) b.setAttribute('id', +b.getAttribute('id') + 1); });
       [...wbx.getElementsByTagNameNS(NS, 'definedName')].forEach(e => { e.textContent = shiftF(e.textContent, false, name, at); });
+      await dropCalc();
+    }
+    async function dropCalc() {
       const cc = Object.keys(zip.files).find(k => /calcChain\.xml$/i.test(k)); if (cc) { zip.remove(cc);      // Excel makes its calculation order again
         for (const [p, k] of [['[Content_Types].xml', 'PartName'], ['xl/_rels/workbook.xml.rels', 'Target']]) { const d = xml(await txt(p)); [...d.documentElement.children].forEach(e => { if (/calcChain/i.test(e.getAttribute(k) || '')) e.remove(); }); zip.file(p, XH + new XMLSerializer().serializeToString(d.documentElement)); } }
+    }
+    // takes row `at` out. Returns the name of the sheet that still points to this row alone (then nothing is changed), or null when done
+    async function deleteRow(name, at) {
+      const use = []; for (const n of Object.keys(paths)) { const S = await sheet(n), own = n === name; if (!S) continue; const F = [...S.d.getElementsByTagNameNS(NS, 'f')], sh = {}; if (!own && !F.some(f => f.textContent.includes(name))) continue;
+        F.forEach(f => { if (f.getAttribute('t') === 'shared' && f.textContent) sh[f.getAttribute('si')] = { t: f.textContent, a: f.parentNode.getAttribute('r') }; });
+        const full = f => { if (f.getAttribute('t') !== 'shared' || f.textContent) return f.textContent; const m = sh[f.getAttribute('si')], a = f.parentNode.getAttribute('r'), c = x => colN(x.replace(/\d+/, '')), w = x => +x.replace(/\D+/, ''); if (!m) throw new Error('A formula in ' + n + ' could not be read.'); return moveF(m.t, w(a) - w(m.a), c(a) - c(m.a)); };
+        for (const f of F) { if (own && +f.parentNode.getAttribute('r').replace(/\D+/, '') === at) continue; let hit = false; const t = upF(full(f), own, name, at, () => { hit = true; }); if (hit) return n; use.push([S, f, t]); } }
+      use.forEach(([S, f, t]) => { f.textContent = t; if (f.getAttribute('t') === 'shared') ['t', 'si', 'ref'].forEach(k => f.removeAttribute(k)); else if (f.getAttribute('ref') && S === open[name]) f.setAttribute('ref', upA(f.getAttribute('ref'), at)); S.dirty = true; });
+      const S = await sheet(name), D = S.d.documentElement, tag = n => [...D.getElementsByTagNameNS(NS, n)]; S.R[at].remove(); delete S.R[at]; S.rows.filter(r => r > at).forEach(r => { const w = S.R[r]; w.setAttribute('r', r - 1); kids(w, 'c').forEach(x => x.setAttribute('r', x.getAttribute('r').replace(/\d+/, r - 1))); S.R[r - 1] = w; delete S.R[r]; }); S.rows = Object.keys(S.R).map(Number).sort((a, b) => a - b); S.dirty = true;
+      [['mergeCell', 'ref'], ['autoFilter', 'ref'], ['hyperlink', 'ref'], ['dimension', 'ref'], ['conditionalFormatting', 'sqref'], ['dataValidation', 'sqref']].forEach(([n, k]) => tag(n).forEach(e => { const v = upA(e.getAttribute(k), at); if (v) e.setAttribute(k, v); else e.remove(); })); [['mergeCells', 'mergeCell'], ['dataValidations', 'dataValidation'], ['hyperlinks', 'hyperlink']].forEach(([p, c]) => { const e = kid(D, p); if (!e) return; const n = kids(e, c).length; if (!n) e.remove(); else if (e.hasAttribute('count')) e.setAttribute('count', n); });
+      ['formula', 'formula1', 'formula2'].forEach(n => tag(n).forEach(e => { e.textContent = upF(e.textContent, true, name, at); })); kids(kid(D, 'rowBreaks'), 'brk').forEach(b => { if (+b.getAttribute('id') >= at) b.setAttribute('id', +b.getAttribute('id') - 1); });
+      [...wbx.getElementsByTagNameNS(NS, 'definedName')].forEach(e => { e.textContent = upF(e.textContent, false, name, at); }); await dropCalc(); return null;
     }
     async function save() {
       for (const S of Object.values(open)) if (S.dirty) zip.file(S.path, XH + new XMLSerializer().serializeToString(S.d.documentElement));
@@ -56,7 +74,7 @@
       zip.file('xl/workbook.xml', XH + new XMLSerializer().serializeToString(wbx.documentElement));
       return zip.generateAsync({ type: 'blob', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     }
-    return { sheet, save, insertRow, names: Object.keys(paths) };
+    return { sheet, save, insertRow, deleteRow, names: Object.keys(paths) };
   }
 
   // ---------------------------------------------------------------- submittal log (Roma)
@@ -80,7 +98,7 @@
   }
   // edits: [{ log, sn, description, rev, submitted, returned, code, ref, remark }], a new item { add, log, section, description, ref, d, e, f, submitted, inspect, remark }, a correction { fix: { description, ref, d, e, f, remark, revs } }, NCR / SOR { closed }   -> { blob, done, missing }
   async function apply(JSZip, buf, edits, asAt) {
-    const B = await book(JSZip, buf), day = serial(asAt), missing = []; let done = 0;
+    const B = await book(JSZip, buf), day = serial(asAt), missing = [], kept = []; let done = 0;
     for (const name of QA) { const mine = edits.filter(e => e.log === name); if (!mine.length) continue; const S = await B.sheet(name); if (!S) { missing.push(...mine); continue; } const h = S.rows.find(r => /^s\s*\/?\s*n$/i.test(sq(S.get('A', r)))), first = S.rows.find(r => r > h && (isSn(S.get('A', r)) || S.formula('A', r)));
       for (const e of mine) { if (e.add) { const n = await newRow(B, S, e, first); if (!n) { missing.push(e); continue; } e.sn = n.sn; [['A', n.sn], ['B', e.ref], ['C', e.description], ['D', serial(e.submitted)], ['E', serial(e.target)], ['F', 'Open'], ['H', e.remark || null]].forEach(([c, v]) => S.set(c, n.r, v)); done++; continue; }
         const r = S.rows.find(q => q >= first && +S.get('A', q) === +e.sn && sq(S.get('C', q)) === sq(e.description)); if (!r) { missing.push(e); continue; } S.set('F', r, 'Closed'); S.set('G', r, serial(e.closed)); if (e.remark) S.set('H', r, e.remark); done++; }
@@ -92,12 +110,15 @@
       const state = r => { let st = 'NS - Not Submitted'; for (let k = 2; k >= 0; k--) { const s = S.get(REV[k][0], r), c = sq(S.get(REV[k][2], r)).toUpperCase(); if ((s !== null && s !== '') || c) { st = c ? TXT[c] || TXT.UR : TXT.UR; break; } } S.set('U', r, st); };
       const days = r => { const g = S.get('G', r), i = S.get('I', r); if (S.formula('H', r)) S.set('H', r, typeof g === 'number' && typeof i === 'number' ? i - g : ''); }, insp = /^(MIR|WIR) Log$/.test(name);
       const find = e => S.rows.find(q => q >= first && +S.get('A', q) === +e.sn && sq(S.get('C', q)) === sq(e.description));
-      for (const e of [...mine].sort((a, b) => !!a.fix - !!b.fix)) {
+      for (const e of [...mine].sort((a, b) => (!!a.fix - !!b.fix) || (!!a.remove - !!b.remove))) {
         if (e.add) { const n = await newRow(B, S, e, first); if (!n) { missing.push(e); continue; } const r = n.r, m = n.model, M = m === r ? {} : { D: S.get('D', m), F: S.get('F', m), K: S.get('K', m), W: S.get('W', m) }; e.sn = n.sn;
           [['A', n.sn], ['B', e.ref], ['C', e.description], ['D', e.d], ['E', e.e], ['F', e.f], ['V', e.remark], ['L', serial(e.submitted)], ['N', e.submitted ? 'UR' : null]].forEach(([c, v]) => S.set(c, r, v === undefined || v === '' ? null : v));
           if (insp) { S.set('G', r, serial(e.submitted)); S.set('I', r, serial(e.inspect)); if (M.K) S.set('K', r, M.K); } else if (/^discipline$/i.test(sq(S.get('W', h))) && M.W && e.section) S.set('W', r, M.W);
           days(r); state(r); done++; continue; }
         const r = find(e); if (!r) { missing.push(e); continue; }
+        // a row leaves the log only when nothing depends on it: a planned item (P6 activity) or an item used by the Procurement Log stays and is marked Not Required
+        if (e.remove) { const p6 = !insp && ['W', 'X', 'Y'].map(c => sq(S.get(c, r))).find(v => /^[A-Z]{2,4}-[\w-]+\d$/.test(v)), by = p6 ? null : await B.deleteRow(name, r); if (p6 || by) { kept.push({ ...e, why: p6 ? 'P6' : by }); continue; } done++; continue; }
+        if (e.notRequired) { if (!sq(S.get('B', r))) S.set('B', r, 'Not Required'); else S.set('V', r, [sq(S.get('V', r)), 'Not Required.'].filter(Boolean).join(' ')); state(r); done++; continue; }
         if (e.fix) { const x = e.fix, put = (c, v) => { if (v !== undefined) S.set(c, r, v === '' ? null : v); }; put('B', x.ref); put('D', x.d); put('E', x.e); put('F', x.f); put('V', x.remark); if (x.inspect !== undefined) put('I', serial(x.inspect));
           (x.revs || []).forEach((v, k) => { if (!v) return; put(REV[k][0], serial(v.submitted)); put(REV[k][1], serial(v.returned)); put(REV[k][2], v.code || (v.submitted ? 'UR' : null)); if (!k && insp) put('G', serial(v.submitted)); }); if (x.description) put('C', x.description); days(r); state(r); done++; continue; }
         const C = REV[e.rev]; if (!C) { missing.push(e); continue; }
@@ -107,7 +128,7 @@
       const data = S.rows.filter(q => q >= first).map(q => [sq(S.get('B', q)).toLowerCase(), sq(S.get('U', q))]), n = {}; data.forEach(([b]) => { if (b) n[b] = (n[b] || 0) + 1; }); let tot = 0;
       [[2, TXT.A], [3, TXT.B], [4, TXT.C], [5, TXT.D], [6, TXT.UR], [7, 'NS - Not Submitted']].forEach(([r, s]) => { const v = Math.round(data.reduce((x, [b, u]) => x + (u === s ? (b && r !== 7 ? 1 / n[b] : 1) : 0), 0) * 100) / 100; tot += v; if (S.formula('T', r)) S.set('T', r, v); });
       if (S.formula('T', 8)) S.set('T', 8, Math.round(tot * 100) / 100); }
-    return { blob: await B.save(), done, missing };
+    return { blob: await B.save(), done, missing, kept };
   }
 
   // ---------------------------------------------------------------- authority matrix (Dunia): plan dates are never touched

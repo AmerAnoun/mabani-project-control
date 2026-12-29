@@ -72,6 +72,25 @@
       async clinkStop(id) { return chk(await sb.rpc('consultant_link_stop', { l: id })); },
       async clinkRemind(pid, note) { return chk(await sb.rpc('consultant_remind', { p: pid, note })); },
       async cbacks(pid) { return chk(await sb.from('consultant_actions').select('daily_id, name, comment, at').eq('project_id', pid).eq('kind', 'return').order('at', { ascending: false }).limit(200)); },
+      // 2.54.0: submittals through the app
+      async packs(pid) { return chk(await sb.from('submittal_packs').select('id, project_id, kind, log_name, rows, ref, rev, description, fields, form_path, files, ext_link, submitted_on, submitted_by, created_at, status, code, comments, reviewer, reviewer_title, returned_on, returned_at, via, signed_path, xl_sub, xl_ret, sends, need_by, hidden, dl_key, dl_until, dl').eq('project_id', pid).order('id', { ascending: false }).limit(1000)); },
+      async packAdd(r) { const x = chk(await sb.from('submittal_packs').insert(r).select('id').single()); return { ...r, id: x.id, status: 'sent', sends: [], dl: {} }; },
+      async packUpdate(id, r) { chk(await sb.from('submittal_packs').update(r).eq('id', id)); },
+      async packPaper(id, code, note, d, path, who) { chk(await sb.rpc('pack_paper', { i: id, cd: code, note, d, path, who })); },
+      async packWithdraw(id) { chk(await sb.rpc('pack_withdraw', { i: id })); },
+      async packLink(id, act) { return chk(await sb.rpc('pack_link', { i: id, act })); },
+      async subPeople(pid) { return chk(await sb.from('submittal_people').select('id, kind, name, title, email').eq('project_id', pid).order('id')); },
+      async subPersonAdd(pid, r) { return chk(await sb.from('submittal_people').upsert({ project_id: pid, ...r }, { onConflict: 'project_id,kind,name' }).select('id, kind, name, title, email').single()); },
+      async subPersonDel(id) { chk(await sb.from('submittal_people').delete().eq('id', id)); },
+      // large files go up in parts of 6 MB; a part that fails is sent again
+      async subUpload(path, blob, tell = () => {}) {
+        if (blob.size <= 6e6) { chk(await sb.storage.from('submittals').upload(path, blob, { contentType: 'application/pdf' })); return tell(blob.size); }
+        const base = CFG.url + '/storage/v1/upload/resumable', hd = async () => ({ authorization: 'Bearer ' + (await sb.auth.getSession()).data.session.access_token, apikey: CFG.key, 'tus-resumable': '1.0.0' }), b6 = s => btoa(unescape(encodeURIComponent(s))), PART = 6 * 1024 * 1024;
+        const c = await fetch(base, { method: 'POST', headers: { ...await hd(), 'upload-length': String(blob.size), 'upload-metadata': `bucketName ${b6('submittals')},objectName ${b6(path)},contentType ${b6('application/pdf')}` } }); if (!c.ok) throw new Error(c.status === 413 ? 'The file is larger than the storage allows.' : (await c.text()).slice(0, 200) || 'Upload error ' + c.status);
+        const loc = new URL(c.headers.get('location'), base).href; let at = 0, bad = 0;
+        while (at < blob.size) { try { const r = await fetch(loc, { method: 'PATCH', headers: { ...await hd(), 'upload-offset': String(at), 'content-type': 'application/offset+octet-stream' }, body: blob.slice(at, at + PART) }); if (!r.ok) throw new Error('Upload error ' + r.status); at = +r.headers.get('upload-offset') || at + PART; bad = 0; tell(Math.min(at, blob.size)); }
+          catch (e) { if (++bad > 5) throw new Error('The connection was lost during the upload. Please try again.'); await new Promise(r => setTimeout(r, 1500 * bad)); try { const h = await fetch(loc, { method: 'HEAD', headers: await hd() }); if (h.ok) at = +h.headers.get('upload-offset') || 0; } catch (x) {} } }
+      },
       async letters(pid) { return chk(await sb.from('letters').select('*').eq('project_id', pid).order('letter_date', { ascending: false }).order('id', { ascending: false })); },
       async saveLetter(pid, id, f, blob, old) {
         let path = null; if (blob) { path = `${pid}/letters/${f.letter_date}-${Date.now()}.pdf`; chk(await sb.storage.from('reports').upload(path, blob, { contentType: 'application/pdf' })); f = { ...f, file_path: path }; }

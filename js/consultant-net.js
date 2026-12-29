@@ -6,6 +6,8 @@
     token: () => { const h = (/^#k=([0-9a-f]{64})$/.exec(location.hash) || [])[1]; try { if (h) { if (localStorage.getItem('cl-k') !== h) { localStorage.setItem('cl-k', h); localStorage.removeItem('cl-s'); } return h; } return localStorage.getItem('cl-k') || ''; } catch (e) { return h || ''; } },
     api: async b => { const r = await fetch(C.url + '/functions/v1/consultant', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: C.key }, body: JSON.stringify(b) }); return await r.json(); },
     pages: async url => { const L = await load(), d = await L.getDocument({ url, isEvalSupported: false }).promise, out = []; for (let i = 1; i <= Math.min(d.numPages, 40); i++) { const p = await d.getPage(i), v0 = p.getViewport({ scale: 1 }), v = p.getViewport({ scale: 1240 / v0.width }), c = document.createElement('canvas'); c.width = v.width; c.height = v.height; await p.render({ canvasContext: c.getContext('2d'), viewport: v }).promise; out.push(c); } return out; },
+    // a long document: page by page (2.54.0)
+    view: async url => { const L = await load(), d = await L.getDocument({ url, isEvalSupported: false }).promise; return { n: d.numPages, pages: async (a, b) => { const out = []; for (let i = a; i <= b; i++) { const p = await d.getPage(i), v0 = p.getViewport({ scale: 1 }), v = p.getViewport({ scale: 1240 / v0.width }), c = document.createElement('canvas'); c.width = v.width; c.height = v.height; await p.render({ canvasContext: c.getContext('2d'), viewport: v }).promise; out.push(c); } return out; } }; },
     // phone alerts through this page's own small worker
     push: {
       reg: () => navigator.serviceWorker.register('consultant-sw.js', { scope: 'consultant.html' }),
