@@ -4673,7 +4673,7 @@ Document Controller – MABANI`;
           <span>${t('Retention')}</span><b>${pctTxt(terms.retention_pct, 0)}</b>` : ''}</div></div>
       <div class="card"><div class="ov-h">${t('Parties')}</div>
         ${inf.employer ? `<div class="party">${inf.employer_logo ? `<img src="${esc(inf.employer_logo)}" alt="">` : ''}<div><div class="small muted">${t('Employer')}</div><b>${esc(inf.employer)}</b></div></div>` : ''}
-        ${inf.consultant ? `<div class="party"><div><div class="small muted">${t('Consultant (Engineer)')}</div><b>${esc(inf.consultant)}</b></div></div>` : ''}
+        ${inf.consultant ? `<div class="party">${inf.consultant_logo ? `<img src="${esc(inf.consultant_logo)}" alt="">` : ''}<div><div class="small muted">${t('Consultant (Engineer)')}</div><b>${esc(inf.consultant)}</b></div></div>` : ''}
         <div class="party"><img src="img/logo-dark.svg" alt="" style="padding:6px"><div><div class="small muted">${t('Contractor')}</div><b>${esc(inf.contractor || 'Rapid Building General Contracting (Mabani) L.L.C.')}</b></div></div></div>
       ${(inf.contacts || []).length ? `<div class="card"><div class="ov-h">${t('Consultant contact')}</div>${inf.contacts.map(c => person(c.name, [c.title, c.company].filter(Boolean).join(' · '), c.phone, c.email)).join('')}</div>` : ''}
       ${team.length ? `<div class="card"><div class="ov-h">${t('Project team')}</div>${team.map(m => person(m.name, t(m.role), m.mobile, m.email)).join('')}</div>` : ''}
