@@ -2829,6 +2829,7 @@ Kindly sign and return the signed copies at your earliest convenience.
       return { ...i, L, approved, apprDate, appIds, po, poSrc, del, delSrc, state, mism, longLead: /long/i.test(i.lead_class || '') || ll.has(SubLog.norm(i.material)), sc, psc, stale: staleDays >= 14 ? staleDays : 0, lpos: lpos.filter(l => !isSC(l) && ((l.item_ids || []).includes(i.id) || l.id === i.lpo_id)).sort((a, b) => a.po_date < b.po_date ? -1 : 1), lpo: lpos.find(l => l.id === i.lpo_id), subs: appIds.flatMap(a => subByApp[a] || []), matSec: matSec[nmK(i.material)] || null };
     });
     rows.forEach(r => { r.boqL = (bByItem[r.id] || []).sort((a, b) => a.sort - b.sort); if (r.boq_qty == null) Object.assign(r, boqSum(r.boqL)); });
+    { const D0 = { rows, lpos, dns }; rows.forEach(r => { if (r.state === 'delivered' && partOf(qtyOf(r, D0), true)) r.state = 'part'; }); }
     return { rows, lpos, dns, up, sups, boq, bl };
   }
   // 2.11.0: an item's BOQ quantity = the sum of its linked BOQ lines when they share one measured unit (lump sums / mixed units give none)
@@ -2842,7 +2843,7 @@ Kindly sign and return the signed copies at your earliest convenience.
   const noAg = l => !!(l && l.planned && l.details && l.details.active);   // 2.45.0: active supplier, no agreement
   const cardOf = r => r.sc || r.psc, canPlan = () => isAdmin() || can('plan_cards');   // 2.14.0 planned cards: Amer and Gerly
   const pst = r => r.state === 'sub' && isSup(r.sc) ? ['rev', 'Supply agreement – order pending'] : PST[r.state];
-  const PST = { sub: ['rev', 'Subcontracted – order pending'], appr: ['ok', 'Ready for LPO, not due yet'], delivered: ['ok', 'Delivered'], po: ['rev', 'Ordered'], dlate: ['bad', 'Delivery late'], polate: ['bad', 'LPO overdue'], podue: ['warn', 'Ready for LPO, due now'], await: ['ns', 'Awaiting approval'] };
+  const PST = { sub: ['rev', 'Subcontracted – order pending'], appr: ['ok', 'Ready for LPO, not due yet'], delivered: ['ok', 'Delivered'], part: ['warn', 'Partly delivered'], po: ['rev', 'Ordered'], dlate: ['bad', 'Delivery late'], polate: ['bad', 'LPO overdue'], podue: ['warn', 'Ready for LPO, due now'], await: ['ns', 'Awaiting approval'] };
   function procSheet(r, D, back) {
     const dn = D.dns.filter(d => d.procurement_item_id === r.id);
     markSeen([['item', r.id], ...(r.lpos || []).map(l => ['lpo', l.id]), ...dn.map(d => ['dn', d.id])]);
@@ -2886,7 +2887,7 @@ Kindly sign and return the signed copies at your earliest convenience.
   const supKey = x => String(x || '').toLowerCase().replace(/\b(l\.?l\.?c|sole|co|est|fze|fzc|trading)\b/g, '').replace(/[^a-z0-9\u0600-\u06ff]/g, '');
   const itemRow = (r, inGroup) => { const gk = typeof inGroup === 'string' ? inGroup : null, gl = gk && S.memo?.proc ? (r.lpos || []).filter(l => grpKey(l, S.memo.proc) === gk) : [], po = gl[0]?.po_date || r.po;
     return `<div class="item" data-r="${r.id}" style="cursor:pointer"><div class="main"><div class="nm">${ndot(procNew(r, S.memo?.proc))}${esc(r.material)}</div>
-      <div class="meta">${inGroup ? '' : esc(t(r.disc || r.discipline || '')) + (r.longLead ? ' · <b>' + t('Long lead') + '</b>' : '') + ' · '}${po ? `<span class="ac">${t('LPO {d}', { d: fmt(po) })}</span>` : r.L.po_latest ? `<span class="pl">${t('LPO due by {d}', { d: fmt(r.L.po_latest) })}</span>` : ''}${r.del ? ' · <span class="ac">' + t('delivered {d}', { d: fmt(r.del) }) + '</span>' : r.po && (r.sub_expected || r.L.delivery_latest) ? ' · <span class="pl">' + t('delivery by {d}', { d: fmt(r.sub_expected || r.L.delivery_latest) }) + '</span>' : ''}${!inGroup && r.sc ? ' · ' + t('Subcontract') + ': ' + esc(r.sc.supplier || '') : ''}${!inGroup && r.psc ? ' · ' + t(noAg(r.psc) ? 'Supplier: {n}' : 'Planned: {n}', { n: esc(r.psc.supplier || '') }) : ''}</div>
+      <div class="meta">${inGroup ? '' : esc(t(r.disc || r.discipline || '')) + (r.longLead ? ' · <b>' + t('Long lead') + '</b>' : '') + ' · '}${po ? `<span class="ac">${t('LPO {d}', { d: fmt(po) })}</span>` : r.L.po_latest ? `<span class="pl">${t('LPO due by {d}', { d: fmt(r.L.po_latest) })}</span>` : ''}${r.del ? ' · <span class="ac">' + t(r.state === 'part' ? 'first delivery {d}' : 'delivered {d}', { d: fmt(r.del) }) + '</span>' : r.po && (r.sub_expected || r.L.delivery_latest) ? ' · <span class="pl">' + t('delivery by {d}', { d: fmt(r.sub_expected || r.L.delivery_latest) }) + '</span>' : ''}${!inGroup && r.sc ? ' · ' + t('Subcontract') + ': ' + esc(r.sc.supplier || '') : ''}${!inGroup && r.psc ? ' · ' + t(noAg(r.psc) ? 'Supplier: {n}' : 'Planned: {n}', { n: esc(r.psc.supplier || '') }) : ''}</div>
       ${r.stale ? `<div class="small" style="color:var(--warn);font-weight:700">${t('No update from the subcontractor for {n} days', { n: r.stale })}</div>` : ''}${S.memo?.proc ? qtyLine(r, S.memo.proc, gk) : ''}</div>
       <div style="text-align:end"><span class="sb ${pst(r)[0]}">${t(pst(r)[1])}</span>${r.mism.length ? `<div class="small" style="color:var(--warn);font-weight:700">${t('Differs from log')}</div>` : ''}</div></div>`; };
   const grpKey = (l, D) => { const sc = isSC(l) ? l : D.lpos.find(x => x.id === l.parent_id && isSC(x)) || (l.supplier && D.lpos.find(x => noAg(x) && supKey(x.supplier) === supKey(l.supplier))); return sc ? 'sc' + sc.id : 's' + supKey(l.supplier); };
@@ -2910,23 +2911,24 @@ Kindly sign and return the signed copies at your earliest convenience.
   const dnRow = (d, R, first) => `<div class="item" data-dn="${d.id}" style="cursor:pointer"><div class="main"><div class="nm">${ndot(isNew('dn', d.id))}<span dir="ltr">${/^\s*DN/i.test(d.dn_number || '') ? esc(d.dn_number) : 'DN ' + esc(d.dn_number || '–')}</span> <span class="badge">${t(d.record_only ? 'Record only' : 'Delivery note')}</span>${first ? ` <span class="badge ok">${t('first')}</span>` : ''}</div>
       <div class="meta">${t('Received {d}', { d: fmt(d.received_date) })}${d.record_only ? '' : ' · ' + esc(R.find(r => r.id === d.procurement_item_id)?.material || '–')}${d.order_ref ? ' · <span dir="ltr">' + esc(d.order_ref) + '</span>' : ''}${d.qty != null ? ' · ' + fq(d.qty, d.unit) : ''}</div></div><span class="chev">›</span></div>`;
   // ---- sorting (2.8.6): most urgent first, by the date that matters for the item's stage
-  const PRANK = { polate: 0, dlate: 1, podue: 2, sub: 3, po: 4, appr: 5, await: 6, delivered: 7 };
-  const PSEC = ['polate', 'dlate', 'podue', 'sub', 'po', 'appr', 'await', 'delivered'];
-  const keyDate = r => r.state === 'delivered' ? r.del || '' : ['po', 'dlate'].includes(r.state) ? r.L.delivery_latest || '9999' : r.L.po_latest || '9999';   // LPO needed by, else delivery due
-  const byUrgency = (a, b) => (PRANK[a.state] - PRANK[b.state]) || (a.state === 'delivered' ? (keyDate(b) < keyDate(a) ? -1 : 1) : (keyDate(a) < keyDate(b) ? -1 : keyDate(a) > keyDate(b) ? 1 : 0)) || (!!b.stale - !!a.stale) || a.material.localeCompare(b.material);
+  const PRANK = { polate: 0, dlate: 1, podue: 2, sub: 3, po: 4, part: 5, appr: 6, await: 7, delivered: 8 };
+  const PSEC = ['polate', 'dlate', 'podue', 'sub', 'po', 'part', 'appr', 'await', 'delivered'];
+  const keyDate = r => ['delivered', 'part'].includes(r.state) ? r.del || '' : ['po', 'dlate'].includes(r.state) ? r.L.delivery_latest || '9999' : r.L.po_latest || '9999';   // LPO needed by, else delivery due
+  const byUrgency = (a, b) => (PRANK[a.state] - PRANK[b.state]) || (['delivered', 'part'].includes(a.state) ? (keyDate(b) < keyDate(a) ? -1 : 1) : (keyDate(a) < keyDate(b) ? -1 : keyDate(a) > keyDate(b) ? 1 : 0)) || (!!b.stale - !!a.stale) || a.material.localeCompare(b.material);
   const MONL = d => { if (!d || d === '9999') return t('No date in the log'); const x = new Date(d + 'T00:00:00'); return x.toLocaleDateString(isAr() ? 'ar-AE-u-nu-latn' : 'en-GB', { month: 'long', year: 'numeric' }); };
   function sortedItems(list, mode) {
     const sec = (label, rows, cls = '') => `<div class="lsec ${cls}"><span>${esc(label)}</span><b>${rows.length}</b></div>${rows.map(r => itemRow(r)).join('')}`;
     if (mode === 'az') return list.slice().sort((a, b) => a.material.localeCompare(b.material)).map(r => itemRow(r)).join('');
     if (mode === 'disc') { const G = {}; list.forEach(r => (G[t(r.disc || r.discipline || 'Other')] = G[t(r.disc || r.discipline || 'Other')] || []).push(r));
       return Object.keys(G).sort().map(k => sec(t(k), G[k].sort(byUrgency))).join(''); }
-    if (mode === 'date') { const open = list.filter(r => r.state !== 'delivered').sort((a, b) => keyDate(a) < keyDate(b) ? -1 : keyDate(a) > keyDate(b) ? 1 : byUrgency(a, b)), G = [];
+    if (mode === 'date') { const open = list.filter(r => !['delivered', 'part'].includes(r.state)).sort((a, b) => keyDate(a) < keyDate(b) ? -1 : keyDate(a) > keyDate(b) ? 1 : byUrgency(a, b)), G = [];
       open.forEach(r => { const k = keyDate(r) === '9999' ? '9999' : keyDate(r).slice(0, 7), past = keyDate(r) !== '9999' && keyDate(r) < today(); const id = past ? 'past' : k; let g = G.find(x => x.id === id); if (!g) G.push(g = { id, label: past ? t('Date already passed') : MONL(k === '9999' ? k : k + '-01'), rows: [], cls: past ? 'bad' : '' }); g.rows.push(r); });
       const dl = list.filter(r => r.state === 'delivered').sort(byUrgency);
-      return G.map(g => sec(g.label, g.rows, g.cls)).join('') + (dl.length ? sec(t('Delivered'), dl, 'ok') : ''); }
+      const pt = list.filter(r => r.state === 'part').sort(byUrgency);
+      return G.map(g => sec(g.label, g.rows, g.cls)).join('') + (pt.length ? sec(t('Partly delivered'), pt, 'warn') : '') + (dl.length ? sec(t('Delivered'), dl, 'ok') : ''); }
     return PSEC.map(k => { const rows = list.filter(r => r.state === k).sort(byUrgency); if (!rows.length) return '';
       const lab = k === 'sub' ? 'Under subcontract / supplier – order pending' : k === 'po' ? 'Ordered – awaiting delivery' : PST[k][1];
-      return sec(t(lab), rows, ['polate', 'dlate'].includes(k) ? 'bad' : k === 'podue' ? 'warn' : k === 'delivered' ? 'ok' : ''); }).join('');
+      return sec(t(lab), rows, ['polate', 'dlate'].includes(k) ? 'bad' : ['podue', 'part'].includes(k) ? 'warn' : k === 'delivered' ? 'ok' : ''); }).join('');
   }
   let cardNewN = 0;
   const procNew = (r, D) => isNew('item', r.id) || (r.lpos || []).some(l => isNew('lpo', l.id)) || (D?.dns || []).some(d => d.procurement_item_id === r.id && isNew('dn', d.id)) || (r.sc && isNew('lpo', r.sc.id));
@@ -2986,14 +2988,16 @@ Kindly sign and return the signed copies at your earliest convenience.
     const ps = key && D ? itemParties(r, D) : []; if (!ps.length || (ps.length === 1 && ps[0].k === key) || !/^s/.test(key)) return r;
     const q = qtyOf(r, D, key), min = a => a.filter(Boolean).sort()[0] || null, own = r.sc && key === 'sc' + r.sc.id;
     const po = min(q.ol.map(x => x.l.po_date)) || (own && r.po_source === 'subcontractor' ? r.po_date : null), del = min(q.dl.map(d => d.received_date)) || (own && r.sub_delivery) || null;
-    const state = del ? 'delivered' : po ? (r.state === 'dlate' ? 'dlate' : 'po') : own ? 'sub' : r.state === 'delivered' ? 'appr' : r.state;
+    const state = del ? (partOf(q) ? 'part' : 'delivered') : po ? (r.state === 'dlate' ? 'dlate' : 'po') : own ? 'sub' : ['delivered', 'part'].includes(r.state) ? 'appr' : r.state;
     return { ...r, po, del, delSrc: del ? 'app' : null, state, mism: [], party: key };
   }
+  // 2.60.0: something has arrived, but less than what was ordered (without LPO quantities: less than the BOQ). Only when every note has a quantity and the units agree; 2 % is accepted as complete
+  function partOf(q, all) { if (!q.dl.length || !q.delAll || q.mixed) return false; const [w, u] = q.ord != null ? (q.ordAll ? [q.ord, q.ou] : [null]) : all && q.boq != null ? [q.boq, q.bu] : [null]; return w > 0 && (!u || !q.du || unitK(u) === unitK(q.du)) && q.del < w * 0.98; }
   function qtyOf(r, D, key) {
     const ol = (r.lpos || []).filter(l => !key || grpKey(l, D) === key).map(l => ({ l, q: lpoQ(l, r.id) })), dl = D.dns.filter(d => d.procurement_item_id === r.id && (!key || dnKey(d, r, D) === key));
     const sum = a => a.length ? a.reduce((s, x) => s + x, 0) : null;
     const oq = ol.filter(x => x.q?.q != null), dq = dl.filter(d => d.qty != null);
-    const ou = [...new Set(oq.map(x => x.q.u).filter(Boolean))], du = [...new Set(dq.map(d => d.unit).filter(Boolean))];
+    const un = a => [...new Map(a.filter(Boolean).map(u => [unitK(u), u])).values()], ou = un(oq.map(x => x.q.u)), du = un(dq.map(d => d.unit));
     return { ol, dl, ord: sum(oq.map(x => +x.q.q)), ou: ou.join(' / '), ordAll: oq.length === ol.length, del: sum(dq.map(d => +d.qty)), du: du.join(' / '), delAll: dq.length === dl.length,
       boq: r.boq_qty ?? null, bu: r.boq_unit || '', boqN: (r.boqL || []).length, mixed: ou.length > 1 || du.length > 1 };
   }
@@ -3588,10 +3592,10 @@ Document Controller – MABANI`;
     const V = P.v || 'items', nDocs = dnGroupsCount(D);
     shell('Procurement', `
       ${!D.up ? `<div class="warnline" style="margin-bottom:10px">${t('Planned LPO and delivery dates come from the submittal log – waiting for the first upload by document control.')}</div>` : ''}
-      ${(() => { const n = R.length, ord = R.filter(r => r.po || r.del).length, dl = R.filter(r => r.del).length, scs = R.filter(r => r.sc), ll = R.filter(r => r.longLead), llo = ll.filter(r => r.po || r.del).length, pct = x => n ? Math.round(x / n * 100) + '%' : '–';
+      ${(() => { const n = R.length, ord = R.filter(r => r.po || r.del).length, dl = R.filter(r => r.state === 'delivered').length, pt = c('part'), scs = R.filter(r => r.sc), ll = R.filter(r => r.longLead), llo = ll.filter(r => r.po || r.del).length, pct = x => n ? Math.round(x / n * 100) + '%' : '–';
         return `<details class="hacc" style="margin-bottom:10px"><summary><span class="t">${t('Totals to date')}</span><span class="s">${t('Ordered')} ${pct(ord)} · ${t('Delivered')} ${pct(dl)}</span><i class="car"></i></summary><div style="padding:4px 14px 12px">
           <div class="kv kvr"><span>${t('Ordered')} ${tip('pr_ord')}</span><b class="ac">${t('{a} of {n}', { a: ord, n })} · ${pct(ord)}</b>
-          <span>${t('Delivered')} ${tip('pr_del')}</span><b class="ac">${t('{a} of {n}', { a: dl, n })} · ${pct(dl)}</b>
+          <span>${t('Delivered')} ${tip('pr_del')}</span><b class="ac">${t('{a} of {n}', { a: dl, n })} · ${pct(dl)}${pt ? ' · ' + t('{n} partly', { n: pt }) : ''}</b>
           <span>${t('Not ordered yet')} ${tip('pr_not')}</span><b>${n - ord}</b>
           ${ll.length ? `<span>${t('Long lead ordered')} ${tip('pr_ll')}</span><b><span class="ac">${t('{a} of {n}', { a: llo, n: ll.length })}</span></b>` : ''}
           ${scs.length ? `<span>${t('Under subcontracts / suppliers')} ${tip('pr_sc', '', t('{a} item(s) · {b} awaiting the subcontractor’s order', { a: scs.length, b: scs.filter(r => r.state === 'sub').length }) + (scs.some(r => r.po || r.del) ? ' · ' + t('{n} ordered / delivered', { n: scs.filter(r => r.po || r.del).length }) : ''))}</span><b>${scs.length}</b>` : ''}
@@ -3602,7 +3606,7 @@ Document Controller – MABANI`;
       ${newBar(PK, 'pnew')}
       <div class="seg2" style="display:flex;gap:6px;margin:4px 0 12px"><button class="chip ${V === 'items' ? 'on' : ''}" data-v="items" style="flex:1">${ndot(R.some(r => procNew(r, D)))}${t('Items')} <span class="n">${R.length}</span></button><button class="chip ${V === 'docs' ? 'on' : ''}" data-v="docs" style="flex:1">${ndot(D.lpos.some(l => isNew('lpo', l.id)) || D.dns.some(d => isNew('dn', d.id)) || NW.ch.size && newCount(['sup']) > 0)}${t('Suppliers & subcontracts')} <span class="n">${nDocs}</span></button></div>
       ${V === 'items' ? `
-      <div class="ekpi">${kpi('all', 'Items', R.length)}${kpi('podue', 'Ready for LPO, due now', c('podue'), 'warn')}${kpi('polate', 'LPO overdue', c('polate'), 'bad')}${kpi('po', 'Ordered – not delivered', c('po') + c('dlate'), 'rev')}${kpi('dlate', 'Delivery late', c('dlate'), 'bad')}${kpi('delivered', 'Delivered', c('delivered'), 'ok')}</div>
+      <div class="ekpi${c('part') ? ' k7' : ''}">${kpi('all', 'Items', R.length)}${kpi('podue', 'Ready for LPO, due now', c('podue'), 'warn')}${kpi('polate', 'LPO overdue', c('polate'), 'bad')}${kpi('po', 'Ordered – not delivered', c('po') + c('dlate'), 'rev')}${kpi('dlate', 'Delivery late', c('dlate'), 'bad')}${c('part') ? kpi('part', 'Partly delivered', c('part'), 'warn') : ''}${kpi('delivered', 'Delivered', c('delivered'), 'ok')}</div>
       <div style="margin-top:10px">${fPanel(`      <div class="chips" style="margin:10px 0 6px"><button class="chip ${isOn(P.f, 'all') ? 'on' : ''}" data-f="all">${t('All')}</button><button class="chip ${isOn(P.f, 'attention') ? 'on' : ''}" data-f="attention">${t('Needs attention')}</button><button class="chip ${isOn(P.f, 'await') ? 'on' : ''}" data-f="await">${t('Awaiting approval')}</button>${R.some(r => r.sc) ? `<button class="chip ${isOn(P.f, 'sub') ? 'on' : ''}" data-f="sub">${t('Under subcontract / supplier – order pending')}<span class="n">${c('sub')}</span></button>` : ''}${R.some(r => r.stale) ? `<button class="chip ${isOn(P.f, 'stale') ? 'on' : ''}" data-f="stale">${t('No subcontractor update 14+ days')}<span class="n">${R.filter(r => r.stale).length}</span></button>` : ''}<button class="chip ${isOn(P.f, 'mism') ? 'on' : ''}" data-f="mism">${t('Differs from log')}<span class="n">${R.filter(r => r.mism.length).length}</span></button>
         </div><div class="chips" style="margin:0 0 8px;align-items:center"><span class="small muted" style="margin-inline-end:4px">${t('Lead time:')}</span><button class="chip ${isOn(P.lead, '') ? 'on' : ''}" data-lead="">${t('Any')}</button><button class="chip ${isOn(P.lead, 'long') ? 'on' : ''}" data-lead="long">${t('Long lead')}</button><button class="chip ${isOn(P.lead, 'short') ? 'on' : ''}" data-lead="short">${t('Short lead')}</button></div>
         ${discRow(P.dc, R.map(r => r.disc), 'pdc')}
