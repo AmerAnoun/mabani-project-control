@@ -19,6 +19,18 @@
   // column T "Remarks / Gate": the gate (from the programme) first, the remarks after it, on a new line or after the first full stop
   const splitGate = v => { const s = v === null || v === undefined ? '' : String(v).replace(/\r\n?/g, '\n').trim(); if (!/^Gate:/i.test(s)) return { gate: null, remarks: s || null }; const m = /^(.*?)(?:\n|\. +| (?=Consultant approval))([\s\S]+)$/.exec(s); return m ? { gate: txt(m[1]), remarks: m[2].trim() || null } : { gate: txt(s).replace(/\.$/, ''), remarks: null }; };
 
+  // does the status agree with the dates? fix = the status that the dates give; why = what does not agree. Without a clear answer there is no fix, only the note
+  function stageCheck(s, now) {
+    if (!s) return null; const st = s.status || 'Not Started', ap = /^approved/i.test(st), W = (why, fix) => ({ why, fix: fix || null, st });
+    if ((s.sub_act && s.sub_act > now) || (s.app_act && s.app_act > now)) return W('has a date in the future');
+    if (s.sub_act && s.app_act && s.app_act < s.sub_act) return W('approved before it was submitted');
+    if (s.app_act) return ap || /^expired/i.test(st) ? null : W('has an approval date, but the status is {s}', /^(rejected|n\/?a)$/i.test(st) ? null : 'Approved');
+    if (ap) return W('approved, but no approval date');
+    if (s.sub_act) return /^not started$/i.test(st) ? W('has a submission date, but the status is {s}', 'Submitted') : /^n\/?a$/i.test(st) ? W('has a submission date, but the status is {s}') : null;
+    return /^submitted$/i.test(st) ? W('submitted, but no submission date') : null;
+  }
+  const authorityCheck = (items, now) => (items || []).flatMap(it => ['drawings', 'stage', 'final'].map(k => { const c = stageCheck(it[k], now); return c && { ref: it.ref, item: it.item, k, ...c }; }).filter(Boolean));
+
   function authority(XLSX, wb) {
     const ws = wb.Sheets['Authority Matrix'] || wb.Sheets[wb.SheetNames[0]];
     const R = rowsOf(XLSX, ws);
@@ -197,6 +209,6 @@
     return out.filter(p => !known.has(p.key));
   }
 
-  const api = { splitGate, authority, pcps, equipmentPlan, pcpsStatus, nocRows, linkAuthority, syncAuthority, p6Feed, proposeRisks };
+  const api = { splitGate, stageCheck, authorityCheck, authority, pcps, equipmentPlan, pcpsStatus, nocRows, linkAuthority, syncAuthority, p6Feed, proposeRisks };
   if (typeof module !== 'undefined') module.exports = api; else root.Registers = api;
 })(this);

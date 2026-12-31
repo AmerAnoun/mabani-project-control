@@ -142,7 +142,7 @@
   // edits: { ref, validity, stages: { drawings|stage|final: { sub_act, app_act, status } } }
   async function authority(JSZip, buf, ed) {
     const B = await book(JSZip, buf), S = await B.sheet('Authority Matrix') || await B.sheet(B.names[0]), r = S.rows.find(q => sq(S.get('A', q)) === ed.ref); if (!r) throw new Error('Item ' + ed.ref + ' not found in the matrix.');
-    Object.entries(ed.stages || {}).forEach(([k, s]) => { const [a, b, c] = AUT[k]; S.set(a, r, serial(s.sub_act)); S.set(b, r, serial(s.app_act)); S.set(c, r, s.status); }); if (ed.validity !== undefined) S.set('R', r, ed.validity || null);
+    Object.entries(ed.stages || {}).forEach(([k, s]) => { const [a, b, c] = AUT[k]; if ('sub_act' in s) S.set(a, r, serial(s.sub_act)); if ('app_act' in s) S.set(b, r, serial(s.app_act)); S.set(c, r, s.status); }); if (ed.validity !== undefined) S.set('R', r, ed.validity || null);
     // remarks: in column T under the gate; the row grows so that the text can be read
     if (ed.remarks !== undefined) { const g = root.Registers.splitGate(S.get('T', r)).gate, v = [g, ed.remarks].filter(Boolean).join('\n'), n = v.split('\n').reduce((k, l) => k + Math.max(1, Math.ceil(l.length / 46)), 0), w = S.R[r]; S.set('T', r, v || null); if (+(w.getAttribute('ht') || 15) < n * 12.5 + 4) { w.setAttribute('ht', Math.min(400, n * 12.5 + 4)); w.setAttribute('customHeight', '1'); } }
     return B.save();
