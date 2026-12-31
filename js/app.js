@@ -2991,8 +2991,8 @@ Kindly sign and return the signed copies at your earliest convenience.
     const state = del ? (partOf(q) ? 'part' : 'delivered') : po ? (r.state === 'dlate' ? 'dlate' : 'po') : own ? 'sub' : ['delivered', 'part'].includes(r.state) ? 'appr' : r.state;
     return { ...r, po, del, delSrc: del ? 'app' : null, state, mism: [], party: key };
   }
-  // 2.60.0: something has arrived, but less than what was ordered (without LPO quantities: less than the BOQ). Only when every note has a quantity and the units agree; 2 % is accepted as complete
-  function partOf(q, all) { if (!q.dl.length || !q.delAll || q.mixed) return false; const [w, u] = q.ord != null ? (q.ordAll ? [q.ord, q.ou] : [null]) : all && q.boq != null ? [q.boq, q.bu] : [null]; return w > 0 && (!u || !q.du || unitK(u) === unitK(q.du)) && q.del < w * 0.98; }
+  // 2.60.0: something has arrived, but less than what was ordered (without LPO quantities: less than the BOQ). Only when every note has a quantity and the units agree; within 5 % counts as complete
+  function partOf(q, all) { if (!q.dl.length || !q.delAll || q.mixed) return false; const [w, u] = q.ord != null ? (q.ordAll ? [q.ord, q.ou] : [null]) : all && q.boq != null ? [q.boq, q.bu] : [null]; return w > 0 && (!u || !q.du || unitK(u) === unitK(q.du)) && q.del < w * 0.95; }
   function qtyOf(r, D, key) {
     const ol = (r.lpos || []).filter(l => !key || grpKey(l, D) === key).map(l => ({ l, q: lpoQ(l, r.id) })), dl = D.dns.filter(d => d.procurement_item_id === r.id && (!key || dnKey(d, r, D) === key));
     const sum = a => a.length ? a.reduce((s, x) => s + x, 0) : null;
