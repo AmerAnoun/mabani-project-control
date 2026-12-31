@@ -437,6 +437,8 @@
       },
       // 2.12.0: Daily Site Report and HSE log
       async putHsePdf(pid, blob, name) { const path = `${pid}/hse/${String(name).replace(/[^\w.-]+/g, '_')}-${Date.now()}.pdf`; chk(await sb.storage.from('reports').upload(path, blob, { contentType: 'application/pdf' })); return path; },
+      async workRange(pid, from) { return chk(await sb.from('daily_work').select('id, day, description, qty, unit, remarks, kind, created_by').eq('project_id', pid).gte('day', from).order('id').limit(1000)); },
+      async hseLast(pid) { return (chk(await sb.from('hse_entries').select('day').eq('project_id', pid).order('day', { ascending: false }).limit(1))[0] || {}).day || null; },
       async dailyWork(pid, day) { return chk(await sb.from('daily_work').select('*').eq('project_id', pid).eq('day', day).order('id')); },
       async saveWork(pid, row) { const { id, ...f } = row; return id ? chk(await sb.from('daily_work').update(f).eq('id', id).select().single()) : chk(await sb.from('daily_work').insert({ project_id: pid, ...f }).select().single()); },
       async delWork(id) { await this.delRow('daily_work', id); },
