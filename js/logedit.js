@@ -87,10 +87,16 @@
     const L = Object.values(G).sort((a, b) => b.length - a.length)[0]; if (!L) return null; const at = []; for (let i = 1; i < L[0].length; i += 2) at.push([i, new Set(L.map(p => p[i])).size]);
     const i = at.reduce((b, x) => x[1] >= b[1] ? x : b)[0], top = L.reduce((b, p) => +p[i] > +b[i] ? p : b), q = top.slice(); q[i] = String(+top[i] + 1).padStart(top[i].length, '0'); return q.join('');
   }
+  // 2.58.0: a section the log does not have yet. It is written as a new heading at the end of the log when its first item is added
+  const MORE = { 'PQ Log': ['FIRE FIGHTING, FIRE ALARM & EMERGENCY LIGHTING'] }, sections = (log, have) => [...have, ...(have.length ? MORE[log] || [] : []).filter(x => !have.some(h => sq(h) === x || /\bfire\b|^FF\b/i.test(h)))];
+  async function newHead(B, S, e, all, heads, num) {
+    const like = heads[heads.length - 1], at = Math.max(...all.filter(num), like) + 1; await B.insertRow(e.log, at, like); S.set('A', at, e.section);
+    const m = kid(S.d.documentElement, 'mergeCells'); if (m) kids(m, 'mergeCell').filter(x => new RegExp('^[A-Z]+' + like + ':[A-Z]+' + like + '$').test(x.getAttribute('ref'))).forEach(x => { const n = x.cloneNode(false); n.setAttribute('ref', x.getAttribute('ref').replace(/\d+/g, at)); m.appendChild(n); m.setAttribute('count', kids(m, 'mergeCell').length); }); return at;
+  }
   // the row for a new item: the next empty numbered row of its section, or a new row at the end of the section
   async function newRow(B, S, e, first) {
     const head = r => sq(S.get('A', r)) && !isSn(S.get('A', r)) && !sq(S.get('C', r)) && !/^note/i.test(sq(S.get('A', r))), qa = QA.includes(e.log), num = r => isSn(S.get('A', r)) || (qa && !!S.formula('A', r)), fill = r => !!sq(S.get('C', r)) || !!sq(S.get('B', r)) && num(r);
-    const all = S.rows.filter(r => r >= first), heads = all.filter(head); let from = first, to = Infinity, hd = null; if (e.section) { hd = heads.find(r => sq(S.get('A', r)) === sq(e.section)); if (!hd) return null; from = hd + 1; to = heads.find(r => r > hd) || Infinity; }
+    let all = S.rows.filter(r => r >= first), heads = all.filter(head); let from = first, to = Infinity, hd = null; if (e.section) { hd = heads.find(r => sq(S.get('A', r)) === sq(e.section)); if (!hd && heads.length && (MORE[e.log] || []).includes(sq(e.section))) { hd = await newHead(B, S, e, all, heads, num); all = S.rows.filter(r => r >= first); heads = all.filter(head); e.disc = 'MEP'; } if (!hd) return null; from = hd + 1; to = heads.find(r => r > hd) || Infinity; }
     const mine = all.filter(r => r >= from && r < to && num(r)), done = mine.filter(fill), model = done[done.length - 1] || all.filter(r => num(r) && fill(r)).pop() || mine[0]; if (!model) return null;
     const after = done[done.length - 1] || from - 1, blank = mine.find(r => r > after && !fill(r)), sns = all.filter(num).map(r => +S.get('A', r) || 0);
     if (blank) { if (S.R[model] !== S.R[blank] && fill(model)) S.cells(model).forEach(x => { const c = x.getAttribute('r').replace(/\d+/, ''), y = S.cell(c, blank, true), st = x.getAttribute('s'); if (st !== null) y.setAttribute('s', st); }); return { r: blank, sn: qa ? blank - first + 1 : +S.get('A', blank), model }; }
@@ -113,7 +119,7 @@
       for (const e of [...mine].sort((a, b) => (!!a.fix - !!b.fix) || (!!a.remove - !!b.remove))) {
         if (e.add) { const n = await newRow(B, S, e, first); if (!n) { missing.push(e); continue; } const r = n.r, m = n.model, M = m === r ? {} : { D: S.get('D', m), F: S.get('F', m), K: S.get('K', m), W: S.get('W', m) }; e.sn = n.sn;
           [['A', n.sn], ['B', e.ref], ['C', e.description], ['D', e.d], ['E', e.e], ['F', e.f], ['V', e.remark], ['L', serial(e.submitted)], ['N', e.submitted ? 'UR' : null]].forEach(([c, v]) => S.set(c, r, v === undefined || v === '' ? null : v));
-          if (insp) { S.set('G', r, serial(e.submitted)); S.set('I', r, serial(e.inspect)); if (M.K) S.set('K', r, M.K); } else if (/^discipline$/i.test(sq(S.get('W', h))) && M.W && e.section) S.set('W', r, M.W);
+          if (insp) { S.set('G', r, serial(e.submitted)); S.set('I', r, serial(e.inspect)); if (M.K) S.set('K', r, M.K); } else if (/^discipline$/i.test(sq(S.get('W', h))) && M.W && e.section) S.set('W', r, e.disc || ((MORE[name] || []).includes(sq(e.section)) ? 'MEP' : M.W));
           days(r); state(r); done++; continue; }
         const r = find(e); if (!r) { missing.push(e); continue; }
         // a row leaves the log only when nothing depends on it: a planned item (P6 activity) or an item used by the Procurement Log stays and is marked Not Required
@@ -177,5 +183,5 @@
     [...parsed.items, ...parsed.procurement].forEach(i => { const r = i.remarks || i.extra?.remarks || ''; if (/\bAED\b\s*[\d.,]+|[\d.,]+\s*AED\b/i.test(r)) add(i, 'the remark shows a price'); });
     return out;
   }
-  const api = { apply, check, nextRef, LOGS, QA, TXT, authority, financeOpen, financeCalc, financeSave }; if (typeof module !== 'undefined') module.exports = api; else root.LogEdit = api;
+  const api = { apply, check, nextRef, sections, LOGS, QA, TXT, authority, financeOpen, financeCalc, financeSave }; if (typeof module !== 'undefined') module.exports = api; else root.LogEdit = api;
 })(this);

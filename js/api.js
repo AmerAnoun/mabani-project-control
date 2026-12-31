@@ -84,10 +84,10 @@
       async subPersonAdd(pid, r) { return chk(await sb.from('submittal_people').upsert({ project_id: pid, ...r }, { onConflict: 'project_id,kind,name' }).select('id, kind, name, title, email').single()); },
       async subPersonDel(id) { chk(await sb.from('submittal_people').delete().eq('id', id)); },
       // large files go up in parts of 6 MB; a part that fails is sent again
-      async subUpload(path, blob, tell = () => {}) {
-        if (blob.size <= 6e6) { chk(await sb.storage.from('submittals').upload(path, blob, { contentType: 'application/pdf' })); return tell(blob.size); }
+      async subUpload(path, blob, tell = () => {}, bucket = 'submittals') {
+        if (blob.size <= 6e6) { chk(await sb.storage.from(bucket).upload(path, blob, { contentType: 'application/pdf' })); return tell(blob.size); }
         const base = CFG.url + '/storage/v1/upload/resumable', hd = async () => ({ authorization: 'Bearer ' + (await sb.auth.getSession()).data.session.access_token, apikey: CFG.key, 'tus-resumable': '1.0.0' }), b6 = s => btoa(unescape(encodeURIComponent(s))), PART = 6 * 1024 * 1024;
-        const c = await fetch(base, { method: 'POST', headers: { ...await hd(), 'upload-length': String(blob.size), 'upload-metadata': `bucketName ${b6('submittals')},objectName ${b6(path)},contentType ${b6('application/pdf')}` } }); if (!c.ok) throw new Error(c.status === 413 ? 'The file is larger than the storage allows.' : (await c.text()).slice(0, 200) || 'Upload error ' + c.status);
+        const c = await fetch(base, { method: 'POST', headers: { ...await hd(), 'upload-length': String(blob.size), 'upload-metadata': `bucketName ${b6(bucket)},objectName ${b6(path)},contentType ${b6('application/pdf')}` } }); if (!c.ok) throw new Error(c.status === 413 ? 'The file is larger than the storage allows.' : (await c.text()).slice(0, 200) || 'Upload error ' + c.status);
         const loc = new URL(c.headers.get('location'), base).href; let at = 0, bad = 0;
         while (at < blob.size) { try { const r = await fetch(loc, { method: 'PATCH', headers: { ...await hd(), 'upload-offset': String(at), 'content-type': 'application/offset+octet-stream' }, body: blob.slice(at, at + PART) }); if (!r.ok) throw new Error('Upload error ' + r.status); at = +r.headers.get('upload-offset') || at + PART; bad = 0; tell(Math.min(at, blob.size)); }
           catch (e) { if (++bad > 5) throw new Error('The connection was lost during the upload. Please try again.'); await new Promise(r => setTimeout(r, 1500 * bad)); try { const h = await fetch(loc, { method: 'HEAD', headers: await hd() }); if (h.ok) at = +h.headers.get('upload-offset') || 0; } catch (x) {} } }
@@ -257,13 +257,15 @@
       async procItems(pid) { return chk(await sb.from('procurement_items').select('*').eq('project_id', pid).order('sn')); },
       async poApprovals(pid, poIds) { let out = []; for (let k = 0; k < poIds.length; k += 100) out = out.concat(chk(await sb.from('activity_links').select('activity_id, pred_id').eq('project_id', pid).in('activity_id', poIds.slice(k, k + 100)).like('pred_id', '%-APP-%'))); return out; },
       async lpos(pid) { return chk(await sb.from('lpos').select('*').eq('project_id', pid).order('po_date', { ascending: false })); },
-      async saveLpo(pid, blob, ext, meta, itemIds) {
+      async saveLpo(pid, blob, ext, meta, itemIds, tell = () => {}) {
         const { by, ...rec } = meta;
         const path = `${pid}/${String(rec.po_number).replace(/[^\w.-]+/g, '_')}-${Date.now()}.${ext}`;
-        chk(await sb.storage.from('lpos').upload(path, blob, { contentType: blob.type || 'application/pdf' }));
-        const l = chk(await sb.from('lpos').insert({ project_id: pid, file_path: path, item_ids: itemIds, ...rec }).select().single());
-        if (['subcontract', 'supplier'].includes(rec.doc_type)) { chk(await sb.from('procurement_items').update({ subcontract_id: l.id }).in('id', itemIds)); await this.leaveCards(pid, itemIds, l.id); }   // items move under the subcontract
-        else await this.firstPo(pid, itemIds);
+        // 2.58.0: large files go up in parts; when a later step fails, the card and the file are taken back, so nothing is half saved
+        await this.subUpload(path, blob, n => tell(Math.min(99, Math.round(n / (blob.size || 1) * 100))), 'lpos'); let l = null, was = [];
+        try { l = chk(await sb.from('lpos').insert({ project_id: pid, file_path: path, item_ids: itemIds, ...rec }).select().single());
+          if (['subcontract', 'supplier'].includes(rec.doc_type)) { was = chk(await sb.from('procurement_items').select('id, subcontract_id').in('id', itemIds)); chk(await sb.from('procurement_items').update({ subcontract_id: l.id }).in('id', itemIds)); const now = chk(await sb.from('procurement_items').select('id').in('id', itemIds).eq('subcontract_id', l.id)); if (now.length !== itemIds.length) throw new Error('Some items could not be moved.'); await this.leaveCards(pid, itemIds, l.id); }   // items move under the subcontract
+          else await this.firstPo(pid, itemIds);
+        } catch (e) { try { for (const w of was) await sb.from('procurement_items').update({ subcontract_id: w.subcontract_id }).eq('id', w.id); if (l) await this.delRow('lpos', l.id); await this.rmFiles('lpos', [path]); } catch (x) { console.warn('undo', x); } throw e; }
         return l;
       },
       // an item can have several LPOs (e.g. steel in batches): the item keeps the FIRST PO number and date for reporting
@@ -392,6 +394,11 @@
         chk(await sb.from('reports').insert({ project_id: pid, period_id: periodId, kind: 'P6 update file', file_path: path })); return path;
       },
       async p6Files(pid) { return chk(await sb.from('reports').select('*, periods(kind, number, cutoff)').eq('project_id', pid).eq('kind', 'P6 update file').order('issued_at', { ascending: false })); },
+      // 2.58.0: "Report a problem"
+      async problemAdd(r) { chk(await sb.from('problem_reports').insert(r)); },
+      async problems() { return chk(await sb.from('problem_reports').select('id, reported_by, reported_at, text, page, version, device, status, answer, solved_at, profiles!problem_reports_reported_by_fkey(full_name, known_as)').order('reported_at', { ascending: false }).limit(200)).map(x => ({ ...x, by: x.profiles?.known_as || x.profiles?.full_name || '' })); },
+      async problemShots(id) { return chk(await sb.from('problem_reports').select('shots').eq('id', id).single()).shots || []; },
+      async problemSet(id, f) { chk(await sb.from('problem_reports').update(f).eq('id', id)); },
       async issues(pid) { return chk(await sb.from('site_issues').select('*').eq('project_id', pid).order('entered_at', { ascending: false }).limit(200)); },
       async addIssue(pid, text, status) { return chk(await sb.from('site_issues').insert({ project_id: pid, text, ...(status ? { status } : {}) }).select().single()); },
       async updateIssue(id, fields) { return chk(await sb.from('site_issues').update(fields).eq('id', id).select().single()); },

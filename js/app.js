@@ -221,9 +221,9 @@
         ${S.project ? `<button class="proj ${multi ? 'multi' : ''}" ${multi ? 'id="projsw"' : `onclick="location.hash='#/project'"`}><b>${esc(S.project.code)}</b><span>${esc((S.project.name || '').split(' with ')[0])}</span>${multi ? I.swap : ''}</button>` : ''}
       </header>
       ${title ? `<div class="subbar"><div class="row">${opts.back ? `<button class="back" onclick="history.back()" aria-label="${t('Back')}">${I.chev}</button>` : ''}<h1>${t(title)}</h1>${opts.right || ''}</div></div>` : ''}
-      <main>${stepBar(cur)}${repTabs(cur)}${body}</main>
+      <main>${stepBar(cur)}${repTabs(cur)}${body}${S.me && cur !== '#/problems' ? `<div class="prl"><button type="button" class="linkbtn" id="prb">${t('Report a problem')}</button></div>` : ''}</main>
       <nav class="tabs">${tabs.map(([h, l, ic]) => `<button class="${cur.startsWith(h) ? 'on' : ''}" onclick="location.hash='${h}'">${ic}<span>${t(l)}</span></button>`).join('')}</nav>`;
-    if (multi) $('#projsw').onclick = projectSwitcher;
+    if (multi) $('#projsw').onclick = projectSwitcher; if ($('#prb')) $('#prb').onclick = problemForm;
     if (cur !== '#/activity') refreshBell();
   }
 
@@ -3315,7 +3315,7 @@ Kindly sign and return the signed copies at your earliest convenience.
     $$('button', bar).forEach(b => b.onclick = () => { try { localStorage.setItem('pc-isort', b.dataset.is); } catch (e) {} go(b.dataset.is); }); go(isortGet());
   }
   // items that leave another signed agreement: always asked, never silent
-  const askMove = (rows, name) => !rows.length || confirm([...rows.reduce((m, r) => m.set(r.sc.id, [...(m.get(r.sc.id) || []), r]), new Map()).values()].map(g => t('{m}: now under the signed agreement of {n}.', { m: g.map(r => r.material).join(', '), n: g[0].sc.supplier || g[0].sc.po_number })).join('\n') + '\n\n' + t('Move to {n}?', { n: name }));
+  const askMove = (rows, name) => askCheck(!rows.length ? [] : [...[...rows.reduce((m, r) => m.set(r.sc.id, [...(m.get(r.sc.id) || []), r]), new Map()).values()].map(g => t('{m}: now under the signed agreement of {n}.', { m: `<b>${esc(g.map(r => r.material).join(', '))}</b>`, n: esc(g[0].sc.supplier || g[0].sc.po_number) })), `<b>${t('Move to {n}?', { n: esc(name) })}</b>`], ['Keep them where they are', 'Move the items']);
   function planForm(D, ty0, act) {
     const pick = new Set(), names = [...new Set(D.lpos.map(l => l.supplier).filter(Boolean))].sort();
     const lpi = r => `<label class="lpi" data-m="${esc((r.material + ' ' + (r.discipline || '')).toLowerCase())}"><input type="checkbox" value="${r.id}"><span>${esc(r.material)}<em>#${r.sn} · ${esc(r.discipline || '')} · ${t(pst(r)[1])}${r.sc ? ' · ' + t('under signed {n}', { n: esc(r.sc.supplier || '') }) : r.psc ? ' · ' + t(noAg(r.psc) ? 'Supplier: {n}' : 'Planned: {n}', { n: esc(r.psc.supplier || '') }) : ''}</em></span></label>`;
@@ -3333,7 +3333,7 @@ Kindly sign and return the signed copies at your earliest convenience.
       $('#plq', el).oninput = e => { const q = e.target.value.toLowerCase(); $$('#pli .lpi', el).forEach(x => x.classList.toggle('hidden', !!q && !x.dataset.m.includes(q))); };
       $('#plgo', el).onclick = async () => { const nm = $('#pln', el).value.trim(); if (!nm) return toast(t('Enter the name.'), true);
         const ex = D.lpos.find(x => x.planned && supKey(x.supplier) === supKey(nm)); if (ex && !confirm(t('{n} already has a card without an agreement. Create another one?', { n: nm }))) return;
-        if (!askMove(D.rows.filter(r => pick.has(r.id) && r.sc), nm)) return;
+        if (!await askMove(D.rows.filter(r => pick.has(r.id) && r.sc), nm)) return;
         const det = { scope: $('#pls', el).value.trim() || undefined, contact: $('#plc', el).value.trim() || undefined, phone: $('#plm', el).value.trim() || undefined, active: act ? true : undefined };
         const b = $('#plgo', el); b.disabled = true;
         try { const l = await api.addPlannedCard(S.project.id, { doc_type: type, supplier: nm, details: JSON.parse(JSON.stringify(det)) }, [...pick]);
@@ -3421,7 +3421,7 @@ Kindly sign and return the signed copies at your earliest convenience.
       $$('#oit input', el).forEach(c => c.onchange = cnt);
       $('#oq', el).oninput = e => { const q = e.target.value.toLowerCase(); $$('#oit .lpi', el).forEach(x => x.classList.toggle('hidden', !!q && !x.dataset.m.includes(q))); };
       $('#ogo', el).onclick = async () => {
-        if (!askMove(D.rows.filter(r => r.sc && r.sc.id !== l.id && $(`#oit input[value="${r.id}"]`, el)?.checked), l.supplier || l.po_number || '')) return;
+        if (!await askMove(D.rows.filter(r => r.sc && r.sc.id !== l.id && $(`#oit input[value="${r.id}"]`, el)?.checked), l.supplier || l.po_number || '')) return;
         const b = $('#ogo', el); b.disabled = true;
         try { await api.organiseSubcontract(l, $$('#oit input:checked', el).map(c => +c.value), $$('#olp input:checked', el).map(c => +c.value));
           toast(t('Saved')); close(); quiet(renderProcurement); } catch (err) { toast(err.message, true); b.disabled = false; }
@@ -3695,8 +3695,8 @@ Document Controller – MABANI`;
       <div class="field" id="lqtw"><label>${t('Quantity ordered (optional)')}</label>${unitList()}<div id="lqty"><p class="small muted" style="margin:0">${t('Tick the items first.')}</p></div></div>
       <div id="lscd" class="hidden">${scFields({})}</div>
       <div class="field"><label>${t('Remarks')}</label><input class="input" id="lre"></div>
-      <button class="btn block" id="lgo">${t('Save LPO')}</button>`, (el, close) => {
-      let files = [], type = 'lpo';
+      <div class="err" id="lerr" role="alert"></div><button class="btn block" id="lgo">${t('Save LPO')}</button>`, (el, close) => {
+      let files = [], type = 'lpo'; const bad = m => { const e = $('#lerr', el); e.textContent = m; e.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
       el.guard = true; el.draft = { key: `lpo:${S.project.id}:${pre.parent || ''}${pre.type ? ':' + pre.type : ''}`, getFiles: () => files, getExtra: () => ({ type }),
         setFiles: fs => { files = fs; $('#lfn', el).textContent = files.length === 1 ? files[0].name : t('{n} photos', { n: files.length }); },
         setExtra: o => { if (o.type && o.type !== type) $(`#ltype [data-t="${o.type}"]`, el)?.click(); } };
@@ -3752,18 +3752,19 @@ Document Controller – MABANI`;
       };
       $('#lgo', el).onclick = async () => {
         const no = $('#lno', el).value.trim(), dt = $('#ldt', el).value, su0 = $('#lsu', el).value.trim(), su = (su0 && D.lpos.find(l => l.supplier && supKey(l.supplier) === supKey(su0))?.supplier) || su0;
-        if (!files.length) return toast(t('Attach the file.'), true);
-        if (!no || !dt) return toast(t('Enter the number and date.'), true);
-        if (dt > today()) return toast(t('The date cannot be in the future.'), true);
-        if (isSC(type) && !askMove(D.rows.filter(r => pick.has(r.id) && r.sc), su || no)) return;
-        if (!pick.size) return toast(t('Tick at least one item.'), true);
-        if (!isSC(type) && badShare()) return toast(t('The quantity on the LPO cannot be less than this project’s quantity.'), true);
-        if (D.lpos.some(l => (l.po_number || '').toLowerCase() === no.toLowerCase()) && !confirm(t('LPO {n} was already entered. Add it again?', { n: no }))) return;
-        const b = $('#lgo', el); b.disabled = true; b.textContent = t('Saving…');
+        // 2.58.0: every reason why it is not saved stays on the form, above the button
+        $('#lerr', el).textContent = ''; $$('#lit input:checked', el).forEach(c => pick.add(+c.value)); if (!files.length) return bad(t('Attach the file.'));
+        if (!no || !dt) return bad(t('Enter the number and date.'));
+        if (dt > today()) return bad(t('The date cannot be in the future.'));
+        if (!pick.size) return bad(t('Tick at least one item.'));
+        if (!isSC(type) && badShare()) return bad(t('The quantity on the LPO cannot be less than this project’s quantity.'));
+        if (isSC(type) && !await askMove(D.rows.filter(r => pick.has(r.id) && r.sc), su || no)) return bad(t('It was not saved.') + ' ' + t('Nothing was changed. You can try again; what you typed is still here.'));
+        if (D.lpos.some(l => (l.po_number || '').toLowerCase() === no.toLowerCase()) && !await askCheck([t('{r} was already entered. Add it again?', { r: esc(no) })], ['Go back and correct', 'Add it again'])) return;
+        const b = $('#lgo', el), lab = b.textContent; b.disabled = true; b.textContent = t('Saving…');
         try { const doc = await docFromFiles(files); const ext = /pdf$/i.test(doc.type) || /\.pdf$/i.test(doc.name || '') ? 'pdf' : 'pdf';
-          await api.saveLpo(S.project.id, doc, ext, { po_number: no, po_date: dt, supplier: su || null, remarks: $('#lre', el).value.trim() || null, doc_type: type, ...(isSC(type) ? { details: scRead(el) } : Object.keys(readQty()).length ? { details: { qty: readQty() } } : {}), parent_id: pre.parent || (!isSC(type) ? [...new Set(D.rows.filter(r => pick.has(r.id)).map(r => r.sc?.id || 0))].filter((x, k, A) => A.length === 1 && x)[0] || null : null), by: S.me.id }, [...pick]);
+          await api.saveLpo(S.project.id, doc, ext, { po_number: no, po_date: dt, supplier: su || null, remarks: $('#lre', el).value.trim() || null, doc_type: type, ...(isSC(type) ? { details: scRead(el) } : Object.keys(readQty()).length ? { details: { qty: readQty() } } : {}), parent_id: pre.parent || (!isSC(type) ? [...new Set(D.rows.filter(r => pick.has(r.id)).map(r => r.sc?.id || 0))].filter((x, k, A) => A.length === 1 && x)[0] || null : null), by: S.me.id }, [...pick], p => { b.textContent = t('Uploading the file… {p}%', { p }); });
           toast(t('Saved')); close(); quiet(renderProcurement); }
-        catch (err) { toast(err.message, true); b.disabled = false; b.textContent = t('Save LPO'); }
+        catch (err) { b.disabled = false; b.textContent = lab; bad(t('It was not saved.') + ' ' + (err.message || err) + ' ' + t('Nothing was changed. You can try again; what you typed is still here.')); }
       };
     });
   }
@@ -4672,7 +4673,7 @@ Document Controller – MABANI`;
           <span>${t('Retention')}</span><b>${pctTxt(terms.retention_pct, 0)}</b>` : ''}</div></div>
       <div class="card"><div class="ov-h">${t('Parties')}</div>
         ${inf.employer ? `<div class="party">${inf.employer_logo ? `<img src="${esc(inf.employer_logo)}" alt="">` : ''}<div><div class="small muted">${t('Employer')}</div><b>${esc(inf.employer)}</b></div></div>` : ''}
-        ${inf.consultant ? `<div class="party">${inf.consultant_logo ? `<img src="${esc(inf.consultant_logo)}" alt="">` : ''}<div><div class="small muted">${t('Consultant (Engineer)')}</div><b>${esc(inf.consultant)}</b></div></div>` : ''}
+        ${inf.consultant ? `<div class="party"><div><div class="small muted">${t('Consultant (Engineer)')}</div><b>${esc(inf.consultant)}</b></div></div>` : ''}
         <div class="party"><img src="img/logo-dark.svg" alt="" style="padding:6px"><div><div class="small muted">${t('Contractor')}</div><b>${esc(inf.contractor || 'Rapid Building General Contracting (Mabani) L.L.C.')}</b></div></div></div>
       ${(inf.contacts || []).length ? `<div class="card"><div class="ov-h">${t('Consultant contact')}</div>${inf.contacts.map(c => person(c.name, [c.title, c.company].filter(Boolean).join(' · '), c.phone, c.email)).join('')}</div>` : ''}
       ${team.length ? `<div class="card"><div class="ov-h">${t('Project team')}</div>${team.map(m => person(m.name, t(m.role), m.mobile, m.email)).join('')}</div>` : ''}
@@ -5407,6 +5408,7 @@ dayAcc(byD, dd => `${PURPOSES.filter(([k]) => byD[dd].some(p => purposeOf(p) ===
       <button class="btn ghost block mb" id="cpw">${t('Change password')}</button>
       <button class="btn ghost block mb" onclick="location.hash='#/settings'">${t('Settings')}</button>
       ${isAdmin() ? `<button class="btn ghost block mb" onclick="location.hash='#/admin/users'">${t('Users & permissions')}</button>` : ''}
+      <button class="btn ghost block mb" onclick="location.hash='#/problems'">${t('Reported problems')}</button>
       <a class="btn ghost block mb" href="mailto:${esc(CFG.adminEmail || '')}?subject=${encodeURIComponent('MABANI Project Control')}">${t('Contact administrator')}</a>
       ${!standalone ? `<div class="card flat"><h3>${t('Install on this device')}</h3><p class="small muted" style="margin:6px 0 0">${/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? `${t('iPhone: open in Safari → Share → Add to Home Screen.')}<br>${t('Android: open in Chrome → ⋮ menu → Install app.')}` : t('Laptop / PC: in Chrome or Edge, click the install icon at the right of the address bar → Install. Then right-click the PMCS icon on the taskbar → Pin to taskbar.')}</p></div>` : ''}
       <button class="btn dark block" id="so">${t('Sign out')}</button>
@@ -5867,7 +5869,7 @@ dayAcc(byD, dd => `${PURPOSES.filter(([k]) => byD[dd].some(p => purposeOf(p) ===
     const e1 = e0 || {}, V = { ...e1 }, has = l => items.some(i => i.log_name === l) || /^(NCR|SOR|Samples|MIR|WIR)/.test(l), own = {};
     sheet(`<h2 style="margin:0 0 10px">${t(e0 ? 'New item – edit' : 'Add a new item')}</h2><form id="nwf"><div class="field"><label>${t('What is it?')}</label><select class="input" name="log"><option value="">${t('Choose…')}</option>${Object.entries(NTY).filter(([l]) => has(l)).map(([l, [n]]) => `<option value="${esc(l)}" ${l === e1.log ? 'selected' : ''}>${t(n)}</option>`).join('')}</select></div><div id="nwb"></div><div class="err" id="nwe"></div><button class="btn block" id="nwg" disabled>${t('Add to the log')}</button></form>`, (el, close) => { el.guard = true; const f = $('#nwf', el), B = $('#nwb', el);
       const keep = () => ['description', 'ref', 'submitted', 'inspect', 'target', 'remark', 'd', 'e', 'f', 'section'].forEach(k => { if (f[k]) V[k] = f[k].value; });
-      const draw = () => { const log = f.log.value, qa = /^(NCR|SOR) Log$/.test(log), insp = /^(MIR|WIR) Log$/.test(log), F = NTY[log]?.[1] || {}, L = items.filter(i => i.log_name === log), secs = [...new Set(L.map(i => i.extra?.section).filter(Boolean))]; $('#nwg', el).disabled = !log; if (!log) { B.innerHTML = ''; return; }
+      const draw = () => { const log = f.log.value, qa = /^(NCR|SOR) Log$/.test(log), insp = /^(MIR|WIR) Log$/.test(log), F = NTY[log]?.[1] || {}, L = items.filter(i => i.log_name === log), secs = (window.LogEdit ? window.LogEdit.sections : (l, h) => h)(log, [...new Set(L.map(i => i.extra?.section).filter(Boolean))]); $('#nwg', el).disabled = !log; if (!log) { B.innerHTML = ''; return; }
         const nx = leNext(items, log, e0), mats = log === 'MIR Log' ? items.filter(i => i.log_name === 'Material Submittal Log' && ['A', 'B'].includes(i.status) && i.ref) : [], cats = F.d ? [...new Set([...L.map(i => i.extra?.category), ...(F.d === 'Discipline' ? ['Structural', 'Architectural', 'MEP'] : [])].filter(Boolean))] : [];
         if (!own.ref) V.ref = e0 && e0.log === log ? e0.ref || '' : nx || ''; if (V.submitted === undefined) V.submitted = e0 ? '' : today(); if (F.f && !V.f && /Prepared by|Requested by/.test(F.f)) V.f = mostOf(L.map(i => i.extra?.supplier)); if (log === 'WIR Log' && !V.e) V.e = mostOf(L.map(i => i.extra?.detail)); if (F.d === 'Discipline' && !V.d) V.d = mostOf(L.map(i => i.extra?.category));
         const inp = (n, l, a = '') => `<div class="field"><label>${t(l)}</label><input class="input" name="${n}" value="${esc(V[n] || '')}" ${a}></div>`, sel = (n, l, O) => `<div class="field"><label>${t(l)}</label><select class="input" name="${n}" required><option value="">${t('Choose…')}</option>${O.map(([v, x]) => `<option value="${esc(v)}" ${v === V[n] ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>`;
@@ -6039,8 +6041,32 @@ dayAcc(byD, dd => `${PURPOSES.filter(([k]) => byD[dd].some(p => purposeOf(p) ===
   }
 
   // ------------------------------------------------------------ ROUTER / BOOT
+  // ============================================================ 2.58.0 (Amer 31-Dec-2026): "Report a problem" – every page has the link; the page, version, device and time are recorded by the app
+  const PRST = { new: ['late', 'New'], fixing: ['rev', 'Being fixed'], solved: ['ok', 'Solved'] };
+  function problemForm() {
+    const page = location.hash || '#/home', title = ($('.subbar h1') || {}).textContent || t('Home'), shots = [];
+    sheet(`<h2 style="margin:0 0 4px">${t('Report a problem')}</h2><p class="small muted" style="margin:0">${t('It goes to Eng. Amer. You get an alert when it is solved.')}</p><form id="prf" style="margin-top:12px"><div class="field"><label for="prt">${t('What went wrong, and what did you expect?')}</label><textarea class="input" id="prt" name="t" rows="5" maxlength="2000" dir="auto"></textarea></div>
+      <div class="field"><label class="btn ghost block" for="pri" style="margin:0">${I.cam} ${t('Add a screenshot')}</label><input type="file" id="pri" accept="image/*" multiple class="hidden"><div id="prs" class="prs"></div><div class="small muted" style="margin-top:6px">${t('Up to 3 pictures. On a computer you can also paste one with Ctrl + V.')}</div></div>
+      <p class="small muted">${t('Sent with it: page “{p}”, version {v}, your name, the device and the time.', { p: esc(title), v: `<bdi>${esc(CFG.version)}</bdi>` })}</p><div class="err" id="pre" role="alert"></div><button class="btn block">${t('Send')}</button></form>`, (el, close) => { el.guard = true;
+      const draw = () => { $('#prs', el).innerHTML = shots.map((s, k) => `<span><img src="${s}" alt=""><button type="button" data-k="${k}" aria-label="${t('Remove')}">×</button></span>`).join(''); $$('[data-k]', $('#prs', el)).forEach(b => b.onclick = () => { shots.splice(+b.dataset.k, 1); draw(); }); };
+      const add = async fs => { for (const f of fs) { if (shots.length >= 3) { $('#pre', el).textContent = t('Up to 3 pictures.'); break; } if (!/^image\//.test(f.type)) continue; try { let q = .8, m = 1600, b = await shrink(f, m, q); while (b.size > 550e3 && m > 700) { m -= 250; q = .7; b = await shrink(f, m, q); } shots.push(await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(b); })); draw(); } catch (e) { $('#pre', el).textContent = t('This picture could not be read.'); } } };
+      $('#pri', el).onchange = e => { const f = [...e.target.files]; e.target.value = ''; add(f); }; el.addEventListener('paste', e => { const f = [...(e.clipboardData?.files || [])]; if (f.length) { e.preventDefault(); add(f); } });
+      $('#prf', el).onsubmit = async ev => { ev.preventDefault(); const v = $('#prt', el).value.trim(); if (v.length < 5) { $('#pre', el).textContent = t('Please describe the problem.'); return $('#prt', el).focus(); } const b = $('#prf button.btn.block:last-child', el); b.disabled = true; b.textContent = t('Sending…');
+        try { await api.problemAdd({ project_id: S.project?.id || null, text: v, page: `${title} ${page}`.slice(0, 280), version: CFG.version, device: navigator.userAgent.slice(0, 280), shots }); close(); toast(t('Sent. Thank you.')); if (location.hash.startsWith('#/problems')) quiet(renderProblems); } catch (e) { b.disabled = false; b.textContent = t('Send'); $('#pre', el).textContent = t('It was not sent: {m}', { m: e.message }); } }; });
+  }
+  async function renderProblems() {
+    shell('Reported problems', `<div class="empty">${t('Loading…')}</div>`, { back: true }); const L = await api.problems(), adm = isAdmin(), F = S.prF || (S.prF = 'open'), V = L.filter(x => F === 'all' || (F === 'open') === (x.status !== 'solved')), n = k => L.filter(x => k === 'all' || (k === 'open') === (x.status !== 'solved')).length, at = d => `<bdi>${new Date(d).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</bdi>`;
+    shell('Reported problems', `<button class="btn block mb" id="prn">${t('Report a problem')}</button><div class="chips" style="margin:0 0 10px">${[['open', 'Open'], ['solved', 'Solved'], ['all', 'All']].map(([k, l]) => `<button class="chip ${F === k ? 'on' : ''}" data-f="${k}">${t(l)} ${n(k)}</button>`).join('')}</div>
+      ${V.length ? `<div class="list">${V.map(x => `<div class="item" data-pr="${x.id}" style="cursor:pointer"><div class="main"><div class="nm" dir="auto">${esc(x.text.length > 140 ? x.text.slice(0, 138) + '…' : x.text)}</div><div class="meta">${adm ? esc(x.by || '') + ' · ' : ''}${at(x.reported_at)}</div><div style="margin-top:4px"><span class="badge ${PRST[x.status][0]}">${t(PRST[x.status][1])}</span></div></div>${I.chev}</div>`).join('')}</div>` : `<div class="empty">${t('No problems in this list.')}</div>`}`, { back: true });
+    $('#prn').onclick = problemForm; $$('[data-f]').forEach(b => b.onclick = () => { S.prF = b.dataset.f; soft(renderProblems); }); $$('[data-pr]').forEach(r => r.onclick = async () => { const x = L.find(q => q.id === +r.dataset.pr); let sh = []; try { sh = await api.problemShots(x.id); } catch (e) {}
+      sheet(`<h2 style="margin:0 0 6px">${t('Problem {n}', { n: ltr(x.id) })}</h2><span class="badge ${PRST[x.status][0]}">${t(PRST[x.status][1])}</span><p dir="auto" style="white-space:pre-wrap;margin:12px 0">${esc(x.text)}</p>${sh.map(s => /^data:image\/(jpeg|png|webp);base64,/.test(s) ? `<img src="${esc(s)}" alt="" style="max-width:100%;border:1px solid var(--line,#ddd);border-radius:8px;margin-bottom:8px">` : '').join('')}
+        <div class="kv" style="margin-top:8px">${kvi('Reported by', esc(x.by || ''))}${kvi('Date', at(x.reported_at))}${kvi('Page', `<bdi>${esc(x.page || '')}</bdi>`)}${kvi('Version', `<bdi>${esc(x.version || '')}</bdi>`)}${adm ? kvi('Device', `<bdi class="small">${esc(x.device || '')}</bdi>`) : ''}${x.solved_at ? kvi('Solved', at(x.solved_at)) : ''}</div>
+        ${adm ? `<form id="pru" style="margin-top:14px"><div class="field"><label>${t('Status')}</label><select class="input" name="s">${Object.entries(PRST).map(([k, l]) => `<option value="${k}" ${k === x.status ? 'selected' : ''}>${t(l[1])}</option>`).join('')}</select></div><div class="field"><label>${t('Answer to the person (optional)')}</label><textarea class="input" name="a" rows="2" maxlength="900" dir="auto">${esc(x.answer || '')}</textarea></div><div class="err"></div><button class="btn block">${t('Save')}</button></form>` : x.answer ? `<div class="card flat" style="margin-top:12px"><b class="small">${t('Answer')}</b><div dir="auto" style="white-space:pre-wrap">${esc(x.answer)}</div></div>` : ''}`, (el, close) => {
+        if ($('#pru', el)) $('#pru', el).onsubmit = async ev => { ev.preventDefault(); const f = ev.target, b = $('button', f); b.disabled = true; try { await api.problemSet(x.id, { status: f.s.value, answer: f.a.value.trim() || null }); close(); toast(t('Saved')); quiet(renderProblems); } catch (e) { b.disabled = false; $('.err', f).textContent = e.message; } }; }); });
+  }
+
   const routes = { '#/closeday': renderCloseDay, '#/pours': renderPours, '#/letters': renderLetters, '#/checks': renderChecks, '#/ahead': renderAhead, '#/whatif': renderWhatIf, '#/rates': renderRates, '#/delays': renderDelays, '#/model': renderModel, '#/boq': renderBoq, '#/dsr': renderDsr, '#/weekly': renderWeekly, '#/email': renderEmail, '#/weather': renderWeather, '#/hselog': renderHseLog, '#/home': renderHome, '#/progress': renderProgress, '#/daily': renderDaily, '#/photos': renderPhotos, '#/account': renderAccount,
-    '#/settings': renderSettings, '#/overview': renderOverview, '#/reports': renderReports, '#/compare': renderCompare, '#/engineering': renderEngineering, '#/submit': renderSubmit, '#/qaqc': renderQAQC, '#/procurement': renderProcurement, '#/delivery': renderDelivery, '#/project': renderProject, '#/payments': renderPayments, '#/gallery': renderGallery, '#/reportphotos': renderReportPhotos, '#/safety': renderSafety, '#/makereports': renderMakeReports, '#/review': renderReview, '#/activity': renderActivity, '#/issues': renderIssues, '#/issue': renderIssue, '#/registers': renderIssues, '#/authorities': renderAuthorities, '#/admin/import': renderImport, '#/admin/users': renderUsers };
+    '#/settings': renderSettings, '#/overview': renderOverview, '#/reports': renderReports, '#/compare': renderCompare, '#/engineering': renderEngineering, '#/submit': renderSubmit, '#/qaqc': renderQAQC, '#/procurement': renderProcurement, '#/delivery': renderDelivery, '#/project': renderProject, '#/payments': renderPayments, '#/gallery': renderGallery, '#/reportphotos': renderReportPhotos, '#/safety': renderSafety, '#/makereports': renderMakeReports, '#/review': renderReview, '#/activity': renderActivity, '#/problems': renderProblems, '#/issues': renderIssues, '#/issue': renderIssue, '#/registers': renderIssues, '#/authorities': renderAuthorities, '#/admin/import': renderImport, '#/admin/users': renderUsers };
   // 2.47.0 (Amer 27-Dec: "make the user feel the application faster without losing anything")
   // (1) the last Home / Overview is shown at once, marked with its time, while the new figures load; kept on this device only, deleted at sign-out
   const SNAP = ['#/home', '#/overview'], curH = () => location.hash.split('?')[0] || '#/overview', lsGet = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { try { localStorage.removeItem(k); } catch (x) {} } };
